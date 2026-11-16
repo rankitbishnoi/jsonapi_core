@@ -1,0 +1,91 @@
+<svg xmlns="http://w3.org" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Gradients for the Rust gear and glowing core -->
+    <linearGradient id="gearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E4572E" />
+      <stop offset="100%" stop-color="#A82A10" />
+    </linearGradient>
+
+    <linearGradient id="coreTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF7B47" />
+      <stop offset="100%" stop-color="#E44D26" />
+    </linearGradient>
+
+    <linearGradient id="coreLeft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#D93D1A" />
+      <stop offset="100%" stop-color="#962009" />
+    </linearGradient>
+
+    <linearGradient id="coreRight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B82D10" />
+      <stop offset="100%" stop-color="#751503" />
+    </linearGradient>
+
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF5E2B" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#FF5E2B" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Optional Dark Background (Remove this rect for a transparent background) -->
+  <rect width="512" height="512" rx="96" fill="#0D1117" />
+
+  <!-- Subtle Radial Glow behind the Core -->
+  <circle cx="256" cy="256" r="140" fill="url(#coreGlow)" />
+
+  <!-- Outer Rust Gear Ring -->
+  <g transform="translate(256, 256)">
+    <!-- 12 Gear Teeth -->
+    <g fill="url(#gearGrad)">
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(0)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(30)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(60)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(90)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(120)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(150)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(180)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(210)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(240)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(270)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(300)" />
+      <path d="M-20,-218 L20,-218 L15,-185 L-15,-185 Z" transform="rotate(330)" />
+    </g>
+
+    <!-- Main Gear Body & Inner Rim -->
+    <circle r="188" fill="none" stroke="url(#gearGrad)" stroke-width="26" />
+    <circle r="165" fill="none" stroke="#8C220C" stroke-width="4" />
+  </g>
+
+  <!-- Central Isometric Hexagon Core -->
+  <g transform="translate(256, 256)">
+    <!-- Top Face -->
+    <polygon points="0,-76 66,-38 0,0 -66,-38" fill="url(#coreTop)" />
+    <!-- Left Face -->
+    <polygon points="-66,-38 0,0 0,76 -66,38" fill="url(#coreLeft)" />
+    <!-- Right Face -->
+    <polygon points="0,0 66,-38 66,38 0,76" fill="url(#coreRight)" />
+    <!-- Crisp Edge Highlights -->
+    <polyline points="-66,-38 0,0 66,-38" fill="none" stroke="#FFA07A" stroke-width="2.5" stroke-opacity="0.7" />
+    <line x1="0" y1="0" x2="0" y2="76" stroke="#FFA07A" stroke-width="2.5" stroke-opacity="0.5" />
+  </g>
+
+  <!-- Left JSON Curly Brace '{' -->
+  <path d="M 168 152 
+           C 142 152, 134 162, 134 186 
+           L 134 226 
+           C 134 244, 124 252, 108 256 
+           C 124 260, 134 268, 134 286 
+           L 134 326 
+           C 134 350, 142 360, 168 360" 
+        fill="none" stroke="#F8FAFC" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Right JSON Curly Brace '}' -->
+  <path d="M 344 152 
+           C 370 152, 378 162, 378 186 
+           L 378 226 
+           C 378 244, 388 252, 404 256 
+           C 388 260, 378 268, 378 286 
+           L 378 326 
+           C 378 350, 370 360, 344 360" 
+        fill="none" stroke="#F8FAFC" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
