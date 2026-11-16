@@ -1,4 +1,4 @@
-# jsonapi_core
+# <h1><img src="assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
 
 [![Crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core)
 [![Documentation](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core)
