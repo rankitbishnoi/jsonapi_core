@@ -78,7 +78,8 @@ impl<S> Layer<S> for ContentTypeLayer {
 /// is inserted into the request's extensions. A handler that wants the response
 /// `Content-Type` to reflect negotiated `ext`/`profile` must read it from there
 /// (e.g. `axum::Extension<JsonApiMediaType>`) and pass it on — a responder's
-/// `IntoResponse` cannot see the request, so it cannot apply it automatically.
+/// `IntoResponse` cannot see the request, so it cannot apply it automatically
+/// (opt in to profile stamping with [`AcceptLayer::stamp_negotiated_profiles`]).
 /// The layer is configured with the server's advertised extensions/profiles via
 /// [`AcceptLayer::ext`] / [`AcceptLayer::profile`].
 #[derive(Clone, Debug, Default)]
@@ -117,6 +118,12 @@ impl AcceptLayer {
     /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
     /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
     /// Off by default.
+    ///
+    /// Enable this only when every route under the layer actually applies the
+    /// profiles it advertises: stamping asserts the response conforms to them.
+    /// Non-explicit JSON:API error responses are stamped too. Only a
+    /// `Content-Type` that is exactly the bare media type (no parameters) is
+    /// rewritten.
     #[must_use]
     pub fn stamp_negotiated_profiles(mut self) -> Self {
         self.stamp = true;
@@ -181,6 +188,12 @@ impl JsonApiLayer {
     /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
     /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
     /// Off by default.
+    ///
+    /// Enable this only when every route under the layer actually applies the
+    /// profiles it advertises: stamping asserts the response conforms to them.
+    /// Non-explicit JSON:API error responses are stamped too. Only a
+    /// `Content-Type` that is exactly the bare media type (no parameters) is
+    /// rewritten.
     #[must_use]
     pub fn stamp_negotiated_profiles(mut self) -> Self {
         self.stamp = true;
@@ -359,8 +372,8 @@ fn stamp_profiles<B>(response: &mut Response<B>, negotiated: &JsonApiMediaType) 
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| {
             value
-                .get(..crate::JSON_API_MEDIA_TYPE.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(crate::JSON_API_MEDIA_TYPE))
+                .trim()
+                .eq_ignore_ascii_case(crate::JSON_API_MEDIA_TYPE)
         });
     if is_json_api {
         let media = JsonApiMediaType::with_profile(negotiated.profile.iter().cloned());
@@ -814,6 +827,27 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(content_type_of(&res), "text/plain");
+        });
+    }
+
+    #[test]
+    fn stamp_leaves_parameterised_content_type_alone() {
+        pollster::block_on(async {
+            for ct in [
+                "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"",
+                "application/vnd.api+json; profile=\"https://other.example/p\"",
+                "application/vnd.api+jsonfoo",
+            ] {
+                let svc = AcceptLayer::new()
+                    .profile([PROFILE])
+                    .stamp_negotiated_profiles()
+                    .layer(json_api_service(ct, None, false));
+                let res = svc
+                    .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                    .await
+                    .unwrap();
+                assert_eq!(content_type_of(&res), ct);
+            }
         });
     }
 }

@@ -33,7 +33,10 @@ version, and older headings refer to that shared version.
   response `Content-Type` to carry the negotiated `profile` (never `ext`).
   Responders that set a media type explicitly (`JsonApiResponse::media_type`,
   `RelationshipResponse::media_type`, `AtomicJsonApiResponse`) are left alone via
-  the new `ExplicitMediaType` response extension.
+  the new `ExplicitMediaType` response extension. Only a bare
+  `application/vnd.api+json` `Content-Type` is rewritten. Enable stamping only
+  when every route under the layer applies the profiles it advertises;
+  non-explicit JSON:API error responses are stamped too.
 
 ## [http-0.4.0] — 2026-11-13
 
