@@ -31,6 +31,7 @@ use jsonapi_core::{
 use jsonapi_http::{check_content_type, content_type_value, linkage_id, linkage_ids};
 
 use crate::error::JsonApiError;
+use crate::extract::check_names;
 
 /// Build a `400 Bad Request` JSON:API error for a malformed relationship body,
 /// with `source.pointer` `/data`.
@@ -50,6 +51,7 @@ async fn linkage_from_request<S>(req: Request, state: &S) -> Result<Relationship
 where
     S: Send + Sync,
 {
+    check_names(req.uri(), req.extensions())?;
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
 
     let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {

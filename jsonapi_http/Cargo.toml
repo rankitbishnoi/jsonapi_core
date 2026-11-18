@@ -25,6 +25,8 @@ bytes = "1"
 tower = { version = "0.5", default-features = false }
 http-body = "1"
 http-body-util = "0.1"
+# Decoding query parameter names for the unknown-parameter check.
+percent-encoding = "2"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

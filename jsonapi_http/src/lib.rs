@@ -24,6 +24,7 @@ pub mod id;
 pub mod include;
 pub mod layer;
 mod linkage;
+pub mod query_names;
 pub mod request;
 pub mod response;
 
@@ -36,6 +37,7 @@ pub use id::{ClientIdPolicy, check_client_id, check_id_matches, id_conflict};
 pub use include::{IncludeResolver, resolve_includes};
 pub use layer::{AcceptLayer, ContentTypeLayer, GuardService, JsonApiLayer};
 pub use linkage::{linkage_id, linkage_ids};
+pub use query_names::{AllowedQueryParams, check_query_param_names};
 pub use request::{check_content_type, deserialize_body, negotiate, parse_query};
 pub use response::{
     content_type_value, document_response, json_api_response, json_api_response_filtered,

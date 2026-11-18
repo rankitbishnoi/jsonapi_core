@@ -11,15 +11,28 @@ use std::sync::Arc;
 use axum::extract::{FromRef, FromRequest, FromRequestParts, Request};
 use bytes::Bytes;
 use http::request::Parts;
+use http::{Extensions, Uri};
 use serde::de::DeserializeOwned;
 
 use jsonapi_core::{Document, JsonApiMediaType, PrimaryData, Query, ResourceObject, TypeRegistry};
 use jsonapi_http::{
-    ClientIdPolicy, check_client_id, check_content_type, check_id_matches, deserialize_body,
-    parse_query,
+    AllowedQueryParams, ClientIdPolicy, check_client_id, check_content_type, check_id_matches,
+    check_query_param_names, deserialize_body, parse_query,
 };
 
 use crate::error::JsonApiError;
+
+/// Reject unknown all-lowercase query parameters, honouring the allowlist a
+/// [`JsonApiLayer`](crate::JsonApiLayer) stored in `ext`. With no
+/// [`AllowedQueryParams`] extension (no layer ran) the allowlist is empty, so
+/// only the specification's own families pass.
+pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<(), JsonApiError> {
+    let allowed: Vec<&str> = ext
+        .get::<AllowedQueryParams>()
+        .map(|allowed| allowed.0.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    check_query_param_names(uri, &allowed).map_err(|err| JsonApiError::from_core(&err))
+}
 
 /// The response media type negotiated by [`AcceptLayer`](crate::AcceptLayer),
 /// read back out of the request extensions where the layer stored it.
@@ -81,6 +94,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        check_names(req.uri(), req.extensions())?;
         check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
 
         let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
@@ -188,6 +202,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        check_names(&parts.uri, &parts.extensions)?;
         let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
         Ok(JsonApiQuery(query))
     }
@@ -212,6 +227,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        check_names(&parts.uri, &parts.extensions)?;
         let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
 
         let registry = Arc::<TypeRegistry>::from_ref(state);

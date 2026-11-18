@@ -30,6 +30,7 @@ use tower::{Layer, Service};
 use jsonapi_core::Error;
 
 use crate::error::error_response_for;
+use crate::query_names::AllowedQueryParams;
 use crate::request::{check_content_type, negotiate};
 
 /// Boxed error type shared by every response body a guard produces.
@@ -62,6 +63,7 @@ impl<S> Layer<S> for ContentTypeLayer {
             guard: Guard {
                 check_content_type: true,
                 accept: None,
+                allowed_query: None,
             },
         }
     }
@@ -118,6 +120,7 @@ impl<S> Layer<S> for AcceptLayer {
                     ext: self.ext.clone(),
                     profile: self.profile.clone(),
                 }),
+                allowed_query: None,
             },
         }
     }
@@ -129,6 +132,7 @@ impl<S> Layer<S> for AcceptLayer {
 pub struct JsonApiLayer {
     ext: Vec<String>,
     profile: Vec<String>,
+    query_params: Vec<String>,
 }
 
 impl JsonApiLayer {
@@ -151,6 +155,18 @@ impl JsonApiLayer {
         self.profile.extend(uris.into_iter().map(Into::into));
         self
     }
+
+    /// Allow custom all-lowercase query parameter names that the JSON:API
+    /// extractors would otherwise reject as unknown (see
+    /// [`check_query_param_names`](crate::check_query_param_names)).
+    #[must_use]
+    pub fn allow_query_params(
+        mut self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
 }
 
 impl<S> Layer<S> for JsonApiLayer {
@@ -165,6 +181,7 @@ impl<S> Layer<S> for JsonApiLayer {
                     ext: self.ext.clone(),
                     profile: self.profile.clone(),
                 }),
+                allowed_query: Some(self.query_params.clone()),
             },
         }
     }
@@ -182,6 +199,9 @@ struct AcceptConfig {
 struct Guard {
     check_content_type: bool,
     accept: Option<AcceptConfig>,
+    /// Custom query parameter names to expose to extractors; `None` inserts
+    /// no extension.
+    allowed_query: Option<Vec<String>>,
 }
 
 /// The [`Service`] backing all three JSON:API guard layers. Constructed by the
@@ -235,6 +255,10 @@ where
                     }
                     Err(err) => return Ok(reject(&err)),
                 }
+            }
+
+            if let Some(allowed) = guard.allowed_query {
+                req.extensions_mut().insert(AllowedQueryParams(allowed));
             }
 
             let response = inner.call(req).await?;
