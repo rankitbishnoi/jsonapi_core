@@ -20,6 +20,21 @@ version, and older headings refer to that shared version.
 
 ## [Unreleased]
 
+### Changed
+
+- `AcceptLayer` and `JsonApiLayer` now append `Vary: Accept` to every response,
+  including their own 406 and 415 rejections. An existing `Vary` is kept, and
+  `Accept` is not added when `Vary` already lists it or is `*`.
+
+### Added
+
+- `AcceptLayer::stamp_negotiated_profiles` and
+  `JsonApiLayer::stamp_negotiated_profiles` (opt in): rewrite a JSON:API
+  response `Content-Type` to carry the negotiated `profile` (never `ext`).
+  Responders that set a media type explicitly (`JsonApiResponse::media_type`,
+  `RelationshipResponse::media_type`, `AtomicJsonApiResponse`) are left alone via
+  the new `ExplicitMediaType` response extension.
+
 ## [http-0.4.0] — 2026-11-13
 
 ### Changed

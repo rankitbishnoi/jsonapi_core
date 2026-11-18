@@ -9,7 +9,9 @@ use serde::Serialize;
 use jsonapi_core::{
     Document, DocumentBuilder, FieldsetConfig, JsonApiMediaType, Resource, ResourceObject,
 };
-use jsonapi_http::{content_type_value, try_json_api_response, try_json_api_response_filtered};
+use jsonapi_http::{
+    ExplicitMediaType, content_type_value, try_json_api_response, try_json_api_response_filtered,
+};
 
 use crate::error::JsonApiError;
 
@@ -25,6 +27,7 @@ pub struct JsonApiResponse<P, I = Resource> {
     document: Document<P, I>,
     status: StatusCode,
     media_type: JsonApiMediaType,
+    explicit_media_type: bool,
     fields: Option<FieldsetConfig>,
     location: Option<String>,
 }
@@ -37,6 +40,7 @@ impl<P, I> JsonApiResponse<P, I> {
             document,
             status: StatusCode::OK,
             media_type: JsonApiMediaType::plain(),
+            explicit_media_type: false,
             fields: None,
             location: None,
         }
@@ -53,6 +57,7 @@ impl<P, I> JsonApiResponse<P, I> {
     #[must_use]
     pub fn media_type(mut self, media_type: JsonApiMediaType) -> Self {
         self.media_type = media_type;
+        self.explicit_media_type = true;
         self
     }
 
@@ -130,6 +135,9 @@ where
             Err(err) => return JsonApiError::internal(err.to_string()).into_response(),
         };
         let mut response = response.map(Body::from);
+        if self.explicit_media_type {
+            response.extensions_mut().insert(ExplicitMediaType);
+        }
         // A self link is server-controlled and path-percent-encoded, so it is a
         // valid ASCII header value; on the impossible parse failure we omit the
         // header rather than panic in a responder.

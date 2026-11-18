@@ -22,16 +22,18 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use http::{Request, Response};
+use http::{HeaderValue, Request, Response, header};
 use http_body::Body;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use tower::{Layer, Service};
 
-use jsonapi_core::Error;
+use jsonapi_core::{Error, JsonApiMediaType};
 
 use crate::error::error_response_for;
+use crate::marker::ExplicitMediaType;
 use crate::query_names::AllowedQueryParams;
 use crate::request::{check_content_type, negotiate};
+use crate::response::content_type_value;
 
 /// Boxed error type shared by every response body a guard produces.
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -83,6 +85,7 @@ impl<S> Layer<S> for ContentTypeLayer {
 pub struct AcceptLayer {
     ext: Vec<String>,
     profile: Vec<String>,
+    stamp: bool,
 }
 
 impl AcceptLayer {
@@ -106,6 +109,19 @@ impl AcceptLayer {
         self.profile.extend(uris.into_iter().map(Into::into));
         self
     }
+
+    /// Stamp the negotiated profiles onto JSON:API responses.
+    ///
+    /// When enabled, a response whose `Content-Type` is
+    /// `application/vnd.api+json` and whose responder did not choose a media
+    /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
+    /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
+    /// Off by default.
+    #[must_use]
+    pub fn stamp_negotiated_profiles(mut self) -> Self {
+        self.stamp = true;
+        self
+    }
 }
 
 impl<S> Layer<S> for AcceptLayer {
@@ -119,6 +135,7 @@ impl<S> Layer<S> for AcceptLayer {
                 accept: Some(AcceptConfig {
                     ext: self.ext.clone(),
                     profile: self.profile.clone(),
+                    stamp: self.stamp,
                 }),
                 allowed_query: None,
             },
@@ -133,6 +150,7 @@ pub struct JsonApiLayer {
     ext: Vec<String>,
     profile: Vec<String>,
     query_params: Vec<String>,
+    stamp: bool,
 }
 
 impl JsonApiLayer {
@@ -153,6 +171,19 @@ impl JsonApiLayer {
     #[must_use]
     pub fn profile(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.profile.extend(uris.into_iter().map(Into::into));
+        self
+    }
+
+    /// Stamp the negotiated profiles onto JSON:API responses.
+    ///
+    /// When enabled, a response whose `Content-Type` is
+    /// `application/vnd.api+json` and whose responder did not choose a media
+    /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
+    /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
+    /// Off by default.
+    #[must_use]
+    pub fn stamp_negotiated_profiles(mut self) -> Self {
+        self.stamp = true;
         self
     }
 
@@ -180,6 +211,7 @@ impl<S> Layer<S> for JsonApiLayer {
                 accept: Some(AcceptConfig {
                     ext: self.ext.clone(),
                     profile: self.profile.clone(),
+                    stamp: self.stamp,
                 }),
                 allowed_query: Some(self.query_params.clone()),
             },
@@ -193,6 +225,7 @@ impl<S> Layer<S> for JsonApiLayer {
 struct AcceptConfig {
     ext: Vec<String>,
     profile: Vec<String>,
+    stamp: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -235,6 +268,7 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
         let guard = self.guard.clone();
+        let vary_accept = guard.accept.is_some();
 
         Box::pin(async move {
             // Content-Type describes a request body, so only enforce it for
@@ -243,17 +277,21 @@ where
                 && request_carries_body(req.method())
                 && let Err(err) = check_content_type(req.headers())
             {
-                return Ok(reject(&err));
+                return Ok(reject(&err, vary_accept));
             }
 
+            let mut negotiated = None;
             if let Some(accept) = guard.accept {
                 let ext: Vec<&str> = accept.ext.iter().map(String::as_str).collect();
                 let profile: Vec<&str> = accept.profile.iter().map(String::as_str).collect();
                 match negotiate(req.headers(), &ext, &profile) {
                     Ok(media) => {
+                        if accept.stamp && !media.profile.is_empty() {
+                            negotiated = Some(media.clone());
+                        }
                         req.extensions_mut().insert(media);
                     }
-                    Err(err) => return Ok(reject(&err)),
+                    Err(err) => return Ok(reject(&err, vary_accept)),
                 }
             }
 
@@ -261,7 +299,13 @@ where
                 req.extensions_mut().insert(AllowedQueryParams(allowed));
             }
 
-            let response = inner.call(req).await?;
+            let mut response = inner.call(req).await?;
+            if vary_accept {
+                append_vary_accept(response.headers_mut());
+            }
+            if let Some(media) = negotiated {
+                stamp_profiles(&mut response, &media);
+            }
             Ok(response.map(box_inner))
         })
     }
@@ -279,8 +323,51 @@ fn request_carries_body(method: &http::Method) -> bool {
 }
 
 /// Build a rejection response, boxing its `Bytes` body into [`ResponseBody`].
-fn reject(err: &Error) -> Response<ResponseBody> {
-    error_response_for(err).map(box_bytes)
+fn reject(err: &Error, vary_accept: bool) -> Response<ResponseBody> {
+    let mut response = error_response_for(err).map(box_bytes);
+    if vary_accept {
+        append_vary_accept(response.headers_mut());
+    }
+    response
+}
+
+/// Append `Accept` to `Vary`, keeping existing values, unless a `Vary` value
+/// already lists `accept` (case-insensitively) or is `*`.
+fn append_vary_accept(headers: &mut http::HeaderMap) {
+    let already = headers
+        .get_all(header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|token| token == "*" || token.eq_ignore_ascii_case("accept"));
+    if !already {
+        headers.append(header::VARY, HeaderValue::from_static("Accept"));
+    }
+}
+
+/// Rewrite a JSON:API response's `Content-Type` to carry the negotiated
+/// profiles only (no `ext`), unless the responder marked its media type as
+/// explicit.
+fn stamp_profiles<B>(response: &mut Response<B>, negotiated: &JsonApiMediaType) {
+    if response.extensions().get::<ExplicitMediaType>().is_some() {
+        return;
+    }
+    let is_json_api = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .get(..crate::JSON_API_MEDIA_TYPE.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(crate::JSON_API_MEDIA_TYPE))
+        });
+    if is_json_api {
+        let media = JsonApiMediaType::with_profile(negotiated.profile.iter().cloned());
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, content_type_value(&media));
+    }
 }
 
 /// Box a `Bytes` payload into the unified response body. `Full`'s error is
@@ -523,6 +610,210 @@ mod tests {
 
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(body_string(res).await, "ok");
+        });
+    }
+
+    const PROFILE: &str = "https://example.com/profile";
+    const ATOMIC: &str = "https://jsonapi.org/ext/atomic";
+
+    fn vary_values(res: &Response<ResponseBody>) -> Vec<String> {
+        res.headers()
+            .get_all(header::VARY)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn json_api_service(
+        content_type: &'static str,
+        vary: Option<&'static str>,
+        explicit: bool,
+    ) -> impl Service<
+        Request<Full<Bytes>>,
+        Response = Response<Full<Bytes>>,
+        Error = Infallible,
+        Future: Send,
+    > + Clone
+    + Send
+    + 'static {
+        tower::service_fn(move |_req: Request<Full<Bytes>>| async move {
+            let mut res = Response::new(Full::new(Bytes::from_static(b"ok")));
+            res.headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+            if let Some(vary) = vary {
+                res.headers_mut()
+                    .append(header::VARY, HeaderValue::from_static(vary));
+            }
+            if explicit {
+                res.extensions_mut().insert(ExplicitMediaType);
+            }
+            Ok::<_, Infallible>(res)
+        })
+    }
+
+    fn content_type_of(res: &Response<ResponseBody>) -> String {
+        res.headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn vary_added_on_success() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with(
+                    "GET",
+                    &[(header::ACCEPT, JSON_API_MEDIA_TYPE)],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_added_on_406() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, "text/html")]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_added_on_415() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with(
+                    "POST",
+                    &[(header::CONTENT_TYPE, "application/json")],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_appends_to_existing() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(json_api_service(
+                JSON_API_MEDIA_TYPE,
+                Some("Origin"),
+                false,
+            ));
+            let res = svc.oneshot(request_with("GET", &[])).await.unwrap();
+            assert_eq!(vary_values(&res), ["Origin", "Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_not_duplicated() {
+        pollster::block_on(async {
+            for existing in ["Accept", "origin, ACCEPT", "*"] {
+                let svc = AcceptLayer::new().layer(json_api_service(
+                    JSON_API_MEDIA_TYPE,
+                    Some(existing),
+                    false,
+                ));
+                let res = svc.oneshot(request_with("GET", &[])).await.unwrap();
+                assert_eq!(vary_values(&res), [existing], "existing: {existing}");
+            }
+        });
+    }
+
+    #[test]
+    fn no_vary_without_accept_negotiation() {
+        pollster::block_on(async {
+            let svc = ContentTypeLayer::new().layer(ok_service!());
+            let ok = svc.clone().oneshot(request_with("GET", &[])).await.unwrap();
+            assert!(vary_values(&ok).is_empty());
+            let bad = svc
+                .oneshot(request_with(
+                    "POST",
+                    &[(header::CONTENT_TYPE, "application/json")],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(bad.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            assert!(vary_values(&bad).is_empty());
+        });
+    }
+
+    fn profile_accept() -> String {
+        format!("{JSON_API_MEDIA_TYPE}; profile=\"{PROFILE}\"")
+    }
+
+    #[test]
+    fn stamp_off_by_default() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, false));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), JSON_API_MEDIA_TYPE);
+        });
+    }
+
+    #[test]
+    fn stamp_profiles_only() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new()
+                .ext([ATOMIC])
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, false));
+            let accept = format!("{JSON_API_MEDIA_TYPE}; ext=\"{ATOMIC}\"; profile=\"{PROFILE}\"");
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &accept)]))
+                .await
+                .unwrap();
+            let ct = content_type_of(&res);
+            assert!(ct.contains(&format!("profile=\"{PROFILE}\"")), "{ct}");
+            assert!(!ct.contains("ext="), "{ct}");
+        });
+    }
+
+    #[test]
+    fn explicit_media_type_wins() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, true));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), JSON_API_MEDIA_TYPE);
+        });
+    }
+
+    #[test]
+    fn non_json_api_untouched() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service("text/plain", None, false));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), "text/plain");
         });
     }
 }

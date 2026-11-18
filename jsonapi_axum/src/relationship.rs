@@ -28,7 +28,9 @@ use serde::Serialize;
 use jsonapi_core::{
     ApiError, ErrorSource, JsonApiMediaType, Links, Meta, RelationshipData, ResourceIdentifier,
 };
-use jsonapi_http::{check_content_type, content_type_value, linkage_id, linkage_ids};
+use jsonapi_http::{
+    ExplicitMediaType, check_content_type, content_type_value, linkage_id, linkage_ids,
+};
 
 use crate::error::JsonApiError;
 use crate::extract::check_names;
@@ -166,6 +168,7 @@ pub struct RelationshipResponse {
     meta: Option<Meta>,
     status: StatusCode,
     media_type: JsonApiMediaType,
+    explicit_media_type: bool,
 }
 
 impl RelationshipResponse {
@@ -178,6 +181,7 @@ impl RelationshipResponse {
             meta: None,
             status: StatusCode::OK,
             media_type: JsonApiMediaType::plain(),
+            explicit_media_type: false,
         }
     }
 
@@ -208,6 +212,7 @@ impl RelationshipResponse {
     #[must_use]
     pub fn media_type(mut self, media_type: JsonApiMediaType) -> Self {
         self.media_type = media_type;
+        self.explicit_media_type = true;
         self
     }
 }
@@ -221,11 +226,15 @@ impl IntoResponse for RelationshipResponse {
         };
         let body =
             serde_json::to_vec(&repr).expect("serializing a relationship document cannot fail");
-        Response::builder()
+        let mut response = Response::builder()
             .status(self.status)
             .header(header::CONTENT_TYPE, content_type_value(&self.media_type))
             .body(Body::from(body))
-            .expect("status and content-type are valid")
+            .expect("status and content-type are valid");
+        if self.explicit_media_type {
+            response.extensions_mut().insert(ExplicitMediaType);
+        }
+        response
     }
 }
 

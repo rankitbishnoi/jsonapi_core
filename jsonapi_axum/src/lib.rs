@@ -58,7 +58,7 @@ pub use validation::{JsonApiValidated, from_validation_errors};
 
 // Re-export the framework-agnostic tower layers so axum users get them from one
 // place.
-pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, JsonApiLayer};
+pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, ExplicitMediaType, JsonApiLayer};
 
 /// Re-export the fluent [`ApiError`] builder surface so handlers can construct
 /// JSON:API errors without importing `jsonapi_http` directly.
