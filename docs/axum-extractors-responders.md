@@ -16,7 +16,7 @@ async fn create(JsonApi(document): JsonApi<Article>)
     -> Result<JsonApiResponse<Article>, JsonApiError>
 {
     // `?` converts jsonapi_core::Error into JsonApiError via its `From` impl.
-    let article = document.into_single()?;
+    let article = document.into_inner().into_single()?;
     Ok(JsonApiResponse::new(DocumentBuilder::single(article).build()))
 }
 ```
@@ -119,9 +119,22 @@ let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
 A handler that uses no JSON:API extractor can run the same check itself:
 
 ```rust,ignore
-use jsonapi_http::check_query_param_names;
+use jsonapi_axum::check_query_param_names;
 
 check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
+```
+
+`JsonApiLayer` only sets the allowlist when it is non-empty, so an outer layer can supply
+it. If you use `ContentTypeLayer` or `AcceptLayer` on their own, set the allowlist with an
+extension instead:
+
+```rust,ignore
+use axum::Extension;
+use jsonapi_axum::AllowedQueryParams;
+
+let app = router
+    .layer(ContentTypeLayer::new())
+    .layer(Extension(AllowedQueryParams(vec!["q".into()])));
 ```
 
 ### Validating the body — `JsonApiValidated<T>`

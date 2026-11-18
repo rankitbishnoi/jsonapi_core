@@ -102,8 +102,12 @@ because non-explicit responses (including error documents) are stamped too.
 Every JSON:API extractor rejects an unknown all-lowercase query parameter with a `400`
 (`source.parameter`), as the spec requires. Allow custom names with
 `JsonApiLayer::new().allow_query_params(["q"])`; in a handler without an extractor call
-`jsonapi_http::check_query_param_names(&uri, &["q"])`. Names containing anything other
+`jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
 than `a`-`z` (`fooBar`, `foo_bar`) pass through.
+
+`JsonApiLayer` only sets the allowlist when it is non-empty. If you use `ContentTypeLayer`
+or `AcceptLayer` on their own, set it with
+`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` as an outer layer.
 
 ## Pagination extractors
 

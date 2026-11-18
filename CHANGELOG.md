@@ -23,12 +23,14 @@ version, and older headings refer to that shared version.
 ### Changed
 
 - **Unknown query parameters are now rejected.** Every JSON:API extractor
-  (`JsonApiQuery`, `JsonApiQueryValidated`, the pagination extractors) answers
-  `400` with `source.parameter` for an unknown all-lowercase query parameter
-  (names with any character other than `a`-`z`, such as `camelCase` or
-  `foo_bar`, and the standard `sort`, `filter[..]`, `page[..]`, `fields[..]`,
-  `include` members are unaffected, per the spec's rule for
-  implementation-specific parameters). Allow
+  (including the body and relationship extractors `JsonApi<T>`,
+  `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as well as
+  `JsonApiQuery`, `JsonApiQueryValidated` and the pagination extractors)
+  answers `400` with `source.parameter` for an unknown all-lowercase query
+  parameter, so a `POST` or `PATCH` with `?foo=1` now fails. Names containing
+  any character other than `a`-`z` (`camelCase`, `foo_bar`) and the standard
+  `sort`, `include`, `fields[..]`, `page[..]` and `filter[..]` parameters are
+  unaffected, per the spec's rule for implementation-specific parameters. Allow
   custom lowercase names with `JsonApiLayer::allow_query_params`, or call
   `jsonapi_http::check_query_param_names` in handlers that use no extractor.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
@@ -56,7 +58,10 @@ version, and older headings refer to that shared version.
   (and `jsonapi_http::linkage_ids` / `linkage_id`): read relationship-endpoint
   linkage ids, answering `409` when a member's `type` differs.
 - `jsonapi_http::check_query_param_names` and `AllowedQueryParams`, plus
-  `JsonApiLayer::allow_query_params` (see Changed).
+  `JsonApiLayer::allow_query_params` (see Changed). `JsonApiLayer` inserts
+  `AllowedQueryParams` only when its allowlist is non-empty, so an outer
+  `Extension(AllowedQueryParams(..))` survives; apps using `ContentTypeLayer` or
+  `AcceptLayer` individually can set the allowlist that way.
 - `jsonapi_core::SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
   fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
   `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
@@ -69,8 +74,7 @@ version, and older headings refer to that shared version.
   `window` / `page` / `size` / `links` / `links_with_base` accessors.
 - `JsonApiTestResponse` assertions: `assert_resource`, `assert_collection_len`,
   `assert_contains_resource`, `assert_included`, `assert_link`,
-  `assert_link_eq`, `assert_header`, `assert_error_parameter`,
-  `assert_error_count`, `assert_json_api_content_type`.
+  `assert_link_eq`, `assert_header`.
 - `testing::conformance::{ConformanceCheck, Check, ConformanceReport}`: run a
   built-in set of JSON:API conformance probes against a `Router`.
 
