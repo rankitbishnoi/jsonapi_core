@@ -97,6 +97,11 @@ async fn non_compliant_router_reports() {
     let failures = failed(&report);
     assert!(failures.contains(&Check::BadContentType), "{failures:?}");
     assert!(failures.contains(&Check::VaryAccept), "{failures:?}");
+    assert!(
+        failures.contains(&Check::UnacceptableAccept),
+        "{failures:?}"
+    );
+    assert!(failures.contains(&Check::MalformedBody), "{failures:?}");
     assert!(!report.is_ok());
 }
 

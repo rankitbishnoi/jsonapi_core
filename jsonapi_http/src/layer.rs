@@ -308,7 +308,9 @@ where
                 }
             }
 
-            if let Some(allowed) = guard.allowed_query {
+            // A missing extension already means "empty"; inserting only a
+            // non-empty list keeps an allowlist set by an outer layer intact.
+            if let Some(allowed) = guard.allowed_query.filter(|names| !names.is_empty()) {
                 req.extensions_mut().insert(AllowedQueryParams(allowed));
             }
 

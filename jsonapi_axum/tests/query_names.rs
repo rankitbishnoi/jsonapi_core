@@ -71,3 +71,15 @@ async fn to_many_extractor_rejects_unknown() {
     let response = app().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn layer_without_allowlist_keeps_outer_allowlist() {
+    let router =
+        app()
+            .layer(JsonApiLayer::new())
+            .layer(axum::Extension(jsonapi_http::AllowedQueryParams(vec![
+                "foo".into(),
+            ])));
+    let (status, _) = get_status(router, "/articles?foo=1").await;
+    assert_eq!(status, StatusCode::OK);
+}

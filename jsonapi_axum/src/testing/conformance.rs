@@ -332,7 +332,8 @@ impl ConformanceReport {
         self.failures.is_empty()
     }
 
-    /// Panic listing every failed check, if any.
+    /// Panic listing every failed check, if any. Skipped checks are not
+    /// failures; list them via [`skipped`](Self::skipped).
     pub fn assert_passed(&self) {
         if self.is_ok() {
             return;

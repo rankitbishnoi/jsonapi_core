@@ -43,7 +43,7 @@ use tower::ServiceExt;
 
 use jsonapi_http::JSON_API_MEDIA_TYPE;
 
-mod conformance;
+pub mod conformance;
 
 pub use conformance::{Check, ConformanceCheck, ConformanceReport};
 
@@ -344,11 +344,13 @@ impl JsonApiTestResponse {
     }
 
     /// Assert the document has a top-level link `name` (a string or a link
-    /// object).
+    /// object). A JSON `null` value means "no link" and fails.
     pub fn assert_link(self, name: &str) -> Self {
         let links = self.json().get("links");
         assert!(
-            links.and_then(|links| links.get(name)).is_some(),
+            links
+                .and_then(|links| links.get(name))
+                .is_some_and(|link| !link.is_null()),
             "expected top-level link `{name}`, got links {links:?}"
         );
         self
@@ -632,6 +634,12 @@ mod tests {
     #[test]
     fn assert_link_accepts_string_and_href_object() {
         doc().assert_link("self").assert_link("next");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `null_link`")]
+    fn assert_link_panics_when_null() {
+        response(json!({"links": {"null_link": null}})).assert_link("null_link");
     }
 
     #[test]
