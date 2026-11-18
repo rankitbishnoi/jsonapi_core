@@ -28,7 +28,7 @@ use serde::Serialize;
 use jsonapi_core::{
     ApiError, ErrorSource, JsonApiMediaType, Links, Meta, RelationshipData, ResourceIdentifier,
 };
-use jsonapi_http::{check_content_type, content_type_value};
+use jsonapi_http::{check_content_type, content_type_value, linkage_id, linkage_ids};
 
 use crate::error::JsonApiError;
 
@@ -92,6 +92,19 @@ where
     }
 }
 
+impl JsonApiToOne {
+    /// The linkage's server-assigned id, checked against `expected_type`.
+    ///
+    /// `null` linkage is `Ok(None)`. A different type is **409** with
+    /// `source.pointer` `/data/type`; a `lid`-only identifier is **400**.
+    ///
+    /// # Errors
+    /// A [`JsonApiError`] for a type mismatch or a `lid`-only identifier.
+    pub fn id_of(&self, expected_type: &str) -> Result<Option<String>, JsonApiError> {
+        Ok(linkage_id(self.0.as_ref(), expected_type)?)
+    }
+}
+
 /// Extractor for a **to-many** relationship endpoint payload: an array of
 /// [`ResourceIdentifier`]s (possibly empty). A `null`/object payload is rejected
 /// with `400`.
@@ -114,6 +127,20 @@ where
                 "unsupported relationship linkage for a to-many endpoint",
             )),
         }
+    }
+}
+
+impl JsonApiToMany {
+    /// The linkage's server-assigned ids, each checked against `expected_type`.
+    ///
+    /// A member of another type is **409** with `source.pointer`
+    /// `/data/{index}/type`; a `lid`-only member is **400**. An empty linkage
+    /// yields an empty `Vec`.
+    ///
+    /// # Errors
+    /// A [`JsonApiError`] for the first offending member.
+    pub fn ids_of(&self, expected_type: &str) -> Result<Vec<String>, JsonApiError> {
+        Ok(linkage_ids(&self.0, expected_type)?)
     }
 }
 

@@ -146,3 +146,17 @@ async fn tag_relationship_rejects_lid_with_actionable_detail() {
         "lid-rejection detail should name the offending lid, got: {detail}"
     );
 }
+
+#[tokio::test]
+async fn replace_tags_rejects_wrong_type() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::patch("/articles/art-01/relationships/tags")
+                .content_type_json_api()
+                .body_json(&json!({ "data": [{ "type": "authors", "id": "t-web" }] }))
+                .build(),
+        )
+        .await;
+    res.assert_status(StatusCode::CONFLICT);
+}
