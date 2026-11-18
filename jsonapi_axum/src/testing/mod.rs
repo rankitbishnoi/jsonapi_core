@@ -43,6 +43,10 @@ use tower::ServiceExt;
 
 use jsonapi_http::JSON_API_MEDIA_TYPE;
 
+mod conformance;
+
+pub use conformance::{Check, ConformanceCheck, ConformanceReport};
+
 /// Builder for an `axum` request with JSON:API defaults. Start from a method
 /// constructor ([`get`](Self::get) / [`post`](Self::post) / [`patch`](Self::patch)
 /// / [`delete`](Self::delete)), set body/headers, then [`build`](Self::build).

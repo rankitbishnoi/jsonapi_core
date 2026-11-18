@@ -87,3 +87,7 @@ workspace = true
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "conformance"
+required-features = ["testing"]
