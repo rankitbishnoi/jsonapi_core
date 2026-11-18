@@ -74,7 +74,7 @@ impl<S> Layer<S> for ContentTypeLayer {
 /// Rejects requests with no acceptable `Accept` media type with a `406` JSON:API
 /// error document (via [`crate::request::negotiate`]).
 ///
-/// On success the negotiated [`JsonApiMediaType`](jsonapi_core::JsonApiMediaType)
+/// On success the negotiated [`JsonApiMediaType`]
 /// is inserted into the request's extensions. A handler that wants the response
 /// `Content-Type` to reflect negotiated `ext`/`profile` must read it from there
 /// (e.g. `axum::Extension<JsonApiMediaType>`) and pass it on — a responder's

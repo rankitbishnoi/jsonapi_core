@@ -22,6 +22,21 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
+- **Unknown query parameters are now rejected.** Every JSON:API extractor
+  (`JsonApiQuery`, `JsonApiQueryValidated`, the pagination extractors) answers
+  `400` with `source.parameter` for an unknown all-lowercase query parameter
+  (names with any character other than `a`-`z`, such as `camelCase` or
+  `foo_bar`, and the standard `sort`, `filter[..]`, `page[..]`, `fields[..]`,
+  `include` members are unaffected, per the spec's rule for
+  implementation-specific parameters). Allow
+  custom lowercase names with `JsonApiLayer::allow_query_params`, or call
+  `jsonapi_http::check_query_param_names` in handlers that use no extractor.
+- **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
+  and foreign-key violations are `409`; not-null and check violations are `422`.
+  Details are generic (constraint and column names are never echoed unless
+  `debug-errors` is on). A foreign-key violation no longer surfaces as `500`, so
+  handlers that need `404` for a missing related resource must look it up before
+  writing.
 - `AcceptLayer` and `JsonApiLayer` now append `Vary: Accept` to every response,
   including their own 406 and 415 rejections. An existing `Vary` is kept, and
   `Accept` is not added when `Vary` already lists it or is `*`.
@@ -37,6 +52,27 @@ version, and older headings refer to that shared version.
   `application/vnd.api+json` `Content-Type` is rewritten. Enable stamping only
   when every route under the layer applies the profiles it advertises;
   non-explicit JSON:API error responses are stamped too.
+- `JsonApiToMany::ids_of(expected_type)` and `JsonApiToOne::id_of(expected_type)`
+  (and `jsonapi_http::linkage_ids` / `linkage_id`): read relationship-endpoint
+  linkage ids, answering `409` when a member's `type` differs.
+- `jsonapi_http::check_query_param_names` and `AllowedQueryParams`, plus
+  `JsonApiLayer::allow_query_params` (see Changed).
+- `jsonapi_core::SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
+  fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
+  `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
+  `Query::filter_one` and `Query::filter_all`. Additive; parser defaults are
+  unchanged.
+- `JsonApiValidated<T>` (feature `validator`): a `JsonApi<T>` extractor that
+  also runs `validator::Validate` and answers `422` with per-field pointers.
+- `PageNumberParams`, `OffsetParams` and `CursorParams<DEFAULT, MAX>`
+  extractors with a per-route default and maximum page size, and
+  `window` / `page` / `size` / `links` / `links_with_base` accessors.
+- `JsonApiTestResponse` assertions: `assert_resource`, `assert_collection_len`,
+  `assert_contains_resource`, `assert_included`, `assert_link`,
+  `assert_link_eq`, `assert_header`, `assert_error_parameter`,
+  `assert_error_count`, `assert_json_api_content_type`.
+- `testing::conformance::{ConformanceCheck, Check, ConformanceReport}`: run a
+  built-in set of JSON:API conformance probes against a `Router`.
 
 ## [http-0.4.0] — 2026-11-13
 

@@ -177,3 +177,13 @@ let person: Person = registry.get(&article.author)?;
 See [The Registry and Resolver](./registry-and-resolver.md) for the full set
 of registry operations, including `get_many` (to-many), `get_all` (every
 included resource of a type), and `resolve` (recursive flattening).
+
+## Reading linkage ids at a relationship endpoint
+
+On a relationship endpoint (`/articles/1/relationships/tags`) the body is bare
+linkage. With `jsonapi_axum`, `JsonApiToMany::ids_of("tags")` and
+`JsonApiToOne::id_of("people")` return the server-assigned ids and answer `409`
+when a member's `type` is not the expected one, so a client cannot attach a
+`people` identifier to a `tags` relationship. See
+[Extractors and Responders](./axum-extractors-responders.md#relationship-endpoints).
+The framework-neutral versions are `jsonapi_http::linkage_ids` and `linkage_id`.

@@ -102,6 +102,46 @@ async fn list(q: JsonApiQueryValidated<Article>) -> JsonApiResponse<Article> {
 Use `JsonApiQuery` when you don't need include validation. See
 [Include Path Validation](./include-validation.md) for how the registry works.
 
+### Unknown query parameters
+
+JSON:API reserves every query parameter name made only of `a`-`z`; a server must
+answer `400` to one it does not support. Every JSON:API extractor therefore
+rejects an unknown all-lowercase parameter (for example `?foo=1`) with a `400`
+whose `source.parameter` names it. Names with any other character (`camelCase`,
+`foo_bar`, `foo-bar`) are implementation-specific and pass through.
+
+To accept custom lowercase names, list them on the layer:
+
+```rust,ignore
+let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
+```
+
+A handler that uses no JSON:API extractor can run the same check itself:
+
+```rust,ignore
+use jsonapi_http::check_query_param_names;
+
+check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
+```
+
+### Validating the body — `JsonApiValidated<T>`
+
+With the `validator` feature, `JsonApiValidated<T>` is a drop-in for `JsonApi<T>`
+that also runs `validator::Validate` on every primary resource. All violations
+are aggregated into one `422` document with `source.pointer`
+`/data/attributes/<field>` (`/data/<index>/attributes/<field>` for a
+collection). It derefs to `JsonApi<T>`, so `require_id` and `check_client_id`
+work unchanged:
+
+```rust,ignore
+use jsonapi_axum::JsonApiValidated;
+
+async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Article> {
+    let new = document.into_single().expect("single resource");
+    # unimplemented!()
+}
+```
+
 ## Two infallible helper extractors
 
 - **`NegotiatedMediaType`** reads the [`JsonApiMediaType`] that
@@ -172,6 +212,26 @@ async fn replace_author(JsonApiToOne(identifier): JsonApiToOne)
 {
     // persist the new linkage, then echo it back
     RelationshipResponse::new(RelationshipData::ToOne(identifier))
+}
+```
+
+Both extractors can check the linkage `type` for you. `ids_of` / `id_of` return
+the server-assigned ids and answer `409` (with `source.pointer`
+`/data/<index>/type` or `/data/type`) when a member's `type` differs from the
+one the endpoint expects; a `lid`-only identifier is `400`:
+
+```rust,ignore
+async fn add_tags(links: JsonApiToMany)
+    -> Result<RelationshipResponse, JsonApiError>
+{
+    let tag_ids: Vec<String> = links.ids_of("tags")?;
+    // persist, then echo the linkage back
+    # unimplemented!()
+}
+
+async fn set_author(author: JsonApiToOne) -> Result<RelationshipResponse, JsonApiError> {
+    let author_id: Option<String> = author.id_of("people")?; // None clears it
+    # unimplemented!()
 }
 ```
 

@@ -94,13 +94,27 @@ rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 
 | Feature | Effect |
 |---------|--------|
-| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. |
+| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, else `500`. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique / foreign-key violation → `409`, not-null / check violation → `422`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |
 
 ```toml
-jsonapi_axum = { version = "0.4", features = ["validator", "anyhow", "sqlx"] }
+jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
+```
+
+The `sqlx` constraint mappings use generic details; constraint and column names
+are never echoed (unless `debug-errors` is on). A foreign-key violation is `409`,
+not `404`, so a handler that must answer `404` for a missing related resource
+should look it up before writing:
+
+```rust,ignore
+let author = sqlx::query("SELECT 1 FROM people WHERE id = $1")
+    .bind(author_id)
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(|| JsonApiError::not_found("author not found"))?;
+// the INSERT can still return 409 for a race or a unique violation
 ```
 
 With the `validator` feature, feed field errors straight into a document:

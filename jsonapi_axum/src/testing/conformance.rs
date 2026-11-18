@@ -70,7 +70,7 @@ impl Check {
     ];
 }
 
-/// Builder describing the router under test. See the [module docs](self).
+/// Builder describing the router under test. See the module docs for an example.
 #[must_use = "call `.run().await` to execute the checks"]
 pub struct ConformanceCheck {
     router: Router,

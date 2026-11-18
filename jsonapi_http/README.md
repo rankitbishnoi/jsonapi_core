@@ -28,7 +28,9 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 | `error` | `with_status` + `ApiErrorExt` / `ApiErrors` | Fluently build an `ApiError` from a status and accumulate several into one document. |
 | `id` | `ClientIdPolicy` / `check_client_id` / `check_id_matches` / `id_conflict` | Enforce client-supplied `id` policy on create (`Assign`/`Accept`/`Forbid`) and PATCH id-matching. |
 | `include` | `IncludeResolver` / `resolve_includes` | Assemble a deduped compound-document `included` array from `include` paths via a batch loader (one load per type per level — no N+1). |
-| `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406) before they reach a handler. |
+| `linkage` | `linkage_ids` / `linkage_id` | Read relationship-endpoint linkage ids, checking each `type` (→ 409 on mismatch). |
+| `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); `JsonApiLayer::allow_query_params` allowlists custom names. |
+| `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406) before they reach a handler. They add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
 
 Every failure — from an extractor, a layer, or a handler — funnels through
 `error_response`, so the wire format of an error is identical no matter where it was raised.
@@ -37,8 +39,8 @@ Every failure — from an extractor, a layer, or a handler — funnels through
 
 ```toml
 [dependencies]
-jsonapi_http = "0.4"
-jsonapi_core = "1"
+jsonapi_http = "0.5"
+jsonapi_core = "1.1"
 ```
 
 ## Building an adapter

@@ -201,3 +201,23 @@ fn handle_request(headers: &HeaderMap, body: &[u8]) -> Response {
 For the **Atomic Operations** extension, the wire `Content-Type` must declare
 the extension URI — see the [Atomic Operations](./atomic-operations.md) chapter
 for the pattern.
+
+## `Vary: Accept` and profile stamping in axum
+
+`AcceptLayer` and `JsonApiLayer` append `Vary: Accept` to every response,
+including their own `406` and `415` rejections, so caches key on the negotiated
+media type. An existing `Vary` is kept; `Accept` is not added when `Vary` already
+lists it or is `*`.
+
+Stamping the negotiated `profile` onto the response `Content-Type` is opt in:
+
+```rust,ignore
+let app = router.layer(JsonApiLayer::new().profile(["https://example.com/p"]).stamp_negotiated_profiles());
+```
+
+Only a bare `application/vnd.api+json` `Content-Type` is rewritten (never `ext`),
+and responders that set a media type explicitly (`JsonApiResponse::media_type`,
+`RelationshipResponse::media_type`, `AtomicJsonApiResponse`) are left alone.
+Enable stamping only when every route under the layer applies the profiles it
+advertises: it stamps non-explicit responses, including JSON:API error documents,
+whether or not the handler honoured the profile.

@@ -162,7 +162,7 @@ The workspace publishes two independently versioned release lines:
   depend on `jsonapi_core = "1"`.
 
 Pin only the crates you depend on directly (e.g. `jsonapi_core = "1"` for the
-type model, `jsonapi_axum = "0.4"` for an axum service); `jsonapi_core_derive`
+type model, `jsonapi_axum = "0.5"` for an axum service); `jsonapi_core_derive`
 is re-exported via the `derive` feature and `jsonapi_core_validation` is an
 internal detail.
 
