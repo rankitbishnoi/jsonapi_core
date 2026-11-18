@@ -3,6 +3,8 @@
 
 mod builder;
 mod parse;
+mod sort_key;
 
 pub use builder::QueryBuilder;
 pub use parse::{Query, SortField};
+pub use sort_key::{SortDir, SortKey};

@@ -479,7 +479,7 @@ pub use pagination::{
     CURSOR_PAGINATION_PROFILE, CursorLinks, CursorPage, OffsetPage, PageNumberPage, PageStrategy,
     PageWindow, PaginationLinks,
 };
-pub use query::{Query, QueryBuilder, SortField};
+pub use query::{Query, QueryBuilder, SortDir, SortField, SortKey};
 pub use registry::{Registry, ResolveConfig};
 pub use type_registry::{TypeInfo, TypeRegistry};
 pub use validation::{MemberNameKind, validate_member_name};
