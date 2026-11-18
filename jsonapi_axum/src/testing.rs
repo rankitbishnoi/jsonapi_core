@@ -295,6 +295,89 @@ impl JsonApiTestResponse {
         self
     }
 
+    /// Assert `data` is a single resource object with this `type` and `id`.
+    pub fn assert_resource(self, type_: &str, id: &str) -> Self {
+        let data = self.data();
+        assert!(
+            data.is_object() && has_identity(data, type_, id),
+            "expected `data` to be resource {type_}/{id}, got {data}"
+        );
+        self
+    }
+
+    /// Assert `data` is an array of exactly `n` members.
+    pub fn assert_collection_len(self, n: usize) -> Self {
+        let data = self.data();
+        assert!(
+            data.as_array().is_some_and(|members| members.len() == n),
+            "expected `data` to be an array of length {n}, got {data}"
+        );
+        self
+    }
+
+    /// Assert `data` is an array containing a resource with this `type` and `id`.
+    pub fn assert_contains_resource(self, type_: &str, id: &str) -> Self {
+        let data = self.data();
+        assert!(
+            data.as_array()
+                .is_some_and(|members| members.iter().any(|m| has_identity(m, type_, id))),
+            "expected `data` to contain resource {type_}/{id}, got {data}"
+        );
+        self
+    }
+
+    /// Assert the top-level `included` array contains a resource with this
+    /// `type` and `id`.
+    pub fn assert_included(self, type_: &str, id: &str) -> Self {
+        let included = self.json().get("included");
+        assert!(
+            included
+                .and_then(Value::as_array)
+                .is_some_and(|members| members.iter().any(|m| has_identity(m, type_, id))),
+            "expected `included` to contain resource {type_}/{id}, got {included:?}"
+        );
+        self
+    }
+
+    /// Assert the document has a top-level link `name` (a string or a link
+    /// object).
+    pub fn assert_link(self, name: &str) -> Self {
+        let links = self.json().get("links");
+        assert!(
+            links.and_then(|links| links.get(name)).is_some(),
+            "expected top-level link `{name}`, got links {links:?}"
+        );
+        self
+    }
+
+    /// Assert top-level link `name` points at `href`, whether it is serialized
+    /// as a string or as an object with an `href` member.
+    pub fn assert_link_eq(self, name: &str, href: &str) -> Self {
+        let link = self.json().get("links").and_then(|links| links.get(name));
+        let got = link.and_then(|link| link.as_str().or_else(|| link.get("href")?.as_str()));
+        assert_eq!(
+            got,
+            Some(href),
+            "expected top-level link `{name}` to be {href:?}, got {link:?}"
+        );
+        self
+    }
+
+    /// Assert any value of header `name` equals `value`.
+    pub fn assert_header(self, name: &str, value: &str) -> Self {
+        let matched = self
+            .headers
+            .get_all(name)
+            .iter()
+            .any(|candidate| candidate.to_str().is_ok_and(|got| got == value));
+        assert!(
+            matched,
+            "expected header `{name}` to have value {value:?}, got {:?}",
+            self.headers.get_all(name).iter().collect::<Vec<_>>()
+        );
+        self
+    }
+
     /// The parsed JSON body. Panics if the response had no JSON body.
     #[must_use]
     pub fn json(&self) -> &Value {
@@ -333,6 +416,13 @@ impl JsonApiTestResponse {
             .first()
             .expect("`errors` array is empty")
     }
+}
+
+/// Whether a JSON value is a resource (or identifier) object with this
+/// `type` and `id`.
+fn has_identity(value: &Value, type_: &str, id: &str) -> bool {
+    value.get("type").and_then(Value::as_str) == Some(type_)
+        && value.get("id").and_then(Value::as_str) == Some(id)
 }
 
 #[cfg(test)]
@@ -464,5 +554,109 @@ mod tests {
                 .await
                 .assert_error_pointer("/data/attributes/body");
         });
+    }
+
+    fn response(body: Value) -> JsonApiTestResponse {
+        JsonApiTestResponse {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: Some(body),
+        }
+    }
+
+    fn doc() -> JsonApiTestResponse {
+        let mut r = response(json!({
+            "data": [
+                {"type": "articles", "id": "1"},
+                {"type": "articles", "id": "2"}
+            ],
+            "included": [{"type": "people", "id": "9"}],
+            "links": {
+                "self": "/articles",
+                "next": {"href": "/articles?page=2"}
+            }
+        }));
+        r.headers.append("x-tag", HeaderValue::from_static("alpha"));
+        r.headers.append("x-tag", HeaderValue::from_static("beta"));
+        r
+    }
+
+    #[test]
+    fn assert_resource_passes_on_matching_identity() {
+        response(json!({"data": {"type": "articles", "id": "1"}})).assert_resource("articles", "1");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to be resource articles/2")]
+    fn assert_resource_panics_on_mismatch() {
+        response(json!({"data": {"type": "articles", "id": "1"}})).assert_resource("articles", "2");
+    }
+
+    #[test]
+    fn assert_collection_len_passes_on_matching_length() {
+        doc().assert_collection_len(2);
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to be an array of length 3")]
+    fn assert_collection_len_panics_on_mismatch() {
+        doc().assert_collection_len(3);
+    }
+
+    #[test]
+    fn assert_contains_resource_passes_when_present() {
+        doc().assert_contains_resource("articles", "2");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to contain resource articles/3")]
+    fn assert_contains_resource_panics_when_absent() {
+        doc().assert_contains_resource("articles", "3");
+    }
+
+    #[test]
+    fn assert_included_passes_when_present() {
+        doc().assert_included("people", "9");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `included` to contain resource people/1")]
+    fn assert_included_panics_when_absent() {
+        doc().assert_included("people", "1");
+    }
+
+    #[test]
+    fn assert_link_accepts_string_and_href_object() {
+        doc().assert_link("self").assert_link("next");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `prev`")]
+    fn assert_link_panics_when_absent() {
+        doc().assert_link("prev");
+    }
+
+    #[test]
+    fn assert_link_eq_accepts_string_and_href_object() {
+        doc()
+            .assert_link_eq("self", "/articles")
+            .assert_link_eq("next", "/articles?page=2");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `self` to be \"/other\"")]
+    fn assert_link_eq_panics_on_mismatch() {
+        doc().assert_link_eq("self", "/other");
+    }
+
+    #[test]
+    fn assert_header_matches_any_value() {
+        doc().assert_header("x-tag", "beta");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected header `x-tag` to have value \"gamma\"")]
+    fn assert_header_panics_when_no_value_matches() {
+        doc().assert_header("x-tag", "gamma");
     }
 }
