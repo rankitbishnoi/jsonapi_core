@@ -493,7 +493,7 @@ pub use atomic::{
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use jsonapi_core_derive::JsonApi;
+pub use jsonapi_core_derive::{JsonApi, SortKey};
 
 #[doc(hidden)]
 pub mod __private {

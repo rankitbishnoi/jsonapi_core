@@ -2,7 +2,8 @@
 
 /// A closed set of sortable fields, mapped from `sort` tokens.
 ///
-/// Implement by hand or (where available) derive it, then call
+/// Implement by hand or derive it with `#[derive(SortKey)]` (the `derive`
+/// feature, on by default), then call
 /// [`Query::sort_keys`](super::Query::sort_keys).
 pub trait SortKey: Sized {
     /// Map a wire field name (without the leading `-`) to a key.

@@ -5,10 +5,12 @@ use axum::response::IntoResponse;
 use jsonapi_axum::{
     ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorLinks, CursorPage,
     DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery, JsonApiQueryValidated, JsonApiResponse,
-    NegotiatedMediaType, OffsetPage, PageNumberPage, SortField, pagination_links_with_base,
-    resolve_includes, with_status,
+    NegotiatedMediaType, OffsetPage, PageNumberPage, pagination_links_with_base, resolve_includes,
+    with_status,
 };
-use jsonapi_core::{JsonApiMediaType, Link, PageStrategy, Resource, resource_self};
+use jsonapi_core::{
+    JsonApiMediaType, Link, PageStrategy, Resource, SortDir as CoreSortDir, SortKey, resource_self,
+};
 use validator::Validate;
 
 use crate::domain::{ArticlePatch, NewArticle};
@@ -20,38 +22,32 @@ use crate::resource::{ArticlePatchResource, ArticleResource, NewArticleResource}
 use crate::state::AppState;
 use crate::util::{mint_id, now};
 
-/// Map `query.sort` fields to the whitelisted [`ArticleSort`] enum, or return a
-/// 400 error for any unrecognised field name.
-fn sorts_from_query(sort: &[SortField]) -> Result<Vec<ArticleSort>, JsonApiError> {
-    if sort.is_empty() {
-        return Ok(vec![ArticleSort::CreatedAt(SortDir::Asc)]);
+/// Sortable fields for `GET /articles`.
+#[derive(SortKey)]
+enum ArticleSortField {
+    #[sort(alias = "created_at")]
+    CreatedAt,
+    Title,
+}
+
+/// Map the typed sort keys onto the repo's whitelisted [`ArticleSort`],
+/// defaulting to `createdAt` ascending when none were requested.
+fn article_sorts(keys: Vec<(ArticleSortField, CoreSortDir)>) -> Vec<ArticleSort> {
+    if keys.is_empty() {
+        return vec![ArticleSort::CreatedAt(SortDir::Asc)];
     }
-    sort.iter()
-        .map(|s| {
-            let dir = if s.descending {
-                SortDir::Desc
-            } else {
-                SortDir::Asc
+    keys.into_iter()
+        .map(|(field, dir)| {
+            let dir = match dir {
+                CoreSortDir::Asc => SortDir::Asc,
+                CoreSortDir::Desc => SortDir::Desc,
             };
-            match s.field.as_str() {
-                "createdAt" | "created_at" => Ok(ArticleSort::CreatedAt(dir)),
-                "title" => Ok(ArticleSort::Title(dir)),
-                other => Err(JsonApiError::from_api_error(
-                    with_status(StatusCode::BAD_REQUEST)
-                        .detail(format!("cannot sort by `{other}`"))
-                        .parameter("sort"),
-                )),
+            match field {
+                ArticleSortField::CreatedAt => ArticleSort::CreatedAt(dir),
+                ArticleSortField::Title => ArticleSort::Title(dir),
             }
         })
         .collect()
-}
-
-/// Extract the first value of `filter[author]` from the query, if present.
-///
-/// The `filter` map accumulates repeated values into a `Vec`; we take just the
-/// first one since `author` is a single-value filter.
-fn author_filter(query: &jsonapi_core::Query) -> Option<String> {
-    query.filter.get("author").and_then(|v| v.first()).cloned()
 }
 
 pub async fn list(
@@ -61,8 +57,9 @@ pub async fn list(
 ) -> Result<impl IntoResponse, JsonApiError> {
     let w = PageNumberPage::from_query(&query)?.resolve(5, 50);
 
-    let sort = sorts_from_query(&query.sort)?;
-    let author_id = author_filter(&query);
+    query.check_filter_keys(&["author"])?;
+    let sort = article_sorts(query.sort_keys::<ArticleSortField>()?);
+    let author_id = query.filter_one("author").map(str::to_owned);
 
     let opts = ArticleQuery {
         limit: w.limit as i64,
