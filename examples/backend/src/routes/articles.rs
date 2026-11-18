@@ -5,13 +5,12 @@ use axum::response::IntoResponse;
 use jsonapi_axum::{
     ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorLinks, CursorPage,
     DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery, JsonApiQueryValidated, JsonApiResponse,
-    NegotiatedMediaType, OffsetPage, PageNumberPage, pagination_links_with_base, resolve_includes,
-    with_status,
+    JsonApiValidated, NegotiatedMediaType, OffsetPage, PageNumberPage, pagination_links_with_base,
+    resolve_includes, with_status,
 };
 use jsonapi_core::{
     JsonApiMediaType, Link, PageStrategy, Resource, SortDir as CoreSortDir, SortKey, resource_self,
 };
-use validator::Validate;
 
 use crate::domain::{ArticlePatch, NewArticle};
 use crate::include_resolver::DbIncludeResolver;
@@ -211,17 +210,13 @@ pub async fn get(
 
 pub async fn create(
     State(state): State<AppState>,
-    document: JsonApi<NewArticleResource>,
+    document: JsonApiValidated<NewArticleResource>,
 ) -> Result<impl IntoResponse, JsonApiError> {
     // Server assigns id when the client omits it; accept a client-supplied one.
     document.check_client_id(ClientIdPolicy::Assign)?;
 
-    let new_res = document.0.into_single()?;
-
-    // Validate before any DB write; aggregate all field errors into one 422 response.
-    new_res
-        .validate()
-        .map_err(|e| JsonApiError::from_validation_errors(&e))?;
+    // Field validation already ran in the extractor (aggregated 422).
+    let new_res = document.into_inner().into_single()?;
 
     let author_id = new_res
         .author

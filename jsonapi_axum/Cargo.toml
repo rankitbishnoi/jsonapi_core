@@ -75,6 +75,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 # and propagate an `x-request-id` (the recommended pairing).
 tower-http = { version = "0.6", features = ["request-id"] }
 
+# `#[derive(Validate)]` for the `JsonApiValidated` tests.
+validator = { version = "0.20", features = ["derive"] }
+
+[[test]]
+name = "validated"
+required-features = ["validator"]
+
 [lints]
 workspace = true
 

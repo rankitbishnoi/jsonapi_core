@@ -5,12 +5,83 @@
 //! `source.pointer` set to `/data/attributes/<field>` — so a failed request-body
 //! validation renders as a single spec-shaped errors document.
 
-use http::StatusCode;
-use jsonapi_core::ApiError;
-use jsonapi_http::{ApiErrorExt, with_status};
-use validator::ValidationErrors;
+use std::ops::Deref;
 
-use crate::JsonApiError;
+use axum::extract::{FromRequest, Request};
+use http::StatusCode;
+use jsonapi_core::{ApiError, Document, PrimaryData, ResourceObject};
+use jsonapi_http::{ApiErrorExt, with_status};
+use serde::de::DeserializeOwned;
+use validator::{Validate, ValidationErrors};
+
+use crate::{JsonApi, JsonApiError};
+
+/// [`JsonApi<T>`] that also runs [`validator::Validate`] on every primary
+/// resource before the handler is called.
+///
+/// All violations across all primaries are aggregated into one `422` errors
+/// document. A single resource reports pointers `/data/attributes/<field>`; a
+/// collection reports `/data/<index>/attributes/<field>`. Content-type, query
+/// parameter and body-shape failures are rejected exactly as by [`JsonApi<T>`].
+/// Documents without primary data (errors, meta-only) are not validated.
+///
+/// Derefs to [`JsonApi<T>`], so `require_id` / `check_client_id` work unchanged.
+#[derive(Debug, Clone)]
+pub struct JsonApiValidated<T>(pub JsonApi<T>);
+
+impl<T> JsonApiValidated<T> {
+    /// Unwrap into the validated [`Document`].
+    #[must_use]
+    pub fn into_inner(self) -> Document<T> {
+        self.0.0
+    }
+}
+
+impl<T> Deref for JsonApiValidated<T> {
+    type Target = JsonApi<T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T, S> FromRequest<S> for JsonApiValidated<T>
+where
+    T: ResourceObject + DeserializeOwned + Validate + 'static,
+    S: Send + Sync,
+{
+    type Rejection = JsonApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let document = JsonApi::<T>::from_request(req, state).await?;
+
+        let mut api_errors = Vec::new();
+        if let Document::Data { data, .. } = &document.0 {
+            match data {
+                PrimaryData::Single(item) => {
+                    if let Err(errors) = item.validate() {
+                        api_errors.extend(validation_errors_at(&errors, "/data"));
+                    }
+                }
+                PrimaryData::Many(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        if let Err(errors) = item.validate() {
+                            api_errors
+                                .extend(validation_errors_at(&errors, &format!("/data/{index}")));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if api_errors.is_empty() {
+            Ok(JsonApiValidated(document))
+        } else {
+            Err(JsonApiError::from_api_errors(api_errors))
+        }
+    }
+}
 
 impl JsonApiError {
     /// One-step: aggregate `validator` field violations into a single 422
@@ -36,6 +107,11 @@ impl JsonApiError {
 /// into [`ApiErrors`](jsonapi_http::ApiErrors)) to build the response.
 #[must_use]
 pub fn from_validation_errors(errors: &ValidationErrors) -> Vec<ApiError> {
+    validation_errors_at(errors, "/data")
+}
+
+/// Like [`from_validation_errors`], with pointers `<prefix>/attributes/<field>`.
+fn validation_errors_at(errors: &ValidationErrors, prefix: &str) -> Vec<ApiError> {
     let mut fields: Vec<_> = errors.field_errors().into_iter().collect();
     fields.sort_by(|(a, _), (b, _)| a.cmp(b));
 
@@ -48,7 +124,7 @@ pub fn from_validation_errors(errors: &ValidationErrors) -> Vec<ApiError> {
                 .map_or_else(|| violation.code.to_string(), |m| m.to_string());
             api_errors.push(
                 with_status(StatusCode::UNPROCESSABLE_ENTITY)
-                    .pointer(format!("/data/attributes/{field}"))
+                    .pointer(format!("{prefix}/attributes/{field}"))
                     .code(violation.code.to_string())
                     .detail(detail),
             );
