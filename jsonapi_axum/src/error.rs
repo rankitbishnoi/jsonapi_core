@@ -202,13 +202,35 @@ impl From<anyhow::Error> for JsonApiError {
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 impl From<sqlx::Error> for JsonApiError {
-    /// `RowNotFound` maps to **404**; every other variant to **500** (message
-    /// scrubbed unless `debug-errors` is enabled).
+    /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations to
+    /// **409**, not-null and check violations to **422**, `RowNotFound` to
+    /// **404**, and everything else to **500**. Details are fixed generic text;
+    /// the database message is appended only when `debug-errors` is enabled.
     fn from(error: sqlx::Error) -> Self {
-        match error {
-            sqlx::Error::RowNotFound => Self::not_found("resource not found"),
-            other => Self::internal(other.to_string()),
-        }
+        use sqlx::error::ErrorKind;
+
+        let (status, detail) = match &error {
+            sqlx::Error::RowNotFound => return Self::not_found("resource not found"),
+            sqlx::Error::Database(db) => match db.kind() {
+                ErrorKind::UniqueViolation => (
+                    StatusCode::CONFLICT,
+                    "resource conflicts with an existing resource",
+                ),
+                ErrorKind::ForeignKeyViolation => (
+                    StatusCode::CONFLICT,
+                    "operation conflicts with a related resource",
+                ),
+                ErrorKind::NotNullViolation | ErrorKind::CheckViolation => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "resource failed a data constraint",
+                ),
+                _ => return Self::internal(error.to_string()),
+            },
+            _ => return Self::internal(error.to_string()),
+        };
+        #[cfg(feature = "debug-errors")]
+        let detail = format!("{detail}: {error}");
+        Self::from_api_error(with_status(status).detail(detail))
     }
 }
 
@@ -399,6 +421,142 @@ mod tests {
         let (status, json) = read(err.into_response());
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["errors"][0]["status"], "500");
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[derive(Debug)]
+    struct FakeDbError {
+        kind: sqlx::error::ErrorKind,
+        msg: String,
+    }
+
+    #[cfg(feature = "sqlx")]
+    impl std::fmt::Display for FakeDbError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(&self.msg)
+        }
+    }
+
+    #[cfg(feature = "sqlx")]
+    impl std::error::Error for FakeDbError {}
+
+    #[cfg(feature = "sqlx")]
+    impl sqlx::error::DatabaseError for FakeDbError {
+        fn message(&self) -> &str {
+            &self.msg
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            match self.kind {
+                sqlx::error::ErrorKind::UniqueViolation => sqlx::error::ErrorKind::UniqueViolation,
+                sqlx::error::ErrorKind::ForeignKeyViolation => {
+                    sqlx::error::ErrorKind::ForeignKeyViolation
+                }
+                sqlx::error::ErrorKind::NotNullViolation => {
+                    sqlx::error::ErrorKind::NotNullViolation
+                }
+                sqlx::error::ErrorKind::CheckViolation => sqlx::error::ErrorKind::CheckViolation,
+                _ => sqlx::error::ErrorKind::Other,
+            }
+        }
+    }
+
+    #[cfg(feature = "sqlx")]
+    fn db_error(kind: sqlx::error::ErrorKind) -> JsonApiError {
+        JsonApiError::from(sqlx::Error::Database(Box::new(FakeDbError {
+            kind,
+            msg: "constraint uq_articles_title failed".into(),
+        })))
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn unique_is_409() {
+        let (status, json) =
+            read(db_error(sqlx::error::ErrorKind::UniqueViolation).into_response());
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(
+            json["errors"][0]["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("resource conflicts with an existing resource")
+        );
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn fk_is_409() {
+        let (status, json) =
+            read(db_error(sqlx::error::ErrorKind::ForeignKeyViolation).into_response());
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(
+            json["errors"][0]["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("operation conflicts with a related resource")
+        );
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn not_null_is_422() {
+        let (status, json) =
+            read(db_error(sqlx::error::ErrorKind::NotNullViolation).into_response());
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            json["errors"][0]["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("resource failed a data constraint")
+        );
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn check_is_422() {
+        let (status, _) = read(db_error(sqlx::error::ErrorKind::CheckViolation).into_response());
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn other_db_is_500() {
+        let (status, _) = read(db_error(sqlx::error::ErrorKind::Other).into_response());
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[cfg(all(feature = "sqlx", not(feature = "debug-errors")))]
+    #[test]
+    fn detail_does_not_leak_message() {
+        for kind in [
+            sqlx::error::ErrorKind::UniqueViolation,
+            sqlx::error::ErrorKind::ForeignKeyViolation,
+            sqlx::error::ErrorKind::NotNullViolation,
+            sqlx::error::ErrorKind::Other,
+        ] {
+            let (_, json) = read(db_error(kind).into_response());
+            assert!(!json.to_string().contains("uq_articles_title"));
+        }
+    }
+
+    #[cfg(all(feature = "sqlx", feature = "debug-errors"))]
+    #[test]
+    fn detail_includes_message_with_debug_errors() {
+        let (_, json) = read(db_error(sqlx::error::ErrorKind::UniqueViolation).into_response());
+        assert!(
+            json["errors"][0]["detail"]
+                .as_str()
+                .unwrap()
+                .ends_with("uq_articles_title failed")
+        );
     }
 
     #[cfg(feature = "sqlx")]

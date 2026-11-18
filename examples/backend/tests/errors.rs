@@ -81,3 +81,25 @@ async fn responses_carry_a_request_id() {
         "x-request-id should be echoed/generated"
     );
 }
+
+#[tokio::test]
+async fn create_article_with_existing_id_is_409() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/articles")
+                .body_json(&json!({
+                    "data": {
+                        "type": "articles",
+                        "id": "art-01",
+                        "attributes": { "title": "Dup", "body": "Dup body" },
+                        "relationships": {
+                            "author": { "data": { "type": "authors", "id": "a1" } }
+                        }
+                    }
+                }))
+                .build(),
+        )
+        .await;
+    res.assert_error(StatusCode::CONFLICT);
+}
