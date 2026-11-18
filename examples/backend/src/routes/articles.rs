@@ -1,15 +1,14 @@
 //! Handlers for the `/articles` resource.
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, Uri};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use jsonapi_axum::{
-    ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorLinks, CursorPage,
-    DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery, JsonApiQueryValidated, JsonApiResponse,
-    JsonApiValidated, NegotiatedMediaType, OffsetPage, PageNumberPage, pagination_links_with_base,
-    resolve_includes, with_status,
+    ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorParams, DocumentBuilder, JsonApi,
+    JsonApiError, JsonApiQueryValidated, JsonApiResponse, JsonApiValidated, NegotiatedMediaType,
+    OffsetParams, PageNumberParams, resolve_includes, with_status,
 };
 use jsonapi_core::{
-    JsonApiMediaType, Link, PageStrategy, Resource, SortDir as CoreSortDir, SortKey, resource_self,
+    JsonApiMediaType, Link, Resource, SortDir as CoreSortDir, SortKey, resource_self,
 };
 
 use crate::domain::{ArticlePatch, NewArticle};
@@ -51,10 +50,10 @@ fn article_sorts(keys: Vec<(ArticleSortField, CoreSortDir)>) -> Vec<ArticleSort>
 
 pub async fn list(
     State(state): State<AppState>,
-    uri: Uri,
     JsonApiQueryValidated { query, .. }: JsonApiQueryValidated<ArticleResource>,
+    page: PageNumberParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let w = PageNumberPage::from_query(&query)?.resolve(5, 50);
+    let w = page.window();
 
     query.check_filter_keys(&["author"])?;
     let sort = article_sorts(query.sort_keys::<ArticleSortField>()?);
@@ -75,15 +74,7 @@ pub async fn list(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let l = pagination_links_with_base(
-        &state.base_url.0,
-        &uri,
-        PageStrategy::PageNumber {
-            number: w.number,
-            size: w.limit,
-        },
-        Some(total as u64),
-    );
+    let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
     Ok(
         JsonApiResponse::new(DocumentBuilder::collection(resources).links(l).build())
@@ -93,10 +84,9 @@ pub async fn list(
 
 pub async fn list_offset(
     State(state): State<AppState>,
-    uri: Uri,
-    JsonApiQuery(query): JsonApiQuery,
+    page: OffsetParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let w = OffsetPage::from_query(&query)?.resolve(5, 50);
+    let w = page.window();
 
     let opts = ArticleQuery {
         limit: w.limit as i64,
@@ -113,15 +103,7 @@ pub async fn list_offset(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let l = pagination_links_with_base(
-        &state.base_url.0,
-        &uri,
-        PageStrategy::Offset {
-            offset: w.offset,
-            limit: w.limit,
-        },
-        Some(total as u64),
-    );
+    let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
     Ok(JsonApiResponse::new(
         DocumentBuilder::collection(resources).links(l).build(),
@@ -130,13 +112,12 @@ pub async fn list_offset(
 
 pub async fn list_cursor(
     State(state): State<AppState>,
-    JsonApiQuery(query): JsonApiQuery,
+    cursor: CursorParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let page = CursorPage::from_query(&query)?;
+    let size = cursor.size();
 
-    let size = page.size.unwrap_or(5).clamp(1, 50);
-
-    let rows = article_repo::list_after(&state.pool, page.after.as_deref(), size as i64).await?;
+    let rows =
+        article_repo::list_after(&state.pool, cursor.page().after.as_deref(), size as i64).await?;
 
     // Only advertise a `next` link when a full page came back; a short page is
     // the end of the dataset.
@@ -151,11 +132,7 @@ pub async fn list_cursor(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let mut cursor_links = CursorLinks::new("/articles/cursor").size(size).first();
-    if let Some(cursor) = next_cursor {
-        cursor_links = cursor_links.next(cursor);
-    }
-    let l = cursor_links.links();
+    let l = cursor.links_with_base(&state.base_url.0, next_cursor, None);
 
     let media_type = JsonApiMediaType::with_profile([CURSOR_PAGINATION_PROFILE]);
 
