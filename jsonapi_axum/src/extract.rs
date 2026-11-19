@@ -38,20 +38,30 @@ pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<(), JsonApiErro
 }
 
 /// A [`Query`] parsed earlier in this request, cached in the request
-/// extensions so later extractors reuse it instead of parsing again.
+/// extensions so later extractors reuse it instead of parsing again. It carries
+/// the raw query string it was parsed from, so a cache entry is only reused
+/// while the request URI still has that exact query.
 #[derive(Clone, Debug)]
-pub(crate) struct ParsedQuery(pub(crate) Query);
+pub(crate) struct ParsedQuery {
+    pub(crate) raw: Option<String>,
+    pub(crate) query: Arc<Query>,
+}
 
 /// Check the query parameter names and parse the query, at most once per
 /// request: the parsed [`Query`] is cached in the request extensions and reused
-/// by later query extractors.
-pub(crate) fn parsed_query(parts: &mut Parts) -> Result<Query, JsonApiError> {
-    if let Some(ParsedQuery(query)) = parts.extensions.get::<ParsedQuery>() {
-        return Ok(query.clone());
+/// by later query extractors while the URI's query string is unchanged.
+pub(crate) fn parsed_query(parts: &mut Parts) -> Result<Arc<Query>, JsonApiError> {
+    if let Some(cached) = parts.extensions.get::<ParsedQuery>()
+        && cached.raw.as_deref() == parts.uri.query()
+    {
+        return Ok(Arc::clone(&cached.query));
     }
     check_names(&parts.uri, &parts.extensions)?;
-    let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
-    parts.extensions.insert(ParsedQuery(query.clone()));
+    let query = Arc::new(parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?);
+    parts.extensions.insert(ParsedQuery {
+        raw: parts.uri.query().map(str::to_owned),
+        query: Arc::clone(&query),
+    });
     Ok(query)
 }
 
@@ -226,7 +236,7 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let query = parsed_query(parts)?;
-        Ok(JsonApiQuery(query))
+        Ok(JsonApiQuery(Query::clone(&query)))
     }
 }
 
@@ -259,7 +269,7 @@ where
             .map_err(|err| JsonApiError::from_core(&err))?;
 
         Ok(JsonApiQueryValidated {
-            query,
+            query: Query::clone(&query),
             _marker: PhantomData,
         })
     }
@@ -478,11 +488,51 @@ mod tests {
                 .unwrap()
                 .into_parts();
             let cached = parse_query(&"/articles?sort=cached".parse().unwrap()).unwrap();
-            parts.extensions.insert(ParsedQuery(cached));
+            parts.extensions.insert(ParsedQuery {
+                raw: Some("sort=from-uri".to_owned()),
+                query: Arc::new(cached),
+            });
             let JsonApiQuery(query) = JsonApiQuery::from_request_parts(&mut parts, &())
                 .await
                 .unwrap();
             assert_eq!(query.sort[0].field, "cached");
+        });
+    }
+
+    #[test]
+    fn stale_cached_query_is_reparsed_and_name_checked() {
+        pollster::block_on(async {
+            // The cache was filled for a different query string (for example a
+            // middleware rewrote the URI): the current query wins and its
+            // names are checked again.
+            let stale = ParsedQuery {
+                raw: Some("sort=old".to_owned()),
+                query: Arc::new(parse_query(&"/articles?sort=old".parse().unwrap()).unwrap()),
+            };
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=new")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts.extensions.insert(stale.clone());
+            let JsonApiQuery(query) = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            assert_eq!(query.sort[0].field, "new");
+
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?bogus=1")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts.extensions.insert(stale);
+            let err = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                axum::response::IntoResponse::into_response(err).status(),
+                StatusCode::BAD_REQUEST
+            );
         });
     }
 
@@ -498,7 +548,8 @@ mod tests {
                 .await
                 .unwrap();
             let cached = parts.extensions.get::<ParsedQuery>().unwrap();
-            assert_eq!(cached.0.sort[0].field, "title");
+            assert_eq!(cached.raw.as_deref(), Some("sort=title"));
+            assert_eq!(cached.query.sort[0].field, "title");
         });
     }
 

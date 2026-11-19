@@ -18,7 +18,7 @@ can back adapters for other frameworks.
 | `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` in state. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
 | `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
-| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept`, and (opt in) stamp negotiated profiles. |
+| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415), `Accept` (406) and unknown query parameters (400) for a whole router, add `Vary: Accept`, and (opt in) stamp negotiated profiles. |
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |

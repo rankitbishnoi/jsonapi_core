@@ -77,8 +77,11 @@ cargo run -p jsonapi_axum --example compound_document  # ?include= resolution
 One layer enforces the JSON:API media-type rules for an entire router:
 
 - **`JsonApiLayer`** — the combined guard (content type **and** `Accept`).
-- **`ContentTypeLayer`** — content type only.
-- **`AcceptLayer`** — `Accept` negotiation only.
+- **`ContentTypeLayer`** — content type (415).
+- **`AcceptLayer`** — `Accept` negotiation (406).
+
+Every guard layer also answers 400 for unknown query parameters; see
+[Unknown query parameters](axum-extractors-responders.md#unknown-query-parameters).
 
 ```rust,ignore
 use jsonapi_axum::JsonApiLayer;

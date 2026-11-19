@@ -26,6 +26,9 @@ pub struct AllowedQueryParams(pub Vec<String>);
 
 /// Request extension marking that a guard layer already ran
 /// [`check_query_param_names`] for this request, so extractors can skip it.
+///
+/// Inserting it yourself (for example with `axum::Extension`) disables the
+/// extractors' name check for the request, so unknown parameters pass.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryNamesChecked;
 
