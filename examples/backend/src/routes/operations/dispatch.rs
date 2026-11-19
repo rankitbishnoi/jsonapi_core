@@ -30,9 +30,7 @@ pub(super) async fn add_author(
     let id = mint_id();
     let ts = now();
 
-    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts)
-        .await
-        .map_err(sqlx_err)?;
+    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts).await?;
 
     // Record lid -> real id so later ops can reference it.
     if let Some(lid) = &resource.lid {
@@ -67,7 +65,7 @@ pub(super) async fn update_author(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
 
     let mut attrs = serde_json::Map::new();
@@ -94,7 +92,7 @@ pub(super) async fn remove_author(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
     Ok(AtomicResult::default())
 }
@@ -159,7 +157,7 @@ pub(super) async fn update_article(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
 
     let mut attrs = serde_json::Map::new();
@@ -192,7 +190,7 @@ pub(super) async fn remove_article(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
     Ok(AtomicResult::default())
 }
@@ -287,9 +285,4 @@ pub(super) fn validate_resource_type(type_str: &str, idx: usize) -> Result<(), J
         )
     })?;
     Ok(())
-}
-
-/// Map a sqlx error to a JSON:API error: `RowNotFound` → 404, all others → 500.
-pub(super) fn sqlx_err(e: sqlx::Error) -> JsonApiError {
-    JsonApiError::from(e)
 }
