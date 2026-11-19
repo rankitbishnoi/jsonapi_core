@@ -113,6 +113,8 @@ check runs after the `Content-Type` (`415`) and `Accept` (`406`) checks. When no
 layer ran, every JSON:API extractor runs the same check (again after the
 `Content-Type` check for body extractors). Names with any other character
 (`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific and pass through.
+A misused family is a `400` too: a bare `filter`, `page` or `fields` without a
+`[...]` suffix, or a `sort` or `include` with one (`sort[x]=title`).
 
 To accept custom lowercase names, list them on the layer (all three layers have
 `allow_query_params`):

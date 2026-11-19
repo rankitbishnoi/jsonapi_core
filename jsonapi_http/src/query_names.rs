@@ -34,7 +34,8 @@ pub struct QueryNamesChecked;
 
 /// Reject any all-lowercase query parameter that is neither a JSON:API family
 /// (`sort`, `include`, `fields`, `page`, `filter`) nor listed in
-/// `allowed_custom`.
+/// `allowed_custom`, and a misused family: a bare `filter`, `page` or `fields`
+/// (they need a `[...]` suffix) or a `sort` or `include` with one.
 ///
 /// Names are percent-decoded and a `[...]` suffix is stripped before the check;
 /// names containing anything other than `a`-`z` (for example `fooBar`,
@@ -43,7 +44,8 @@ pub struct QueryNamesChecked;
 ///
 /// # Errors
 /// [`Error::QueryParse`] (400, `source.parameter` set to the decoded name) with
-/// reason `unknown query parameter`.
+/// reason `unknown query parameter`, `missing [...] suffix` or
+/// `unexpected [...] suffix`.
 pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(), Error> {
     let Some(query) = uri.query() else {
         return Ok(());
@@ -53,7 +55,20 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
         let Ok(name) = percent_decode_str(raw_key).decode_utf8() else {
             continue;
         };
-        let base = name.split_once('[').map_or(&*name, |(base, _)| base);
+        let (base, bracketed) = name
+            .split_once('[')
+            .map_or((&*name, false), |(base, _)| (base, true));
+        let misuse = match base {
+            "filter" | "page" | "fields" if !bracketed => Some("missing [...] suffix"),
+            "sort" | "include" if bracketed => Some("unexpected [...] suffix"),
+            _ => None,
+        };
+        if let Some(reason) = misuse {
+            return Err(Error::QueryParse {
+                param: name.into_owned(),
+                reason: reason.to_owned(),
+            });
+        }
         let reserved = !base.is_empty() && base.bytes().all(|b| b.is_ascii_lowercase());
         if reserved && !SPEC_FAMILIES.contains(&base) && !allowed_custom.contains(&base) {
             return Err(Error::QueryParse {
@@ -109,6 +124,26 @@ mod tests {
     #[test]
     fn allowlisted_passes() {
         assert!(check("?debug=1", &["debug"]).is_ok());
+    }
+
+    fn rejected_param(query: &str) -> String {
+        match check(query, &[]) {
+            Err(Error::QueryParse { param, .. }) => param,
+            other => panic!("expected QueryParse for {query}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn bare_bracket_families_rejected() {
+        for family in ["filter", "page", "fields"] {
+            assert_eq!(rejected_param(&format!("?{family}=x")), family);
+        }
+    }
+
+    #[test]
+    fn bracketed_sort_and_include_rejected() {
+        assert_eq!(rejected_param("?sort[x]=title"), "sort[x]");
+        assert_eq!(rejected_param("?include%5Bx%5D=author"), "include[x]");
     }
 
     #[test]

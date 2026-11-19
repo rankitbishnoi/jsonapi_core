@@ -35,7 +35,9 @@ version, and older headings refer to that shared version.
   `PATCH` with `?foo=1` now fails. Names containing any character other than
   `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
   `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
-  spec's rule for implementation-specific parameters. Allow custom lowercase
+  spec's rule for implementation-specific parameters. A misused family is
+  rejected the same way: a bare `filter`, `page` or `fields` (no `[...]`), or a
+  `sort` or `include` with a `[...]` suffix. Allow custom lowercase
   names with `allow_query_params` on any of the three layers, or call
   `jsonapi_http::check_query_param_names` in handlers outside a layer that use
   no extractor.
