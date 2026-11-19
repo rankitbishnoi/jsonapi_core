@@ -135,7 +135,9 @@ version, and older headings refer to that shared version.
 - `PageNumberParams`, `OffsetParams` and `CursorParams` build their links from
   the original request URI (`axum::extract::OriginalUri`) when present, so
   links under `Router::nest` keep the mount prefix instead of dropping it.
-  `jsonapi_axum` now enables axum's `original-uri` feature.
+  `jsonapi_axum` now enables axum's `original-uri` feature. Because the path
+  now includes the mount prefix, the `base` passed to `links_with_base`
+  should be the origin only.
 
 ## [http-0.4.0] — 2026-11-13
 

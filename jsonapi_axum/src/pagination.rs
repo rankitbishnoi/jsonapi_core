@@ -233,6 +233,8 @@ impl<K: strategy::Kind, const DEFAULT: u64, const MAX: u64> PageParams<K, DEFAUL
     }
 
     /// Like [`links`](Self::links), prefixing the app-configured `base`.
+    /// The path already carries any `Router::nest` mount prefix, so `base`
+    /// should be the origin only (e.g. `https://api.example.com`).
     #[must_use]
     pub fn links_with_base(&self, base: &str, total: Option<u64>) -> Links {
         pagination_links_with_base(base, &self.uri, K::strategy(self.window), total)
@@ -291,6 +293,8 @@ impl<const DEFAULT: u64, const MAX: u64> CursorParams<DEFAULT, MAX> {
     }
 
     /// Like [`links`](Self::links), prefixing the app-configured `base`.
+    /// The path already carries any `Router::nest` mount prefix, so `base`
+    /// should be the origin only (e.g. `https://api.example.com`).
     #[must_use]
     pub fn links_with_base(&self, base: &str, next: Option<String>, prev: Option<String>) -> Links {
         self.build(&base_path(base, &self.uri), next, prev)

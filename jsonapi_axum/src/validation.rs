@@ -116,8 +116,9 @@ impl JsonApiError {
 ///
 /// Nested (`Struct`/`List`) errors are expanded to
 /// `/data/attributes/<field>/<nested>` (list items add `/<index>`); a
-/// schema-level (`__all__`) error points at `/data`. Feed the result to `JsonApiError::from_api_errors` (or collect it
-/// into [`ApiErrors`](jsonapi_http::ApiErrors)) to build the response.
+/// schema-level (`__all__`) error points at `/data`. Feed the result to
+/// `JsonApiError::from_api_errors` (or collect it into
+/// [`ApiErrors`](jsonapi_http::ApiErrors)) to build the response.
 #[must_use]
 pub fn from_validation_errors(errors: &ValidationErrors) -> Vec<ApiError> {
     build_errors(errors, "/data", |field| format!("attributes/{field}"))

@@ -187,6 +187,8 @@ async fn page_number_links_keep_the_nest_prefix() {
     let json = nested_fetch("/api/articles?page[number]=2&page[size]=10").await;
     let next = href(&json, "links", "next");
     assert!(next.starts_with("/api/articles?"), "{next}");
+    assert!(next.contains("page[number]=3"), "{next}");
+    assert!(next.contains("page[size]=10"), "{next}");
 }
 
 #[tokio::test]
@@ -194,4 +196,5 @@ async fn cursor_links_keep_the_nest_prefix() {
     let json = nested_fetch("/api/articles/cursor?page[size]=10").await;
     let next = href(&json, "links", "next");
     assert!(next.starts_with("/api/articles/cursor?"), "{next}");
+    assert!(next.contains("page[size]=10"), "{next}");
 }

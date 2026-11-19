@@ -252,3 +252,49 @@ async fn schema_level_error_in_collection_points_at_the_item() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(pointers(&json), ["/data/1"]);
 }
+
+/// `validate()` fails with an error that maps to no pointer (an empty nested
+/// container); the extractor must still reject with 422 at the resource.
+#[derive(Debug, Clone, jsonapi_core::JsonApi)]
+#[jsonapi(type = "opaque")]
+struct Opaque {
+    #[jsonapi(id)]
+    id: String,
+    title: String,
+}
+
+impl Validate for Opaque {
+    fn validate(&self) -> Result<(), validator::ValidationErrors> {
+        let mut errors = validator::ValidationErrors::new();
+        errors.errors_mut().insert(
+            "title".into(),
+            validator::ValidationErrorsKind::Struct(Box::new(validator::ValidationErrors::new())),
+        );
+        Err(errors)
+    }
+}
+
+async fn opaque_handler(_doc: JsonApiValidated<Opaque>) -> StatusCode {
+    StatusCode::OK
+}
+
+#[tokio::test]
+async fn failed_validate_with_no_mapped_errors_is_never_ok() {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/opaque")
+        .header(header::CONTENT_TYPE, JSON_API)
+        .body(Body::from(
+            r#"{"data":{"type":"opaque","id":"1","attributes":{"title":"t"}}}"#,
+        ))
+        .unwrap();
+    let response = Router::new()
+        .route("/opaque", post(opaque_handler))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(pointers(&json), ["/data"]);
+}
