@@ -96,7 +96,7 @@ rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 |---------|--------|
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `404`, not-null / check violation → `422`, else `500`. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `409` (`SqlxResultExt::fk_as_not_found` turns it into `404`), not-null / check violation → `422`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |
 
 ```toml
@@ -105,19 +105,23 @@ jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
 
 The `sqlx` constraint mappings use generic details; constraint and column names
 are never echoed (unless `debug-errors` is on). A foreign-key violation is
-`404` ("related resource not found"), which fits an insert or update that
-references a missing row. A delete blocked by a RESTRICT foreign key (rows
-still reference it) also surfaces as `404`, so a handler that needs `409` there
-should check for dependents first:
+`409` ("operation conflicts with a related resource") by default, because the
+same database error covers a create or update that names a missing related row
+and a delete blocked by dependents. Where it can only mean a missing related
+resource (a create or update handler that sets relationships), call
+`fk_as_not_found()` on the query result to answer the spec's `404` ("related
+resource not found"):
 
 ```rust,ignore
-let dependents: i64 = sqlx::query_scalar("SELECT count(*) FROM articles WHERE author_id = $1")
-    .bind(author_id)
-    .fetch_one(&pool)
-    .await?;
-if dependents > 0 {
-    return Err(JsonApiError::conflict("author still has articles"));
-}
+use jsonapi_axum::SqlxResultExt;
+
+sqlx::query("INSERT INTO articles (id, title, author_id) VALUES ($1, $2, $3)")
+    .bind(&id)
+    .bind(&title)
+    .bind(&author_id)
+    .execute(&pool)
+    .await
+    .fk_as_not_found()?; // unknown author -> 404; other errors map as usual
 ```
 
 With the `validator` feature, feed field errors straight into a document:

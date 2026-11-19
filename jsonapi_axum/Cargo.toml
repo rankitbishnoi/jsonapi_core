@@ -49,7 +49,8 @@ uuid = { version = "1", optional = true, default-features = false, features = ["
 validator = ["dep:validator"]
 # `From<anyhow::Error> for JsonApiError` = 500 (G12).
 anyhow = ["dep:anyhow"]
-# `From<sqlx::Error> for JsonApiError`: unique/FK → 409, not-null/check → 422, RowNotFound → 404, else 500 (G12).
+# `From<sqlx::Error> for JsonApiError`: unique/FK → 409, not-null/check → 422, RowNotFound → 404, else 500;
+# `SqlxResultExt::fk_as_not_found` maps FK → 404 for create/update handlers (G12).
 sqlx = ["dep:sqlx"]
 # Include the raw error text in an `internal` 500's `detail`. Off by default so
 # internal messages never leak to clients; enable only for local debugging.

@@ -44,12 +44,12 @@ version, and older headings refer to that shared version.
 - `ContentTypeLayer` is now a struct with private fields instead of a unit
   struct; construct it with `ContentTypeLayer::new()` or `Default`.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
-  violations are `409`, foreign-key violations are `404`, and not-null and check
-  violations are `422`.
-  Details are generic (constraint and column names are never echoed unless
-  `debug-errors` is on). A foreign-key violation no longer surfaces as `500`. A
-  delete blocked by a RESTRICT foreign key also surfaces as `404`, so handlers
-  that need `409` there should check for dependents first.
+  and foreign-key violations are `409`, and not-null and check violations are
+  `422`. Details are generic (constraint and column names are never echoed
+  unless `debug-errors` is on). A foreign-key violation no longer surfaces as
+  `500`. Where a foreign-key violation can only mean a missing related resource
+  (create and update handlers), use the new `SqlxResultExt::fk_as_not_found`
+  to answer `404` instead.
 - `AcceptLayer` and `JsonApiLayer` now append `Vary: Accept` to every response,
   including their own 406 and 415 rejections. An existing `Vary` is kept, and
   `Accept` is not added when `Vary` already lists it or is `*`.
@@ -95,6 +95,10 @@ version, and older headings refer to that shared version.
   and `jsonapi_core::FieldKind`. Typed variants
   `from_validation_errors_for::<T>` and `JsonApiError::from_validation_errors_for::<T>`
   do the same outside the extractor; `from_validation_errors` is unchanged.
+- `SqlxResultExt::fk_as_not_found` (feature `sqlx`): on a
+  `Result<T, sqlx::Error>`, maps a foreign-key violation to `404` ("related
+  resource not found") and every other error through the default
+  `From<sqlx::Error>` mapping.
 - `CursorPage::resolve(default_size, max_size)`: clamps `page[size]` like
   `OffsetPage::resolve` / `PageNumberPage::resolve`.
 - `PageNumberParams`, `OffsetParams` and `CursorParams<DEFAULT, MAX>`

@@ -202,12 +202,15 @@ impl From<anyhow::Error> for JsonApiError {
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 impl From<sqlx::Error> for JsonApiError {
-    /// Maps by [`sqlx::error::ErrorKind`]: unique violations to **409**,
-    /// foreign-key violations to **404** (a referenced row is missing; a delete
-    /// blocked by a RESTRICT key surfaces as 404 too), not-null and check
-    /// violations to **422**, `RowNotFound` to **404**, and everything else to
-    /// **500**. Details are fixed generic text; the database message is
-    /// appended only when `debug-errors` is enabled.
+    /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations
+    /// to **409**, not-null and check violations to **422**, `RowNotFound` to
+    /// **404**, and everything else to **500**. Details are fixed generic text;
+    /// the database message is appended only when `debug-errors` is enabled.
+    ///
+    /// A foreign-key violation is ambiguous (a create or update naming a
+    /// missing related resource, or a delete blocked by dependents), so it
+    /// defaults to 409. Where it can only mean a missing related resource, use
+    /// [`SqlxResultExt::fk_as_not_found`] to answer the spec's **404**.
     fn from(error: sqlx::Error) -> Self {
         use sqlx::error::ErrorKind;
 
@@ -218,9 +221,10 @@ impl From<sqlx::Error> for JsonApiError {
                     StatusCode::CONFLICT,
                     "resource conflicts with an existing resource",
                 ),
-                ErrorKind::ForeignKeyViolation => {
-                    (StatusCode::NOT_FOUND, "related resource not found")
-                }
+                ErrorKind::ForeignKeyViolation => (
+                    StatusCode::CONFLICT,
+                    "operation conflicts with a related resource",
+                ),
                 ErrorKind::NotNullViolation | ErrorKind::CheckViolation => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "resource failed a data constraint",
@@ -232,6 +236,58 @@ impl From<sqlx::Error> for JsonApiError {
         #[cfg(feature = "debug-errors")]
         let detail = format!("{detail}: {error}");
         Self::from_api_error(with_status(status).detail(detail))
+    }
+}
+
+/// Extension over `Result<T, sqlx::Error>` for handlers whose foreign-key
+/// violations can only mean "a referenced resource does not exist".
+///
+/// JSON:API answers **404** when a create or update names a related resource
+/// that does not exist, but the default [`From<sqlx::Error>`](JsonApiError)
+/// mapping answers 409 for every foreign-key violation, because the same error
+/// also means a delete blocked by dependents. Call this on the create/update
+/// query instead of relying on `?` alone:
+///
+/// ```no_run
+/// use jsonapi_axum::{JsonApiError, SqlxResultExt};
+///
+/// # async fn insert_article(author_id: &str) -> Result<(), sqlx::Error> { Ok(()) }
+/// async fn create(author_id: &str) -> Result<(), JsonApiError> {
+///     // An unknown author is a 404, not the default 409.
+///     insert_article(author_id).await.fk_as_not_found()?;
+///     Ok(())
+/// }
+/// ```
+#[cfg(feature = "sqlx")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
+pub trait SqlxResultExt<T> {
+    /// Map a foreign-key violation to **404** `related resource not found`
+    /// (the database message is appended only with `debug-errors`), and any
+    /// other error through the default [`From<sqlx::Error>`](JsonApiError)
+    /// mapping.
+    ///
+    /// # Errors
+    /// The converted [`JsonApiError`] on the error arm.
+    fn fk_as_not_found(self) -> Result<T, JsonApiError>;
+}
+
+#[cfg(feature = "sqlx")]
+impl<T> SqlxResultExt<T> for Result<T, sqlx::Error> {
+    fn fk_as_not_found(self) -> Result<T, JsonApiError> {
+        self.map_err(|error| {
+            let is_fk = matches!(
+                &error,
+                sqlx::Error::Database(db)
+                    if matches!(db.kind(), sqlx::error::ErrorKind::ForeignKeyViolation)
+            );
+            if !is_fk {
+                return JsonApiError::from(error);
+            }
+            let detail = "related resource not found";
+            #[cfg(feature = "debug-errors")]
+            let detail = format!("{detail}: {error}");
+            JsonApiError::from_api_error(with_status(StatusCode::NOT_FOUND).detail(detail))
+        })
     }
 }
 
@@ -494,16 +550,55 @@ mod tests {
 
     #[cfg(feature = "sqlx")]
     #[test]
-    fn fk_is_404() {
+    fn fk_is_409() {
         let (status, json) =
             read(db_error(sqlx::error::ErrorKind::ForeignKeyViolation).into_response());
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(status, StatusCode::CONFLICT);
         assert!(
             json["errors"][0]["detail"]
                 .as_str()
                 .unwrap()
-                .starts_with("related resource not found")
+                .starts_with("operation conflicts with a related resource")
         );
+    }
+
+    #[cfg(feature = "sqlx")]
+    fn raw_db_error(kind: sqlx::error::ErrorKind) -> sqlx::Error {
+        sqlx::Error::Database(Box::new(FakeDbError {
+            kind,
+            msg: "constraint fk_articles_author failed".into(),
+        }))
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn fk_as_not_found_maps_fk_violation_to_404() {
+        let result: Result<(), sqlx::Error> =
+            Err(raw_db_error(sqlx::error::ErrorKind::ForeignKeyViolation));
+        let (status, json) = read(result.fk_as_not_found().unwrap_err().into_response());
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let detail = json["errors"][0]["detail"].as_str().unwrap();
+        assert!(detail.starts_with("related resource not found"), "{detail}");
+        #[cfg(not(feature = "debug-errors"))]
+        assert!(!detail.contains("fk_articles_author"), "{detail}");
+        #[cfg(feature = "debug-errors")]
+        assert!(detail.ends_with("fk_articles_author failed"), "{detail}");
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn fk_as_not_found_keeps_default_mapping_for_other_errors() {
+        let result: Result<(), sqlx::Error> =
+            Err(raw_db_error(sqlx::error::ErrorKind::UniqueViolation));
+        let (status, _) = read(result.fk_as_not_found().unwrap_err().into_response());
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let result: Result<(), sqlx::Error> = Err(sqlx::Error::RowNotFound);
+        let (status, _) = read(result.fk_as_not_found().unwrap_err().into_response());
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let ok: Result<u8, sqlx::Error> = Ok(7);
+        assert_eq!(ok.fk_as_not_found().unwrap(), 7);
     }
 
     #[cfg(feature = "sqlx")]
