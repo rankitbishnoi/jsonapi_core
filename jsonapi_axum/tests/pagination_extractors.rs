@@ -31,11 +31,16 @@ async fn cursor(p: CursorParams<5, 50>) -> axum::Json<Value> {
     }))
 }
 
+async fn cursor_prev(p: CursorParams<5, 50>) -> axum::Json<Value> {
+    axum::Json(json!({ "links": p.links(None, Some("p".into())) }))
+}
+
 fn app() -> Router {
     Router::new()
         .route("/things", get(number))
         .route("/things/offset", get(offset))
         .route("/things/cursor", get(cursor))
+        .route("/things/cursor-prev", get(cursor_prev))
 }
 
 async fn fetch(uri: &str) -> (StatusCode, Value) {
@@ -126,6 +131,33 @@ async fn cursor_size_clamped() {
     assert_eq!(json["size"], 5);
     let (_, json) = fetch("/things/cursor?page[size]=999").await;
     assert_eq!(json["size"], 50);
+}
+
+#[tokio::test]
+async fn negative_and_non_numeric_sizes_are_400() {
+    for uri in [
+        "/things?page[size]=-1",
+        "/things/cursor?page[size]=abc",
+        "/things/cursor?page[size]=-1",
+    ] {
+        let (status, json) = fetch(uri).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(
+            json["errors"][0]["source"]["parameter"], "page[size]",
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn cursor_prev_link_emitted_without_next() {
+    let (status, json) = fetch("/things/cursor-prev?sort=title&page[size]=2").await;
+    assert_eq!(status, StatusCode::OK);
+    let prev = href(&json, "links", "prev");
+    assert!(prev.starts_with("/things/cursor-prev?"), "{prev}");
+    assert!(prev.contains("sort=title"), "{prev}");
+    assert!(prev.contains("page[before]=p"), "{prev}");
+    assert!(json["links"].get("next").is_none(), "{json}");
 }
 
 #[tokio::test]

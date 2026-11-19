@@ -1,0 +1,5 @@
+error: unknown case convention: "SHOUTING", expected one of: camelCase, snake_case, kebab-case, PascalCase, none
+ --> tests/compile_fail/sort_key_bad_case.rs:4:15
+  |
+4 | #[sort(case = "SHOUTING")]
+  |               ^^^^^^^^^^

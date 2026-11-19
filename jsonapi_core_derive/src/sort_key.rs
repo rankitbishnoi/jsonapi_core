@@ -2,6 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
+use syn::ext::IdentExt;
 use syn::{Data, DeriveInput, Fields, LitStr};
 
 use crate::parse::CaseKind;
@@ -51,7 +52,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                 }
             })?;
         }
-        let name = rename.unwrap_or_else(|| case.convert(&v.ident.to_string()));
+        let name = rename.unwrap_or_else(|| case.convert(&v.ident.unraw().to_string()));
         let mut all = vec![(name.clone(), v.ident.span())];
         all.extend(aliases.iter().cloned());
         for (n, span) in all {

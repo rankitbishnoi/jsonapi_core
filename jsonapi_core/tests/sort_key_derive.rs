@@ -43,3 +43,18 @@ fn case_override() {
     assert_eq!(Snake::fields(), ["created_at"]);
     assert_eq!(Snake::from_field("created_at"), Some(Snake::CreatedAt));
 }
+
+#[derive(Debug, PartialEq, SortKey)]
+#[allow(non_camel_case_types)]
+enum Raw {
+    r#type,
+    r#Match,
+}
+
+#[test]
+fn raw_identifiers_are_unrawed() {
+    assert_eq!(Raw::fields(), ["type", "match"]);
+    assert_eq!(Raw::from_field("type"), Some(Raw::r#type));
+    assert_eq!(Raw::from_field("match"), Some(Raw::r#Match));
+    assert_eq!(Raw::from_field("r#type"), None);
+}
