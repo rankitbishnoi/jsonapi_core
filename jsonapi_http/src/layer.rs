@@ -449,7 +449,8 @@ where
                 if let Err(err) = check_query_param_names(req.uri(), &names) {
                     return Ok(reject(&err, vary_accept));
                 }
-                req.extensions_mut().insert(QueryNamesChecked);
+                let checked = QueryNamesChecked::for_uri(req.uri());
+                req.extensions_mut().insert(checked);
             }
 
             let mut response = inner.call(req).await?;
@@ -1016,7 +1017,10 @@ mod tests {
                     .map(|allowed| allowed.0.clone())
                     .unwrap_or_default();
                 names.sort();
-                let checked = req.extensions().get::<QueryNamesChecked>().is_some();
+                let checked = req
+                    .extensions()
+                    .get::<QueryNamesChecked>()
+                    .is_some_and(|marker| marker.covers(req.uri()));
                 let body = format!("{}|{checked}", names.join(","));
                 Ok::<_, Infallible>(Response::new(Full::new(Bytes::from(body))))
             })

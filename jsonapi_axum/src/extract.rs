@@ -23,19 +23,26 @@ use jsonapi_http::{
 use crate::error::JsonApiError;
 
 /// Reject unknown all-lowercase query parameters, unless an enforcing guard
-/// layer already checked them (it inserts [`QueryNamesChecked`]). The allowlist
-/// comes from the [`AllowedQueryParams`] extension the guard layers merge their
+/// layer or an earlier extractor already checked this exact query string (a
+/// [`QueryNamesChecked`] marker that covers `uri`). The allowlist comes from
+/// the [`AllowedQueryParams`] extension the guard layers merge their
 /// `allow_query_params` lists into (empty when none), so only the
 /// specification's own families and those names pass.
-pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<(), JsonApiError> {
-    if ext.get::<QueryNamesChecked>().is_some() {
-        return Ok(());
+///
+/// Returns whether the check actually ran (`false` when a marker covered it).
+pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<bool, JsonApiError> {
+    if ext
+        .get::<QueryNamesChecked>()
+        .is_some_and(|marker| marker.covers(uri))
+    {
+        return Ok(false);
     }
     let allowed: Vec<&str> = ext
         .get::<AllowedQueryParams>()
         .map(|allowed| allowed.0.iter().map(String::as_str).collect())
         .unwrap_or_default();
-    check_query_param_names(uri, &allowed).map_err(|err| JsonApiError::from_core(&err))
+    check_query_param_names(uri, &allowed).map_err(|err| JsonApiError::from_core(&err))?;
+    Ok(true)
 }
 
 /// A [`Query`] parsed earlier in this request, cached in the request
@@ -57,7 +64,12 @@ pub(crate) fn parsed_query(parts: &mut Parts) -> Result<Arc<Query>, JsonApiError
     {
         return Ok(Arc::clone(&cached.query));
     }
-    check_names(&parts.uri, &parts.extensions)?;
+    if check_names(&parts.uri, &parts.extensions)? {
+        // Later extractors on this request skip the name check.
+        parts
+            .extensions
+            .insert(QueryNamesChecked::for_uri(&parts.uri));
+    }
     let query = Arc::new(parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?);
     parts.extensions.insert(ParsedQuery {
         raw: parts.uri.query().map(str::to_owned),
@@ -534,6 +546,43 @@ mod tests {
                 axum::response::IntoResponse::into_response(err).status(),
                 StatusCode::BAD_REQUEST
             );
+        });
+    }
+
+    #[test]
+    fn marker_for_another_query_does_not_skip_the_name_check() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?bogus=1")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts
+                .extensions
+                .insert(QueryNamesChecked::new(Some("sort=x")));
+            let err = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                axum::response::IntoResponse::into_response(err).status(),
+                StatusCode::BAD_REQUEST
+            );
+        });
+    }
+
+    #[test]
+    fn first_query_extractor_records_the_checked_query() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=title")
+                .body(())
+                .unwrap()
+                .into_parts();
+            JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            let marker = parts.extensions.get::<QueryNamesChecked>().unwrap();
+            assert_eq!(marker.raw_query(), Some("sort=title"));
         });
     }
 

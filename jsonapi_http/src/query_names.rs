@@ -26,14 +26,51 @@ const SPEC_FAMILIES: [&str; 5] = ["sort", "include", "fields", "page", "filter"]
 #[derive(Clone, Debug, Default)]
 pub struct AllowedQueryParams(pub Vec<String>);
 
-/// Request extension marking that an enforcing guard layer
-/// (`reject_unknown_query_params()`) already ran
-/// [`check_query_param_names`] for this request, so extractors can skip it.
+/// Request extension recording that [`check_query_param_names`] already passed
+/// for this request's query string, so later extractors can skip it.
+///
+/// An enforcing guard layer (`reject_unknown_query_params()`) or the first
+/// JSON:API extractor that runs the check inserts it. It carries the raw query
+/// string that was checked, and the check is skipped only while the request
+/// URI still has exactly that query, so a URI rewritten after the check is
+/// checked again.
 ///
 /// Inserting it yourself (for example with `axum::Extension`) disables the
-/// extractors' name check for the request, so unknown parameters pass.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct QueryNamesChecked;
+/// extractors' name check for requests whose query matches the recorded one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueryNamesChecked {
+    raw: Option<String>,
+}
+
+impl QueryNamesChecked {
+    /// Record that the raw query string `raw_query` (as returned by
+    /// [`Uri::query`], `None` for no query) passed the check.
+    #[must_use]
+    pub fn new(raw_query: Option<&str>) -> Self {
+        Self {
+            raw: raw_query.map(str::to_owned),
+        }
+    }
+
+    /// Record that `uri`'s query string passed the check.
+    #[must_use]
+    pub fn for_uri(uri: &Uri) -> Self {
+        Self::new(uri.query())
+    }
+
+    /// The raw query string that was checked.
+    #[must_use]
+    pub fn raw_query(&self) -> Option<&str> {
+        self.raw.as_deref()
+    }
+
+    /// Whether this marker covers `uri`: its query string is exactly the one
+    /// that was checked.
+    #[must_use]
+    pub fn covers(&self, uri: &Uri) -> bool {
+        self.raw.as_deref() == uri.query()
+    }
+}
 
 /// Reject any all-lowercase query parameter that is neither a JSON:API family
 /// (`sort`, `include`, `fields`, `page`, `filter`) nor listed in

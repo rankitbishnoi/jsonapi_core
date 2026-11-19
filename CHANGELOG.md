@@ -82,9 +82,10 @@ version, and older headings refer to that shared version.
   nested inside it, so with this enabled a name allowed only by an inner layer
   is rejected by the enclosing one; list it on the enforcing layer too.
 - `QueryNamesChecked` (in `jsonapi_http`, re-exported by `jsonapi_axum`): a
-  request extension an enforcing guard layer inserts after checking query
-  parameter names; the axum extractors skip their own check when it is
-  present.
+  request extension recording the raw query string that passed the
+  query-parameter name check. An enforcing guard layer or the first axum
+  query extractor inserts it, and later extractors skip their own check only
+  while the request URI still has that exact query.
 - The axum query extractors (`JsonApiQuery`, `JsonApiQueryValidated` and the
   pagination extractors) parse the query at most once per request and share
   the result.

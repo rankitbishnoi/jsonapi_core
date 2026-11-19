@@ -199,10 +199,18 @@ async fn nested_layers_listing_name_on_outer_merge() {
 
 #[tokio::test]
 async fn extractor_skips_check_when_layer_marked_request() {
-    // No guard layer, but the marker says the names were already checked.
-    let router = app().layer(axum::Extension(QueryNamesChecked));
+    // No guard layer, but the marker says this exact query was checked.
+    let router = app().layer(axum::Extension(QueryNamesChecked::new(Some("foo=1"))));
     let (status, _) = get_status(router, "/articles?foo=1").await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn extractor_rechecks_when_marker_is_for_another_query() {
+    let router = app().layer(axum::Extension(QueryNamesChecked::new(Some("sort=x"))));
+    let (status, json) = get_status(router, "/articles?bogus=1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(json["errors"][0]["source"]["parameter"], "bogus");
 }
 
 #[tokio::test]
