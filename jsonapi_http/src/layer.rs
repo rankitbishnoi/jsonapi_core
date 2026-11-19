@@ -228,8 +228,8 @@ impl<S> Layer<S> for AcceptLayer {
             guard: Guard {
                 check_content_type: false,
                 accept: Some(AcceptConfig {
-                    ext: self.ext.clone(),
-                    profile: self.profile.clone(),
+                    ext: self.ext.as_slice().into(),
+                    profile: self.profile.as_slice().into(),
                     stamp: self.stamp,
                 }),
                 allowed_query: self.query_params.as_slice().into(),
@@ -334,8 +334,8 @@ impl<S> Layer<S> for JsonApiLayer {
             guard: Guard {
                 check_content_type: true,
                 accept: Some(AcceptConfig {
-                    ext: self.ext.clone(),
-                    profile: self.profile.clone(),
+                    ext: self.ext.as_slice().into(),
+                    profile: self.profile.as_slice().into(),
                     stamp: self.stamp,
                 }),
                 allowed_query: self.query_params.as_slice().into(),
@@ -349,8 +349,8 @@ impl<S> Layer<S> for JsonApiLayer {
 
 #[derive(Clone, Debug)]
 struct AcceptConfig {
-    ext: Vec<String>,
-    profile: Vec<String>,
+    ext: Arc<[String]>,
+    profile: Arc<[String]>,
     stamp: bool,
 }
 
