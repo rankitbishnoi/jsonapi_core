@@ -8,7 +8,7 @@
 
 use http::StatusCode;
 
-use jsonapi_core::{ApiError, Error, ResourceIdentifier};
+use jsonapi_core::{ApiError, ResourceIdentifier};
 
 use crate::error::{ApiErrorExt, to_api_error, with_status};
 
@@ -29,16 +29,10 @@ fn check_identifier(
                 )),
         ));
     }
-    match identifier.identity.as_id() {
-        Some(id) => Ok(id.to_owned()),
-        None => Err(Box::new(
-            to_api_error(&Error::LidNotAllowed {
-                r#type: identifier.r#type.clone(),
-                lid: identifier.identity.as_lid().unwrap_or_default().to_owned(),
-            })
-            .pointer(pointer),
-        )),
-    }
+    identifier
+        .require_id()
+        .map(str::to_owned)
+        .map_err(|err| Box::new(to_api_error(&err).pointer(pointer)))
 }
 
 /// Validate a to-many linkage and return its server-assigned ids.
