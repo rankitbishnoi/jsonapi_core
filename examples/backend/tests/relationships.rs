@@ -174,3 +174,23 @@ async fn set_author_to_unknown_author_is_404() {
     .assert_status(StatusCode::NOT_FOUND)
     .assert_error(404);
 }
+
+#[tokio::test]
+async fn replace_and_add_tags_with_unknown_tag_are_404() {
+    let app = support::seeded_app().await;
+    for request in [
+        TestRequest::patch("/articles/art-01/relationships/tags"),
+        TestRequest::post("/articles/art-01/relationships/tags"),
+    ] {
+        app.clone()
+            .send(
+                request
+                    .content_type_json_api()
+                    .body_json(&json!({ "data": [{ "type": "tags", "id": "no-such-tag" }] }))
+                    .build(),
+            )
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .assert_error(404);
+    }
+}

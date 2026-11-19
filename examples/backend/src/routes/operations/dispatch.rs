@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use axum::http::StatusCode;
-use jsonapi_axum::{ApiErrorExt, JsonApiError, with_status};
+use jsonapi_axum::{ApiErrorExt, JsonApiError, SqlxResultExt, with_status};
 use jsonapi_core::atomic::OperationRef;
 use jsonapi_core::{Identity, PrimaryData, RelationshipData, Resource, ResourceIdentifier};
 use serde_json::Value;
@@ -114,9 +114,10 @@ pub(super) async fn add_article(
     let id = resource.id.clone().unwrap_or_else(mint_id);
     let ts = now();
 
+    // An unknown author fails the foreign key: answer 404, not the default 409.
     let article = atomic_repo::create_article(tx, &id, &title, &body, &author_id, &ts)
         .await
-        .map_err(sqlx_err)?;
+        .fk_as_not_found()?;
 
     if let Some(lid) = &resource.lid {
         lid_map.insert(lid.clone(), article.id.clone());

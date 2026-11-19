@@ -36,7 +36,10 @@ pub async fn replace_tags(
 ) -> Result<RelationshipResponse, JsonApiError> {
     article_repo::get(&state.pool, &id).await?;
     let new_ids = incoming.ids_of("tags")?;
-    tag_repo::replace_article_tags(&state.pool, &id, &new_ids).await?;
+    // An unknown tag fails the foreign key: answer 404, not the default 409.
+    tag_repo::replace_article_tags(&state.pool, &id, &new_ids)
+        .await
+        .fk_as_not_found()?;
     let tag_ids = tag_repo::ids_for_article(&state.pool, &id).await?;
     let l = relationship_links(&state.base_url.0, "articles", &id, "tags");
     Ok(
@@ -54,7 +57,10 @@ pub async fn add_tags(
 ) -> Result<RelationshipResponse, JsonApiError> {
     article_repo::get(&state.pool, &id).await?;
     let add_ids = incoming.ids_of("tags")?;
-    tag_repo::add_article_tags(&state.pool, &id, &add_ids).await?;
+    // An unknown tag fails the foreign key: answer 404, not the default 409.
+    tag_repo::add_article_tags(&state.pool, &id, &add_ids)
+        .await
+        .fk_as_not_found()?;
     let tag_ids = tag_repo::ids_for_article(&state.pool, &id).await?;
     let l = relationship_links(&state.base_url.0, "articles", &id, "tags");
     Ok(
