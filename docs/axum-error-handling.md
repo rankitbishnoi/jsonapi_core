@@ -109,7 +109,7 @@ not `404`, so a handler that must answer `404` for a missing related resource
 should look it up before writing:
 
 ```rust,ignore
-let author = sqlx::query("SELECT 1 FROM people WHERE id = $1")
+sqlx::query("SELECT 1 FROM people WHERE id = $1")
     .bind(author_id)
     .fetch_optional(&pool)
     .await?

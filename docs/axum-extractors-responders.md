@@ -16,7 +16,7 @@ async fn create(JsonApi(document): JsonApi<Article>)
     -> Result<JsonApiResponse<Article>, JsonApiError>
 {
     // `?` converts jsonapi_core::Error into JsonApiError via its `From` impl.
-    let article = document.into_inner().into_single()?;
+    let article = document.into_single()?;
     Ok(JsonApiResponse::new(DocumentBuilder::single(article).build()))
 }
 ```
@@ -150,7 +150,7 @@ work unchanged:
 use jsonapi_axum::JsonApiValidated;
 
 async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Article> {
-    let new = document.into_single().expect("single resource");
+    let new = document.into_inner().into_single().expect("single resource");
     # unimplemented!()
 }
 ```
