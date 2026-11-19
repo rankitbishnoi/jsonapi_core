@@ -96,7 +96,7 @@ rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 |---------|--------|
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique / foreign-key violation → `409`, not-null / check violation → `422`, else `500`. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `404`, not-null / check violation → `422`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |
 
 ```toml
@@ -104,17 +104,19 @@ jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
 ```
 
 The `sqlx` constraint mappings use generic details; constraint and column names
-are never echoed (unless `debug-errors` is on). A foreign-key violation is `409`,
-not `404`, so a handler that must answer `404` for a missing related resource
-should look it up before writing:
+are never echoed (unless `debug-errors` is on). A foreign-key violation is `404` ("related resource not found"), which fits
+an insert or update that references a missing row. A delete blocked by a RESTRICT
+foreign key (rows still reference it) also surfaces as `404`, so a handler that
+needs `409` there should check for dependents first:
 
 ```rust,ignore
-sqlx::query("SELECT 1 FROM people WHERE id = $1")
+let dependents: i64 = sqlx::query_scalar("SELECT count(*) FROM articles WHERE author_id = $1")
     .bind(author_id)
-    .fetch_optional(&pool)
-    .await?
-    .ok_or_else(|| JsonApiError::not_found("author not found"))?;
-// the INSERT can still return 409 for a race or a unique violation
+    .fetch_one(&pool)
+    .await?;
+if dependents > 0 {
+    return Err(JsonApiError::conflict("author still has articles"));
+}
 ```
 
 With the `validator` feature, feed field errors straight into a document:

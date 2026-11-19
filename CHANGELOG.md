@@ -44,9 +44,9 @@ version, and older headings refer to that shared version.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
   and foreign-key violations are `409`; not-null and check violations are `422`.
   Details are generic (constraint and column names are never echoed unless
-  `debug-errors` is on). A foreign-key violation no longer surfaces as `500`, so
-  handlers that need `404` for a missing related resource must look it up before
-  writing.
+  `debug-errors` is on). A foreign-key violation no longer surfaces as `500`. A
+  delete blocked by a RESTRICT foreign key also surfaces as `404`, so handlers
+  that need `409` there should check for dependents first.
 - `AcceptLayer` and `JsonApiLayer` now append `Vary: Accept` to every response,
   including their own 406 and 415 rejections. An existing `Vary` is kept, and
   `Accept` is not added when `Vary` already lists it or is `*`.

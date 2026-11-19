@@ -202,9 +202,10 @@ impl From<anyhow::Error> for JsonApiError {
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 impl From<sqlx::Error> for JsonApiError {
-    /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations to
-    /// **409**, not-null and check violations to **422**, `RowNotFound` to
-    /// **404**, and everything else to **500**. Details are fixed generic text;
+    /// Maps by [`sqlx::error::ErrorKind`]: unique violations to **409**,
+    /// foreign-key violations to **404** (a referenced row is missing; a delete
+    /// blocked by a RESTRICT key surfaces as 404 too), not-null and check
+    /// violations to **422**, `RowNotFound` to **404**, and everything else to **500**. Details are fixed generic text;
     /// the database message is appended only when `debug-errors` is enabled.
     fn from(error: sqlx::Error) -> Self {
         use sqlx::error::ErrorKind;
@@ -216,10 +217,9 @@ impl From<sqlx::Error> for JsonApiError {
                     StatusCode::CONFLICT,
                     "resource conflicts with an existing resource",
                 ),
-                ErrorKind::ForeignKeyViolation => (
-                    StatusCode::CONFLICT,
-                    "operation conflicts with a related resource",
-                ),
+                ErrorKind::ForeignKeyViolation => {
+                    (StatusCode::NOT_FOUND, "related resource not found")
+                }
                 ErrorKind::NotNullViolation | ErrorKind::CheckViolation => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "resource failed a data constraint",
@@ -493,15 +493,15 @@ mod tests {
 
     #[cfg(feature = "sqlx")]
     #[test]
-    fn fk_is_409() {
+    fn fk_is_404() {
         let (status, json) =
             read(db_error(sqlx::error::ErrorKind::ForeignKeyViolation).into_response());
-        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(
             json["errors"][0]["detail"]
                 .as_str()
                 .unwrap()
-                .starts_with("operation conflicts with a related resource")
+                .starts_with("related resource not found")
         );
     }
 
