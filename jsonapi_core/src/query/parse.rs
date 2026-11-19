@@ -63,18 +63,11 @@ impl Query {
     /// # Errors
     ///
     /// Returns [`Error::QueryParse`](crate::Error::QueryParse) with
-    /// `param == "sort"` for an empty field name or a field not in
-    /// [`SortKey::fields`].
+    /// `param == "sort"` for a field not in [`SortKey::fields`].
     pub fn sort_keys<K: SortKey>(&self) -> crate::Result<Vec<(K, SortDir)>> {
         self.sort
             .iter()
             .map(|sf| {
-                if sf.field.is_empty() {
-                    return Err(crate::Error::QueryParse {
-                        param: "sort".into(),
-                        reason: "empty sort field".into(),
-                    });
-                }
                 let key = K::from_field(&sf.field).ok_or_else(|| crate::Error::QueryParse {
                     param: "sort".into(),
                     reason: format!(
