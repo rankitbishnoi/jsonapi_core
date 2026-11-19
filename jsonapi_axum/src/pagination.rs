@@ -265,6 +265,7 @@ where
 #[derive(Debug, Clone)]
 pub struct CursorParams<const DEFAULT: u64 = 20, const MAX: u64 = 100> {
     page: CursorPage,
+    size: u64,
     uri: Uri,
 }
 
@@ -278,7 +279,7 @@ impl<const DEFAULT: u64, const MAX: u64> CursorParams<DEFAULT, MAX> {
     /// The clamped page size.
     #[must_use]
     pub fn size(&self) -> u64 {
-        self.page.size.unwrap_or(DEFAULT)
+        self.size
     }
 
     /// Cursor links based on the request path: `first`, plus `next` / `prev`
@@ -326,8 +327,10 @@ where
         let page = CursorPage::from_query(&query)
             .map_err(|err| JsonApiError::from_core(&err))?
             .resolve(DEFAULT, MAX);
+        let size = page.size.unwrap_or(DEFAULT.clamp(1, MAX.max(1)));
         Ok(Self {
             page,
+            size,
             uri: request_uri(parts),
         })
     }
