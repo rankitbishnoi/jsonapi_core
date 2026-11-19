@@ -195,6 +195,23 @@ pub async fn create(
     // Field validation already ran in the extractor (aggregated 422).
     let new_res = document.into_inner().into_single()?;
 
+    // The linkage must name an author; `first_id` alone would accept any type.
+    if let Some(rid) = new_res
+        .author
+        .identifiers()
+        .iter()
+        .find(|rid| rid.r#type != "authors")
+    {
+        return Err(JsonApiError::from_api_error(
+            with_status(StatusCode::CONFLICT)
+                .pointer("/data/relationships/author/data/type")
+                .detail(format!(
+                    "relationship linkage type \"{}\" does not match the expected type \"authors\"",
+                    rid.r#type
+                )),
+        ));
+    }
+
     let author_id = new_res
         .author
         .first_id()
