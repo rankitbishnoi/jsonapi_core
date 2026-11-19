@@ -17,7 +17,7 @@ readme = "README.md"
 [dependencies]
 jsonapi_core = { path = "../jsonapi_core", version = "1.1" }
 jsonapi_http = { path = "../jsonapi_http", version = "0.5" }
-axum = { version = "0.8", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["original-uri"] }
 http = "1"
 bytes = "1"
 # `derive` powers the relationship-document responder's serialization repr (G6).

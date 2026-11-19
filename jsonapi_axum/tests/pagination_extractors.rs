@@ -166,3 +166,32 @@ async fn unknown_param_rejected() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(json["errors"][0]["source"]["parameter"], "foo");
 }
+
+async fn nested_fetch(uri: &str) -> Value {
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let inner = Router::new()
+        .route("/articles", get(number))
+        .route("/articles/cursor", get(cursor));
+    let response = Router::new()
+        .nest("/api", inner)
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn page_number_links_keep_the_nest_prefix() {
+    let json = nested_fetch("/api/articles?page[number]=2&page[size]=10").await;
+    let next = href(&json, "links", "next");
+    assert!(next.starts_with("/api/articles?"), "{next}");
+}
+
+#[tokio::test]
+async fn cursor_links_keep_the_nest_prefix() {
+    let json = nested_fetch("/api/articles/cursor?page[size]=10").await;
+    let next = href(&json, "links", "next");
+    assert!(next.starts_with("/api/articles/cursor?"), "{next}");
+}

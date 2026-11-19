@@ -132,6 +132,10 @@ version, and older headings refer to that shared version.
   schema-level (`__all__`) error points at the resource (`/data` or
   `/data/<i>`) instead of `/data/attributes/__all__`. The extractor never
   returns `Ok` when `validate()` failed.
+- `PageNumberParams`, `OffsetParams` and `CursorParams` build their links from
+  the original request URI (`axum::extract::OriginalUri`) when present, so
+  links under `Router::nest` keep the mount prefix instead of dropping it.
+  `jsonapi_axum` now enables axum's `original-uri` feature.
 
 ## [http-0.4.0] — 2026-11-13
 

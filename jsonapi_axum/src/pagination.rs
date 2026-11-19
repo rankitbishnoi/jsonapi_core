@@ -12,7 +12,7 @@
 
 use std::marker::PhantomData;
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, OriginalUri};
 use http::Uri;
 use http::request::Parts;
 use percent_encoding::percent_decode_str;
@@ -183,6 +183,16 @@ mod strategy {
     }
 }
 
+/// The URI the client requested. `Router::nest` strips the mount prefix from
+/// `parts.uri`, so prefer [`OriginalUri`] (inserted by axum's `original-uri`
+/// feature) and fall back to `parts.uri`.
+fn request_uri(parts: &Parts) -> Uri {
+    parts
+        .extensions
+        .get::<OriginalUri>()
+        .map_or_else(|| parts.uri.clone(), |original| original.0.clone())
+}
+
 /// Shared implementation behind [`PageNumberParams`] and [`OffsetParams`];
 /// name those aliases, not this type.
 #[derive(Debug, Clone)]
@@ -216,6 +226,7 @@ impl<K: strategy::Kind, const DEFAULT: u64, const MAX: u64> PageParams<K, DEFAUL
     }
 
     /// Pagination links based on the request path, preserving non-`page` params.
+    /// Under `Router::nest` the path is the original one, mount prefix included.
     #[must_use]
     pub fn links(&self, total: Option<u64>) -> Links {
         build_links(self.uri.path(), &self.uri, K::strategy(self.window), total)
@@ -241,7 +252,7 @@ where
             K::window(&query, DEFAULT, MAX).map_err(|err| JsonApiError::from_core(&err))?;
         Ok(Self {
             window,
-            uri: parts.uri.clone(),
+            uri: request_uri(parts),
             _kind: PhantomData,
         })
     }
@@ -271,7 +282,8 @@ impl<const DEFAULT: u64, const MAX: u64> CursorParams<DEFAULT, MAX> {
     }
 
     /// Cursor links based on the request path: `first`, plus `next` / `prev`
-    /// when given. Non-`page` query params are preserved.
+    /// when given. Non-`page` query params are preserved. Under `Router::nest`
+    /// the path is the original one, mount prefix included.
     #[must_use]
     pub fn links(&self, next: Option<String>, prev: Option<String>) -> Links {
         self.build(self.uri.path(), next, prev)
@@ -316,7 +328,7 @@ where
             .resolve(DEFAULT, MAX);
         Ok(Self {
             page,
-            uri: parts.uri.clone(),
+            uri: request_uri(parts),
         })
     }
 }
