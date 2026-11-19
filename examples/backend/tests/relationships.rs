@@ -160,3 +160,17 @@ async fn replace_tags_rejects_wrong_type() {
         .await;
     res.assert_status(StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn set_author_to_unknown_author_is_404() {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::patch("/articles/art-01/relationships/author")
+            .content_type_json_api()
+            .body_json(&json!({ "data": { "type": "authors", "id": "no-such-author" } }))
+            .build(),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .assert_error(404);
+}

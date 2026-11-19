@@ -5,7 +5,7 @@ use axum::response::IntoResponse;
 use jsonapi_axum::{
     ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorParams, DocumentBuilder, JsonApi,
     JsonApiError, JsonApiQueryValidated, JsonApiResponse, JsonApiValidated, NegotiatedMediaType,
-    OffsetParams, PageNumberParams, resolve_includes, with_status,
+    OffsetParams, PageNumberParams, SqlxResultExt, resolve_includes, with_status,
 };
 use jsonapi_core::{
     JsonApiMediaType, Link, Resource, SortDir as CoreSortDir, SortKey, resource_self,
@@ -217,7 +217,10 @@ pub async fn create(
         author_id,
     };
 
-    let article = article_repo::create(&state.pool, &new_article, &id, &ts).await?;
+    // An unknown author fails the foreign key: answer 404, not the default 409.
+    let article = article_repo::create(&state.pool, &new_article, &id, &ts)
+        .await
+        .fk_as_not_found()?;
     let resource = article_resource_from_parts(article, &[], &[]);
     let self_link = resource_self(&state.base_url.0, "articles", &id);
 

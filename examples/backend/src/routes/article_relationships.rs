@@ -4,7 +4,8 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use jsonapi_axum::{
-    ApiErrorExt, JsonApiError, JsonApiToMany, JsonApiToOne, RelationshipResponse, with_status,
+    ApiErrorExt, JsonApiError, JsonApiToMany, JsonApiToOne, RelationshipResponse, SqlxResultExt,
+    with_status,
 };
 use jsonapi_core::{RelationshipData, ResourceIdentifier, relationship_links};
 
@@ -108,7 +109,10 @@ pub async fn set_author(
             with_status(StatusCode::BAD_REQUEST).detail("author linkage required"),
         )
     })?;
-    article_repo::set_author(&state.pool, &id, &author_id).await?;
+    // An unknown author fails the foreign key: answer 404, not the default 409.
+    article_repo::set_author(&state.pool, &id, &author_id)
+        .await
+        .fk_as_not_found()?;
     let l = relationship_links(&state.base_url.0, "articles", &id, "author");
     Ok(
         RelationshipResponse::new(RelationshipData::ToOne(Some(ResourceIdentifier::new(
