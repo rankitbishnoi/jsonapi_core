@@ -42,7 +42,8 @@ version, and older headings refer to that shared version.
 - `ContentTypeLayer` is now a struct with private fields instead of a unit
   struct; construct it with `ContentTypeLayer::new()` or `Default`.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
-  and foreign-key violations are `409`; not-null and check violations are `422`.
+  violations are `409`, foreign-key violations are `404`, and not-null and check
+  violations are `422`.
   Details are generic (constraint and column names are never echoed unless
   `debug-errors` is on). A foreign-key violation no longer surfaces as `500`. A
   delete blocked by a RESTRICT foreign key also surfaces as `404`, so handlers

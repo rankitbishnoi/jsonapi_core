@@ -104,10 +104,11 @@ jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
 ```
 
 The `sqlx` constraint mappings use generic details; constraint and column names
-are never echoed (unless `debug-errors` is on). A foreign-key violation is `404` ("related resource not found"), which fits
-an insert or update that references a missing row. A delete blocked by a RESTRICT
-foreign key (rows still reference it) also surfaces as `404`, so a handler that
-needs `409` there should check for dependents first:
+are never echoed (unless `debug-errors` is on). A foreign-key violation is
+`404` ("related resource not found"), which fits an insert or update that
+references a missing row. A delete blocked by a RESTRICT foreign key (rows
+still reference it) also surfaces as `404`, so a handler that needs `409` there
+should check for dependents first:
 
 ```rust,ignore
 let dependents: i64 = sqlx::query_scalar("SELECT count(*) FROM articles WHERE author_id = $1")

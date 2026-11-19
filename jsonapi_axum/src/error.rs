@@ -205,8 +205,9 @@ impl From<sqlx::Error> for JsonApiError {
     /// Maps by [`sqlx::error::ErrorKind`]: unique violations to **409**,
     /// foreign-key violations to **404** (a referenced row is missing; a delete
     /// blocked by a RESTRICT key surfaces as 404 too), not-null and check
-    /// violations to **422**, `RowNotFound` to **404**, and everything else to **500**. Details are fixed generic text;
-    /// the database message is appended only when `debug-errors` is enabled.
+    /// violations to **422**, `RowNotFound` to **404**, and everything else to
+    /// **500**. Details are fixed generic text; the database message is
+    /// appended only when `debug-errors` is enabled.
     fn from(error: sqlx::Error) -> Self {
         use sqlx::error::ErrorKind;
 
