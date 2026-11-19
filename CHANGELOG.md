@@ -101,7 +101,10 @@ version, and older headings refer to that shared version.
   `assert_contains_resource`, `assert_included`, `assert_link`,
   `assert_link_eq`, `assert_header`.
 - `testing::conformance::{ConformanceCheck, Check, ConformanceReport}`: run a
-  built-in set of JSON:API conformance probes against a `Router`.
+  built-in set of JSON:API conformance probes against a `Router`. The
+  `SuccessContentType` check compares the media-type essence exactly (so
+  `application/vnd.api+jsonx` fails), and a `resource` path without `{id}`
+  skips the resource-based checks with a reason instead of failing them.
 
 ## [http-0.4.0] — 2026-11-13
 

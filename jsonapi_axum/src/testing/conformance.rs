@@ -101,6 +101,10 @@ impl ConformanceCheck {
     }
 
     /// A resource route containing `{id}`, and the id of an existing resource.
+    ///
+    /// The path must use the `{id}` placeholder (axum 0.8 syntax); a path
+    /// without it (such as `/articles/:id`) cannot be filled in, so the
+    /// resource-based checks are skipped with a reason, not failed.
     pub fn resource(mut self, path: &str, existing_id: &str) -> Self {
         self.resource = Some((path.to_owned(), existing_id.to_owned()));
         self
@@ -164,6 +168,9 @@ impl ConformanceCheck {
                 Err(reason) => return Probe::Missing(reason),
             },
             Check::PatchIdMismatch => match (&self.resource, &self.patch_body) {
+                (Some((path, _)), _) if !path.contains("{id}") => {
+                    return Probe::Missing("resource path must contain `{id}`".to_owned());
+                }
                 (Some((path, id)), Some(body)) => self.patch_id_mismatch(path, id, body).await,
                 (None, _) => return Probe::Missing("no resource route configured".to_owned()),
                 (_, None) => return Probe::Missing("no patch body configured".to_owned()),
@@ -303,7 +310,8 @@ fn expect_status(response: &JsonApiTestResponse, expected: u16, what: &str) -> R
 
 fn expect_json_api_content_type(response: &JsonApiTestResponse) -> Result<(), String> {
     let content_type = response.header("content-type").unwrap_or("");
-    if content_type.starts_with(JSON_API_MEDIA_TYPE) {
+    let essence = content_type.split(';').next().unwrap_or("").trim();
+    if essence.eq_ignore_ascii_case(JSON_API_MEDIA_TYPE) {
         Ok(())
     } else {
         Err(format!(

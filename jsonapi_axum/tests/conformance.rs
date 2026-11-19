@@ -124,3 +124,45 @@ async fn missing_inputs_are_skipped_not_failed() {
             .any(|(check, _)| *check == Check::PatchIdMismatch)
     );
 }
+
+async fn list_lookalike_media_type() -> axum::response::Response {
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "application/vnd.api+jsonx")
+        .body(axum::body::Body::from("{}"))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn success_content_type_requires_exact_media_type() {
+    let router = Router::new()
+        .route("/articles", get(list_lookalike_media_type).post(create))
+        .fallback(not_found)
+        .layer(JsonApiLayer::new())
+        .layer(NormalizeErrorsLayer::new());
+    let report = ConformanceCheck::new(router)
+        .collection("/articles")
+        .run()
+        .await;
+    assert!(
+        failed(&report).contains(&Check::SuccessContentType),
+        "{:?}",
+        report.failures
+    );
+}
+
+#[tokio::test]
+async fn resource_path_without_id_placeholder_is_skipped_not_failed() {
+    let report = check(compliant())
+        .resource("/articles/:id", "1")
+        .run()
+        .await;
+    assert!(report.is_ok(), "{:?}", report.failures);
+    let reason = report
+        .skipped
+        .iter()
+        .find(|(check, _)| *check == Check::PatchIdMismatch)
+        .map(|(_, reason)| reason.as_str())
+        .expect("PatchIdMismatch skipped");
+    assert!(reason.contains("{id}"), "{reason}");
+}
