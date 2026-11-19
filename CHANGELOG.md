@@ -125,6 +125,13 @@ version, and older headings refer to that shared version.
 - `JsonApiTestResponse::assert_json_api_content_type` compares the media-type
   essence exactly (case-insensitively, parameters ignored) instead of a prefix
   match, so `application/vnd.api+jsonx` now fails it.
+- `JsonApiValidated` and `from_validation_errors_for` no longer drop nested
+  `validator` errors: a `#[validate(nested)]` struct or list violation (the
+  only violation in a document used to pass as `Ok`) is a `422` pointing at
+  `/data/attributes/<field>/<nested>` (list items add `/<index>`). A
+  schema-level (`__all__`) error points at the resource (`/data` or
+  `/data/<i>`) instead of `/data/attributes/__all__`. The extractor never
+  returns `Ok` when `validate()` failed.
 
 ## [http-0.4.0] — 2026-11-13
 

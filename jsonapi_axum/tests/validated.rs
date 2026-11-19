@@ -148,3 +148,107 @@ async fn pointers_use_wire_names_and_relationships_section() {
         "{pointers:?}"
     );
 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Validate)]
+struct Address {
+    #[validate(length(min = 1))]
+    city: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Validate)]
+struct Tag {
+    #[validate(length(min = 1))]
+    label: String,
+}
+
+fn schema_check(profile: &Profile) -> Result<(), validator::ValidationError> {
+    if profile.nick == "taken" {
+        Err(validator::ValidationError::new("nick_taken"))
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi, Validate)]
+#[jsonapi(type = "profiles", case = "camelCase")]
+#[validate(schema(function = "schema_check"))]
+struct Profile {
+    #[jsonapi(id)]
+    id: String,
+    nick: String,
+    #[validate(nested)]
+    home_address: Address,
+    #[validate(nested)]
+    tags: Vec<Tag>,
+}
+
+async fn profile_handler(_doc: JsonApiValidated<Profile>) -> StatusCode {
+    StatusCode::OK
+}
+
+async fn send_profile(body: &str) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/profiles")
+        .header(header::CONTENT_TYPE, JSON_API)
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let response = Router::new()
+        .route("/profiles", post(profile_handler))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn pointers(json: &Value) -> Vec<&str> {
+    json["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["source"]["pointer"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn nested_struct_violation_is_422_with_nested_pointer() {
+    let body = r#"{"data":{"type":"profiles","id":"1","attributes":{
+        "nick":"ok","homeAddress":{"city":""},"tags":[{"label":"x"}]}}}"#;
+    let (status, json) = send_profile(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data/attributes/homeAddress/city"]);
+}
+
+#[tokio::test]
+async fn nested_list_item_violation_includes_index() {
+    let body = r#"{"data":{"type":"profiles","id":"1","attributes":{
+        "nick":"ok","homeAddress":{"city":"c"},"tags":[{"label":"x"},{"label":""}]}}}"#;
+    let (status, json) = send_profile(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data/attributes/tags/1/label"]);
+}
+
+#[tokio::test]
+async fn schema_level_error_points_at_the_resource() {
+    let body = r#"{"data":{"type":"profiles","id":"1","attributes":{
+        "nick":"taken","homeAddress":{"city":"c"},"tags":[]}}}"#;
+    let (status, json) = send_profile(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data"]);
+    assert_eq!(json["errors"][0]["code"], "nick_taken");
+}
+
+#[tokio::test]
+async fn schema_level_error_in_collection_points_at_the_item() {
+    let body = r#"{"data":[
+        {"type":"profiles","id":"1","attributes":{"nick":"ok","homeAddress":{"city":"c"},"tags":[]}},
+        {"type":"profiles","id":"2","attributes":{"nick":"taken","homeAddress":{"city":"c"},"tags":[]}}]}"#;
+    let (status, json) = send_profile(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data/1"]);
+}

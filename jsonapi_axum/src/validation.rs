@@ -13,7 +13,7 @@ use http::StatusCode;
 use jsonapi_core::{ApiError, Document, FieldKind, PrimaryData, ResourceObject};
 use jsonapi_http::{ApiErrorExt, with_status};
 use serde::de::DeserializeOwned;
-use validator::{Validate, ValidationErrors};
+use validator::{Validate, ValidationErrors, ValidationErrorsKind};
 
 use crate::{JsonApi, JsonApiError};
 
@@ -24,7 +24,10 @@ use crate::{JsonApi, JsonApiError};
 /// document. A single resource reports pointers `/data/attributes/<wire>` (or
 /// `/data/relationships/<wire>` for a relationship field); a collection reports
 /// `/data/<index>/attributes/<wire>`. `<wire>` is the member name after
-/// `rename` / `case`, resolved through [`ResourceObject::wire_member`]. Content-type, query
+/// `rename` / `case`, resolved through [`ResourceObject::wire_member`]. Nested
+/// (`#[validate(nested)]`) violations extend the pointer with the nested field
+/// names (and list indexes); a schema-level error points at the resource
+/// (`/data` or `/data/<index>`). Content-type, query
 /// parameter and body-shape failures are rejected exactly as by [`JsonApi<T>`].
 /// Documents without primary data (errors, meta-only) are not validated.
 ///
@@ -63,16 +66,13 @@ where
             match data {
                 PrimaryData::Single(item) => {
                     if let Err(errors) = item.validate() {
-                        api_errors.extend(validation_errors_at::<T>(&errors, "/data"));
+                        api_errors.extend(item_errors::<T>(&errors, "/data"));
                     }
                 }
                 PrimaryData::Many(items) => {
                     for (index, item) in items.iter().enumerate() {
                         if let Err(errors) = item.validate() {
-                            api_errors.extend(validation_errors_at::<T>(
-                                &errors,
-                                &format!("/data/{index}"),
-                            ));
+                            api_errors.extend(item_errors::<T>(&errors, &format!("/data/{index}")));
                         }
                     }
                 }
@@ -114,9 +114,9 @@ impl JsonApiError {
 /// message when present, otherwise its `code`; `code` is always carried through.
 /// Output is ordered by field name so the document is deterministic.
 ///
-/// Nested (`Struct`/`List`) validation errors are not expanded — only the
-/// top-level field errors are mapped, which matches flat JSON:API attribute
-/// validation. Feed the result to `JsonApiError::from_api_errors` (or collect it
+/// Nested (`Struct`/`List`) errors are expanded to
+/// `/data/attributes/<field>/<nested>` (list items add `/<index>`); a
+/// schema-level (`__all__`) error points at `/data`. Feed the result to `JsonApiError::from_api_errors` (or collect it
 /// into [`ApiErrors`](jsonapi_http::ApiErrors)) to build the response.
 #[must_use]
 pub fn from_validation_errors(errors: &ValidationErrors) -> Vec<ApiError> {
@@ -132,6 +132,22 @@ pub fn from_validation_errors_for<T: ResourceObject>(errors: &ValidationErrors) 
     validation_errors_at::<T>(errors, "/data")
 }
 
+/// Errors for one primary that failed `validate()`. Never empty: when the
+/// mapping yields nothing (an empty nested container), emit one 422 at the
+/// resource so the extractor cannot return `Ok` for an `Err`.
+fn item_errors<T: ResourceObject>(errors: &ValidationErrors, prefix: &str) -> Vec<ApiError> {
+    let mapped = validation_errors_at::<T>(errors, prefix);
+    if !mapped.is_empty() {
+        return mapped;
+    }
+    vec![
+        with_status(StatusCode::UNPROCESSABLE_ENTITY)
+            .pointer(prefix.to_owned())
+            .code("validation")
+            .detail("resource failed validation"),
+    ]
+}
+
 /// Typed variant of [`build_errors`] with pointers under `prefix`.
 fn validation_errors_at<T: ResourceObject>(
     errors: &ValidationErrors,
@@ -145,38 +161,73 @@ fn validation_errors_at<T: ResourceObject>(
 }
 
 /// Build one 422 per violation; `member` yields the pointer segment after
-/// `prefix` (e.g. `attributes/title`).
+/// `prefix` (e.g. `attributes/title`) for a top-level field. Nested struct and
+/// list errors are walked recursively using the nested field names verbatim
+/// (list items add `/<index>`). A `__all__` (schema-level) error points at the
+/// enclosing object rather than a member.
 fn build_errors(
     errors: &ValidationErrors,
     prefix: &str,
     member: impl Fn(&str) -> String,
 ) -> Vec<ApiError> {
-    let mut fields: Vec<_> = errors.field_errors().into_iter().collect();
-    fields.sort_by(|(a, _), (b, _)| a.cmp(b));
-
     let mut api_errors = Vec::new();
-    for (field, violations) in fields {
-        for violation in violations {
-            let detail = violation
-                .message
-                .as_ref()
-                .map_or_else(|| violation.code.to_string(), |m| m.to_string());
-            api_errors.push(
-                with_status(StatusCode::UNPROCESSABLE_ENTITY)
-                    .pointer(format!("{prefix}/{}", member(&field)))
-                    .code(violation.code.to_string())
-                    .detail(detail),
-            );
+    walk_errors(
+        errors,
+        prefix,
+        &|field| format!("{prefix}/{}", member(field)),
+        &mut api_errors,
+    );
+    api_errors
+}
+
+fn walk_errors(
+    errors: &ValidationErrors,
+    object: &str,
+    pointer_for: &dyn Fn(&str) -> String,
+    out: &mut Vec<ApiError>,
+) {
+    let mut fields: Vec<_> = errors.errors().iter().collect();
+    fields.sort_by_key(|(a, _)| *a);
+
+    for (field, kind) in fields {
+        let pointer = if field == "__all__" {
+            object.to_owned()
+        } else {
+            pointer_for(field)
+        };
+        match kind {
+            ValidationErrorsKind::Field(violations) => {
+                for violation in violations {
+                    let detail = violation
+                        .message
+                        .as_ref()
+                        .map_or_else(|| violation.code.to_string(), |m| m.to_string());
+                    out.push(
+                        with_status(StatusCode::UNPROCESSABLE_ENTITY)
+                            .pointer(pointer.clone())
+                            .code(violation.code.to_string())
+                            .detail(detail),
+                    );
+                }
+            }
+            ValidationErrorsKind::Struct(inner) => {
+                walk_errors(inner, &pointer, &|f| format!("{pointer}/{f}"), out);
+            }
+            ValidationErrorsKind::List(items) => {
+                for (index, inner) in items {
+                    let item = format!("{pointer}/{index}");
+                    walk_errors(inner, &item, &|f| format!("{item}/{f}"), out);
+                }
+            }
         }
     }
-    api_errors
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::borrow::Cow;
-    use validator::ValidationError;
+    use validator::{ValidationError, ValidationErrorsKind};
 
     fn field_error(code: &'static str, message: Option<&'static str>) -> ValidationError {
         ValidationError {
@@ -209,6 +260,31 @@ mod tests {
             Some("/data/attributes/title")
         );
         assert_eq!(api[1].detail.as_deref(), Some("must not be empty"));
+    }
+
+    #[derive(Debug, Clone, jsonapi_core::JsonApi)]
+    #[jsonapi(type = "notes")]
+    struct Probe {
+        #[jsonapi(id)]
+        id: String,
+    }
+
+    #[test]
+    fn empty_nested_container_still_yields_one_error_at_resource() {
+        let mut errors = ValidationErrors::new();
+        errors.errors_mut().insert(
+            "address".into(),
+            ValidationErrorsKind::Struct(Box::new(ValidationErrors::new())),
+        );
+        assert!(validation_errors_at::<Probe>(&errors, "/data").is_empty());
+
+        let api = item_errors::<Probe>(&errors, "/data/2");
+        assert_eq!(api.len(), 1);
+        assert_eq!(api[0].status.as_deref(), Some("422"));
+        assert_eq!(
+            api[0].source.as_ref().unwrap().pointer.as_deref(),
+            Some("/data/2")
+        );
     }
 
     #[test]
