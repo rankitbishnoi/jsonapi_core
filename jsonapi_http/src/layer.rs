@@ -19,15 +19,20 @@
 //!
 //! # Query parameter names
 //!
-//! Every layer also rejects unknown all-lowercase query parameters with a `400`
-//! (via [`check_query_param_names`]) for every request under it, after the
-//! `Content-Type` (`415`) and `Accept` (`406`) checks. A layer merges its
-//! `allow_query_params` list into any [`AllowedQueryParams`] already on the
-//! request, checks against the merged list, then stores the merged list and a
+//! Every layer merges its `allow_query_params` list into any
+//! [`AllowedQueryParams`] already on the request (union), so the JSON:API
+//! extractors under it, which reject unknown all-lowercase query parameters,
+//! accept those names. By default a layer does not reject unknown parameters
+//! itself, so routes without a JSON:API extractor are unaffected.
+//!
+//! With `reject_unknown_query_params()`, the layer also rejects them with a
+//! `400` (via [`check_query_param_names`]) for every request under it, after
+//! the `Content-Type` (`415`) and `Accept` (`406`) checks, and records a
 //! [`QueryNamesChecked`] marker so extractors can skip their own check.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
@@ -53,12 +58,13 @@ type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
 // --- Public layers -------------------------------------------------------
 
 /// Rejects requests whose `Content-Type` is not `application/vnd.api+json` with
-/// a `415` JSON:API error document (via [`crate::request::check_content_type`]),
-/// and unknown query parameters with a `400` (see the
+/// a `415` JSON:API error document (via [`crate::request::check_content_type`]).
+/// Unknown query parameters are rejected only when opted in (see the
 /// [module docs](crate::layer#query-parameter-names)).
 #[derive(Clone, Debug, Default)]
 pub struct ContentTypeLayer {
     query_params: Vec<String>,
+    reject_unknown: bool,
 }
 
 impl ContentTypeLayer {
@@ -69,20 +75,34 @@ impl ContentTypeLayer {
     }
 
     /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see
-    /// [`check_query_param_names`]).
+    /// be rejected as unknown (see [`check_query_param_names`]).
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
-    /// the request, and every request under the layer is checked against the
-    /// merged list. A layer cannot see layers nested inside it, so with nested
-    /// layers, list a custom parameter on the outermost layer (or every
-    /// enclosing layer).
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
     #[must_use]
     pub fn allow_query_params(
         mut self,
         names: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)).
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
         self
     }
 }
@@ -96,15 +116,17 @@ impl<S> Layer<S> for ContentTypeLayer {
             guard: Guard {
                 check_content_type: true,
                 accept: None,
-                allowed_query: self.query_params.clone(),
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
 }
 
 /// Rejects requests with no acceptable `Accept` media type with a `406` JSON:API
-/// error document (via [`crate::request::negotiate`]), and unknown query
-/// parameters with a `400` (see the [module docs](crate::layer#query-parameter-names)).
+/// error document (via [`crate::request::negotiate`]). Unknown query parameters
+/// are rejected only when opted in (see the
+/// [module docs](crate::layer#query-parameter-names)).
 ///
 /// On success the negotiated [`JsonApiMediaType`]
 /// is inserted into the request's extensions. A handler that wants the response
@@ -119,6 +141,7 @@ pub struct AcceptLayer {
     ext: Vec<String>,
     profile: Vec<String>,
     query_params: Vec<String>,
+    reject_unknown: bool,
     stamp: bool,
 }
 
@@ -164,20 +187,34 @@ impl AcceptLayer {
     }
 
     /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see
-    /// [`check_query_param_names`]).
+    /// be rejected as unknown (see [`check_query_param_names`]).
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
-    /// the request, and every request under the layer is checked against the
-    /// merged list. A layer cannot see layers nested inside it, so with nested
-    /// layers, list a custom parameter on the outermost layer (or every
-    /// enclosing layer).
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
     #[must_use]
     pub fn allow_query_params(
         mut self,
         names: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)).
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
         self
     }
 }
@@ -195,20 +232,23 @@ impl<S> Layer<S> for AcceptLayer {
                     profile: self.profile.clone(),
                     stamp: self.stamp,
                 }),
-                allowed_query: self.query_params.clone(),
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
 }
 
 /// Combined guard applying both [`ContentTypeLayer`] and [`AcceptLayer`] in one
-/// pass: content type is checked first, then `Accept` is negotiated, then query
-/// parameter names (see the [module docs](crate::layer#query-parameter-names)).
+/// pass: content type is checked first, then `Accept` is negotiated, then (when
+/// opted in) query parameter names (see the
+/// [module docs](crate::layer#query-parameter-names)).
 #[derive(Clone, Debug, Default)]
 pub struct JsonApiLayer {
     ext: Vec<String>,
     profile: Vec<String>,
     query_params: Vec<String>,
+    reject_unknown: bool,
     stamp: bool,
 }
 
@@ -253,20 +293,34 @@ impl JsonApiLayer {
     }
 
     /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see
-    /// [`check_query_param_names`]).
+    /// be rejected as unknown (see [`check_query_param_names`]).
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
-    /// the request, and every request under the layer is checked against the
-    /// merged list. A layer cannot see layers nested inside it, so with nested
-    /// layers, list a custom parameter on the outermost layer (or every
-    /// enclosing layer).
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
     #[must_use]
     pub fn allow_query_params(
         mut self,
         names: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)).
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
         self
     }
 }
@@ -284,7 +338,8 @@ impl<S> Layer<S> for JsonApiLayer {
                     profile: self.profile.clone(),
                     stamp: self.stamp,
                 }),
-                allowed_query: self.query_params.clone(),
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
@@ -305,7 +360,9 @@ struct Guard {
     accept: Option<AcceptConfig>,
     /// This layer's custom query parameter names, merged into any
     /// [`AllowedQueryParams`] already on the request.
-    allowed_query: Vec<String>,
+    allowed_query: Arc<[String]>,
+    /// Whether the guard itself rejects unknown query parameters.
+    reject_unknown: bool,
 }
 
 /// The [`Service`] backing all three JSON:API guard layers. Constructed by the
@@ -366,28 +423,34 @@ where
                 }
             }
 
-            // Merge this layer's allowlist into any outer one (union), then
-            // check every request under the layer against the merged list.
-            let mut allowed = req
-                .extensions_mut()
-                .remove::<AllowedQueryParams>()
-                .map(|existing| existing.0)
-                .unwrap_or_default();
-            for name in guard.allowed_query {
-                if !allowed.contains(&name) {
-                    allowed.push(name);
+            // Merge this layer's allowlist into any outer one (union). A
+            // missing extension already means "empty", so an empty layer list
+            // leaves the request untouched.
+            if !guard.allowed_query.is_empty() {
+                let extensions = req.extensions_mut();
+                let mut allowed = extensions
+                    .remove::<AllowedQueryParams>()
+                    .map(|existing| existing.0)
+                    .unwrap_or_default();
+                for name in guard.allowed_query.iter() {
+                    if !allowed.contains(name) {
+                        allowed.push(name.clone());
+                    }
                 }
+                extensions.insert(AllowedQueryParams(allowed));
             }
-            let names: Vec<&str> = allowed.iter().map(String::as_str).collect();
-            if let Err(err) = check_query_param_names(req.uri(), &names) {
-                return Ok(reject(&err, vary_accept));
+
+            if guard.reject_unknown {
+                let names: Vec<&str> = req
+                    .extensions()
+                    .get::<AllowedQueryParams>()
+                    .map(|allowed| allowed.0.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                if let Err(err) = check_query_param_names(req.uri(), &names) {
+                    return Ok(reject(&err, vary_accept));
+                }
+                req.extensions_mut().insert(QueryNamesChecked);
             }
-            // A missing extension already means "empty", so only a non-empty
-            // list is stored.
-            if !allowed.is_empty() {
-                req.extensions_mut().insert(AllowedQueryParams(allowed));
-            }
-            req.extensions_mut().insert(QueryNamesChecked);
 
             let mut response = inner.call(req).await?;
             if vary_accept {
@@ -961,9 +1024,37 @@ mod tests {
     }
 
     #[test]
-    fn every_layer_rejects_unknown_query_param_with_400() {
+    fn layers_pass_unknown_query_param_by_default() {
+        pollster::block_on(async {
+            for res in [
+                ContentTypeLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+                AcceptLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+                JsonApiLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+            ] {
+                assert_eq!(res.status(), StatusCode::OK);
+                // Not checked, so extractors still run the check.
+                assert_eq!(body_string(res).await, "|false");
+            }
+        });
+    }
+
+    #[test]
+    fn every_enforcing_layer_rejects_unknown_query_param_with_400() {
         pollster::block_on(async {
             let res = ContentTypeLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to("GET", "/articles?foo=1", &[]))
                 .await
@@ -973,6 +1064,7 @@ mod tests {
             assert!(body.contains("\"parameter\":\"foo\""), "body: {body}");
 
             let res = AcceptLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to("GET", "/articles?foo=1", &[]))
                 .await
@@ -981,6 +1073,7 @@ mod tests {
             assert_eq!(vary_values(&res), ["Accept"]);
 
             let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to("GET", "/articles?foo=1", &[]))
                 .await
@@ -994,10 +1087,12 @@ mod tests {
     fn content_type_layer_query_rejection_has_no_vary() {
         pollster::block_on(async {
             let res = ContentTypeLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to("GET", "/articles?foo=1", &[]))
                 .await
                 .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
             assert!(vary_values(&res).is_empty());
         });
     }
@@ -1006,6 +1101,7 @@ mod tests {
     fn query_check_runs_after_content_type_and_accept() {
         pollster::block_on(async {
             let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to(
                     "POST",
@@ -1020,6 +1116,7 @@ mod tests {
             assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
             let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
                 .layer(ok_service!())
                 .oneshot(request_to(
                     "GET",
@@ -1042,7 +1139,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
-            assert_eq!(body_string(res).await, "foo|true");
+            assert_eq!(body_string(res).await, "foo|false");
 
             let res = AcceptLayer::new()
                 .allow_query_params(["foo"])
@@ -1051,7 +1148,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
-            assert_eq!(body_string(res).await, "foo|true");
+            assert_eq!(body_string(res).await, "foo|false");
 
             let res = JsonApiLayer::new()
                 .allow_query_params(["foo"])
@@ -1060,14 +1157,15 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
-            assert_eq!(body_string(res).await, "foo|true");
+            assert_eq!(body_string(res).await, "foo|false");
         });
     }
 
     #[test]
-    fn guard_marks_request_checked_without_allowlist() {
+    fn enforcing_guard_marks_request_checked_without_allowlist() {
         pollster::block_on(async {
             let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
                 .layer(echo_service!())
                 .oneshot(request_to("GET", "/articles?sort=a", &[]))
                 .await
@@ -1090,7 +1188,40 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "debug,dryrun|false");
+        });
+    }
+
+    #[test]
+    fn enforcing_guard_checks_against_merged_allowlist() {
+        pollster::block_on(async {
+            let mut req = request_to("GET", "/articles?debug=1&dryrun=1", &[]);
+            req.extensions_mut()
+                .insert(AllowedQueryParams(vec!["debug".into()]));
+            let res = JsonApiLayer::new()
+                .allow_query_params(["dryrun"])
+                .reject_unknown_query_params()
+                .layer(echo_service!())
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(body_string(res).await, "debug,dryrun|true");
+        });
+    }
+
+    #[test]
+    fn guard_without_allowlist_keeps_existing_one() {
+        pollster::block_on(async {
+            let mut req = request_to("GET", "/articles", &[]);
+            req.extensions_mut()
+                .insert(AllowedQueryParams(vec!["debug".into()]));
+            let res = JsonApiLayer::new()
+                .layer(echo_service!())
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(body_string(res).await, "debug|false");
         });
     }
 }

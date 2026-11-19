@@ -105,29 +105,37 @@ Use `JsonApiQuery` when you don't need include validation. See
 ### Unknown query parameters
 
 JSON:API reserves every query parameter name made only of `a`-`z`; a server must
-answer `400` to one it does not support. The guard layers (`JsonApiLayer`,
-`ContentTypeLayer`, `AcceptLayer`) therefore reject an unknown all-lowercase
-parameter (for example `?foo=1`) with a `400` whose `source.parameter` names it,
-for every route under them, including routes without a JSON:API extractor. The
-check runs after the `Content-Type` (`415`) and `Accept` (`406`) checks. When no
-layer ran, every JSON:API extractor runs the same check (again after the
-`Content-Type` check for body extractors). Names with any other character
+answer `400` to one it does not support. Every JSON:API extractor therefore
+rejects an unknown all-lowercase parameter (for example `?foo=1`) with a `400`
+whose `source.parameter` names it; body and relationship extractors check
+`Content-Type` (`415`) first. Names with any other character
 (`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific and pass through.
 A misused family is a `400` too: a bare `filter`, `page` or `fields` without a
 `[...]` suffix, or a `sort` or `include` with one (`sort[x]=title`).
 
-To accept custom lowercase names, list them on the layer (all three layers have
-`allow_query_params`):
+To accept custom lowercase names, list them on a guard layer (all three layers
+have `allow_query_params`):
 
 ```rust,ignore
 let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
 ```
 
 A layer merges its list into any allowlist already on the request (from an outer
-layer or an `Extension`) and checks against the merged list. A layer cannot see
-the layers nested inside it, so with nested layers list a custom parameter on the
-outermost layer (or on every enclosing layer); a name listed only on an inner
-layer is still rejected by an outer one.
+layer or an `Extension`), and the extractors check against the merged list, so a
+route-level layer can allow a name for just its routes.
+
+By default the layers do not reject unknown parameters themselves, so routes
+without a JSON:API extractor (health checks, static files) are unaffected. To
+reject them for every route under a layer, opt in; the check runs after the
+`Content-Type` (`415`) and `Accept` (`406`) checks:
+
+```rust,ignore
+let app = router.layer(JsonApiLayer::new().reject_unknown_query_params());
+```
+
+A layer cannot see the layers nested inside it, so with
+`reject_unknown_query_params()` a name allowed only by an inner layer is
+rejected by the enclosing enforcing layer; list it on the enforcing layer too.
 
 A handler that uses no JSON:API extractor can run the same check itself:
 
@@ -138,7 +146,7 @@ check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
 ```
 
 You can also supply the allowlist as an extension added outside the layers; every
-layer merges it with its own list:
+layer merges it with its own list, and the extractors see it even with no layer:
 
 ```rust,ignore
 use axum::Extension;

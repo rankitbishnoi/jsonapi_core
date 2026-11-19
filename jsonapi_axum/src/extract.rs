@@ -22,10 +22,11 @@ use jsonapi_http::{
 
 use crate::error::JsonApiError;
 
-/// Reject unknown all-lowercase query parameters, unless a guard layer already
-/// checked them (it inserts [`QueryNamesChecked`]). With no layer, the
-/// allowlist comes from any [`AllowedQueryParams`] extension (empty when none),
-/// so only the specification's own families and those names pass.
+/// Reject unknown all-lowercase query parameters, unless an enforcing guard
+/// layer already checked them (it inserts [`QueryNamesChecked`]). The allowlist
+/// comes from the [`AllowedQueryParams`] extension the guard layers merge their
+/// `allow_query_params` lists into (empty when none), so only the
+/// specification's own families and those names pass.
 pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<(), JsonApiError> {
     if ext.get::<QueryNamesChecked>().is_some() {
         return Ok(());

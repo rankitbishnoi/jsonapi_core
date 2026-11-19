@@ -22,25 +22,25 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
-- **Unknown query parameters are now rejected.** `JsonApiLayer`,
-  `ContentTypeLayer` and `AcceptLayer` answer `400` with `source.parameter` for
-  an unknown all-lowercase query parameter on every route under them, including
-  routes with no JSON:API extractor (checked after the `415` and `406` checks;
-  the `400` carries `Vary: Accept` when the layer negotiates `Accept`). When no
-  layer ran, every JSON:API extractor (the body and relationship extractors
-  `JsonApi<T>`, `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as
-  well as `JsonApiQuery`, `JsonApiQueryValidated` and the pagination
-  extractors) runs the same check; the body and relationship extractors check
-  `Content-Type` first, so a wrong media type is still `415`. A `POST` or
-  `PATCH` with `?foo=1` now fails. Names containing any character other than
-  `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
-  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
-  spec's rule for implementation-specific parameters. A misused family is
-  rejected the same way: a bare `filter`, `page` or `fields` (no `[...]`), or a
-  `sort` or `include` with a `[...]` suffix. Allow custom lowercase
-  names with `allow_query_params` on any of the three layers, or call
-  `jsonapi_http::check_query_param_names` in handlers outside a layer that use
-  no extractor.
+- **Unknown query parameters are now rejected by the JSON:API extractors.**
+  Every JSON:API extractor (the body and relationship extractors `JsonApi<T>`,
+  `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as well as
+  `JsonApiQuery`, `JsonApiQueryValidated` and the pagination extractors)
+  answers `400` with `source.parameter` for an unknown all-lowercase query
+  parameter; the body and relationship extractors check `Content-Type` first,
+  so a wrong media type is still `415`. A `POST` or `PATCH` with `?foo=1` now
+  fails. Names containing any character other than `a`-`z` (`camelCase`,
+  `foo_bar`) and the standard `sort`, `include`, `fields[..]`, `page[..]` and
+  `filter[..]` parameters are unaffected, per the spec's rule for
+  implementation-specific parameters. A misused family is rejected the same
+  way: a bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or
+  `include` with a `[...]` suffix. Allow custom lowercase names with
+  `allow_query_params` on any of the three guard layers (the extractors check
+  against the merged list, so a route-level layer works too), or call
+  `jsonapi_http::check_query_param_names` in handlers that use no extractor.
+  The guard layers themselves reject unknown parameters only when opted in
+  with `reject_unknown_query_params()`, so routes without a JSON:API extractor
+  are unaffected by default.
 - `ContentTypeLayer` is now a struct with private fields instead of a unit
   struct; construct it with `ContentTypeLayer::new()` or `Default`.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
@@ -72,13 +72,19 @@ version, and older headings refer to that shared version.
   `allow_query_params` on `JsonApiLayer`, `ContentTypeLayer` and `AcceptLayer`
   (see Changed). Each layer merges its list into any `AllowedQueryParams`
   already on the request (union, from an outer layer or an
-  `Extension(AllowedQueryParams(..))`) and checks against the merged list, so
-  an inner layer never rejects a name an outer one allows. A layer cannot see
-  layers nested inside it: list a custom parameter on the outermost layer (or
-  every enclosing layer).
+  `Extension(AllowedQueryParams(..))`), and the extractors check against the
+  merged list.
+- `reject_unknown_query_params()` on `JsonApiLayer`, `ContentTypeLayer` and
+  `AcceptLayer` (opt in): the layer itself answers `400` for an unknown query
+  parameter on every route under it, including routes with no JSON:API
+  extractor, after the `415` and `406` checks (the `400` carries
+  `Vary: Accept` when the layer negotiates `Accept`). A layer cannot see layers
+  nested inside it, so with this enabled a name allowed only by an inner layer
+  is rejected by the enclosing one; list it on the enforcing layer too.
 - `QueryNamesChecked` (in `jsonapi_http`, re-exported by `jsonapi_axum`): a
-  request extension the guard layers insert after checking query parameter
-  names; the axum extractors skip their own check when it is present.
+  request extension an enforcing guard layer inserts after checking query
+  parameter names; the axum extractors skip their own check when it is
+  present.
 - The axum query extractors (`JsonApiQuery`, `JsonApiQueryValidated` and the
   pagination extractors) parse the query at most once per request and share
   the result.

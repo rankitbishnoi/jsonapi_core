@@ -29,8 +29,8 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 | `id` | `ClientIdPolicy` / `check_client_id` / `check_id_matches` / `id_conflict` | Enforce client-supplied `id` policy on create (`Assign`/`Accept`/`Forbid`) and PATCH id-matching. |
 | `include` | `IncludeResolver` / `resolve_includes` | Assemble a deduped compound-document `included` array from `include` paths via a batch loader (one load per type per level — no N+1). |
 | `linkage` | `linkage_ids` / `linkage_id` | Read relationship-endpoint linkage ids, checking each `type` (→ 409 on mismatch). |
-| `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); the guard layers enforce it for every request; their `allow_query_params` allowlists custom names. |
-| `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406, and 400 for unknown query parameters) before they reach a handler. They add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
+| `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); the guard layers' `allow_query_params` allowlists custom names, and `reject_unknown_query_params()` (opt in) enforces it in the layer for every request. |
+| `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406, and opt in 400 for unknown query parameters) before they reach a handler. They add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
 
 Every failure — from an extractor, a layer, or a handler — funnels through
 `error_response`, so the wire format of an error is identical no matter where it was raised.

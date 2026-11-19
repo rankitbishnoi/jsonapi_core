@@ -1,5 +1,6 @@
-//! Unknown query parameters are rejected by the guard layers and, when no layer
-//! ran, by the JSON:API extractors.
+//! Unknown query parameters are rejected by the JSON:API extractors (using the
+//! allowlist the guard layers merge onto the request), and by the guard layers
+//! themselves only when `reject_unknown_query_params()` is set.
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -71,11 +72,55 @@ async fn layer_allowlist_permits() {
 }
 
 #[tokio::test]
-async fn layer_rejects_unknown_on_route_without_extractor() {
+async fn default_layer_leaves_route_without_extractor_alone() {
     let router = app().layer(JsonApiLayer::new());
-    let (status, json) = get_status(router, "/health?foo=1").await;
+    let (status, _) = get_status(router, "/health?foo=1").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn default_layer_extractor_still_rejects_unknown() {
+    let router = app().layer(JsonApiLayer::new());
+    let (status, json) = get_status(router, "/articles?foo=1").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(json["errors"][0]["source"]["parameter"], "foo");
+}
+
+#[tokio::test]
+async fn enforcing_layer_rejects_unknown_on_route_without_extractor() {
+    let router = app().layer(JsonApiLayer::new().reject_unknown_query_params());
+    let request = Request::builder()
+        .uri("/health?foo=1")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.headers()[header::VARY], "Accept");
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json["errors"][0]["source"]["parameter"], "foo");
+}
+
+#[tokio::test]
+async fn every_layer_has_reject_unknown_query_params() {
+    let router = app().layer(AcceptLayer::new().reject_unknown_query_params());
+    let (status, _) = get_status(router, "/health?foo=1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let router = app().layer(ContentTypeLayer::new().reject_unknown_query_params());
+    let (status, _) = get_status(router, "/health?foo=1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn route_level_inner_allowlist_works_under_default_outer_layer() {
+    let inner = Router::new()
+        .route("/articles", get(list))
+        .route_layer(JsonApiLayer::new().allow_query_params(["q"]));
+    let router = Router::new().nest("/v1", inner).layer(JsonApiLayer::new());
+    let (status, _) = get_status(router.clone(), "/v1/articles?q=x").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = get_status(router, "/v1/articles?foo=1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -102,13 +147,18 @@ async fn accept_and_content_type_layers_allow_query_params() {
 
 /// Outer layer allows `outer`; an inner sub-router's layer allows `inner`.
 fn nested(outer: &[&str], inner: &[&str]) -> Router {
+    nested_with(JsonApiLayer::new(), outer, inner)
+}
+
+/// Like [`nested`], with the outer layer starting from `outer_layer`.
+fn nested_with(outer_layer: JsonApiLayer, outer: &[&str], inner: &[&str]) -> Router {
     let inner_router = Router::new()
         .route("/articles", get(list))
         .route("/health", get(health))
         .layer(JsonApiLayer::new().allow_query_params(inner.iter().copied()));
     Router::new()
         .nest("/v1", inner_router)
-        .layer(JsonApiLayer::new().allow_query_params(outer.iter().copied()))
+        .layer(outer_layer.allow_query_params(outer.iter().copied()))
 }
 
 #[tokio::test]
@@ -120,8 +170,19 @@ async fn nested_inner_layer_keeps_outer_allowlist() {
 }
 
 #[tokio::test]
-async fn nested_name_allowed_only_by_inner_layer_is_rejected_by_outer() {
-    let (status, json) = get_status(nested(&["debug"], &["dryrun"]), "/v1/articles?dryrun=1").await;
+async fn nested_name_allowed_only_by_inner_layer_passes_by_default() {
+    let (status, _) = get_status(nested(&["debug"], &["dryrun"]), "/v1/articles?dryrun=1").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn nested_name_allowed_only_by_inner_layer_is_rejected_by_enforcing_outer() {
+    let router = nested_with(
+        JsonApiLayer::new().reject_unknown_query_params(),
+        &["debug"],
+        &["dryrun"],
+    );
+    let (status, json) = get_status(router, "/v1/articles?dryrun=1").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(json["errors"][0]["source"]["parameter"], "dryrun");
 }

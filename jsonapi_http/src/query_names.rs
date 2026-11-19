@@ -19,12 +19,15 @@ const SPEC_FAMILIES: [&str; 5] = ["sort", "include", "fields", "page", "filter"]
 /// The guard layers ([`ContentTypeLayer`](crate::ContentTypeLayer),
 /// [`AcceptLayer`](crate::AcceptLayer), [`JsonApiLayer`](crate::JsonApiLayer))
 /// merge their `allow_query_params` list into any existing value (union) and
-/// store the result. Inserting it yourself (for example with
-/// `axum::Extension`) outside the layers adds names to every layer's check.
+/// store the result; the JSON:API extractors (and layers with
+/// `reject_unknown_query_params()`) check against it. Inserting it yourself
+/// (for example with `axum::Extension`) outside the layers adds names for
+/// every check under it.
 #[derive(Clone, Debug, Default)]
 pub struct AllowedQueryParams(pub Vec<String>);
 
-/// Request extension marking that a guard layer already ran
+/// Request extension marking that an enforcing guard layer
+/// (`reject_unknown_query_params()`) already ran
 /// [`check_query_param_names`] for this request, so extractors can skip it.
 ///
 /// Inserting it yourself (for example with `axum::Extension`) disables the

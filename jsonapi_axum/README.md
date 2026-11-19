@@ -18,7 +18,7 @@ can back adapters for other frameworks.
 | `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` in state. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
 | `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
-| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415), `Accept` (406) and unknown query parameters (400) for a whole router, add `Vary: Accept`, and (opt in) stamp negotiated profiles. |
+| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept`, allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
@@ -99,17 +99,18 @@ because non-explicit responses (including error documents) are stamped too.
 
 ## Query parameters
 
-The guard layers (`JsonApiLayer`, `ContentTypeLayer`, `AcceptLayer`) reject an unknown
-all-lowercase query parameter with a `400` (`source.parameter`) for every route under
-them, as the spec requires; with no layer, every JSON:API extractor runs the same check.
-Allow custom names with `allow_query_params(["q"])` on any of the three layers; outside a
-layer, in a handler without an extractor, call
+Every JSON:API extractor rejects an unknown all-lowercase query parameter with a `400`
+(`source.parameter`), as the spec requires. Allow custom names with
+`allow_query_params(["q"])` on any of the three guard layers (`JsonApiLayer`,
+`ContentTypeLayer`, `AcceptLayer`); in a handler without an extractor, call
 `jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
 than `a`-`z` (`fooBar`, `foo_bar`) pass through.
 
 Each layer merges its list into any allowlist already on the request, so an outer
-`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` also works. With
-nested layers, list a custom parameter on the outermost layer (or every enclosing layer).
+`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` or a route-level
+layer also works. The layers do not reject unknown parameters themselves unless you opt
+in with `.reject_unknown_query_params()`, which covers every route under the layer; with
+that on, list a name allowed by an inner layer on the enforcing layer too.
 
 ## Pagination extractors
 
