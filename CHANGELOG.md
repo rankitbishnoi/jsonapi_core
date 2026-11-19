@@ -109,6 +109,12 @@ version, and older headings refer to that shared version.
   `application/vnd.api+jsonx` fails), and a `resource` path without `{id}`
   skips the resource-based checks with a reason instead of failing them.
 
+### Fixed
+
+- `JsonApiTestResponse::assert_json_api_content_type` compares the media-type
+  essence exactly (case-insensitively, parameters ignored) instead of a prefix
+  match, so `application/vnd.api+jsonx` now fails it.
+
 ## [http-0.4.0] — 2026-11-13
 
 ### Changed

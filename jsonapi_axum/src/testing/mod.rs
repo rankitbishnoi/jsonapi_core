@@ -235,8 +235,10 @@ impl JsonApiTestResponse {
         self
     }
 
-    /// Assert the response `Content-Type` is `application/vnd.api+json`
-    /// (ignoring any `ext`/`profile` parameters).
+    /// Assert the response `Content-Type` is `application/vnd.api+json`: the
+    /// media-type essence must match exactly (case-insensitively), and any
+    /// `ext`/`profile` parameters are ignored. `application/vnd.api+jsonx`
+    /// fails.
     pub fn assert_json_api_content_type(self) -> Self {
         let content_type = self
             .headers
@@ -244,7 +246,7 @@ impl JsonApiTestResponse {
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
         assert!(
-            content_type.starts_with(JSON_API_MEDIA_TYPE),
+            is_json_api_media_type(content_type),
             "expected `Content-Type` {JSON_API_MEDIA_TYPE}, got {content_type:?}"
         );
         self
@@ -424,6 +426,13 @@ impl JsonApiTestResponse {
     }
 }
 
+/// Whether a `Content-Type` value's media-type essence (before any `;`
+/// parameters, trimmed) is `application/vnd.api+json`, ignoring case.
+fn is_json_api_media_type(content_type: &str) -> bool {
+    let essence = content_type.split(';').next().unwrap_or("").trim();
+    essence.eq_ignore_ascii_case(JSON_API_MEDIA_TYPE)
+}
+
 /// Whether a JSON value is a resource (or identifier) object with this
 /// `type` and `id`.
 fn has_identity(value: &Value, type_: &str, id: &str) -> bool {
@@ -485,6 +494,38 @@ mod tests {
             request.headers().get(header::CONTENT_TYPE).unwrap(),
             "text/plain"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `Content-Type`")]
+    fn json_api_content_type_assertion_rejects_lookalike_media_type() {
+        async fn lookalike() -> ([(HeaderName, &'static str); 1], &'static str) {
+            ([(header::CONTENT_TYPE, "application/vnd.api+jsonx")], "{}")
+        }
+        pollster::block_on(async {
+            Router::new()
+                .route("/x", get(lookalike))
+                .send(TestRequest::get("/x").build())
+                .await
+                .assert_json_api_content_type();
+        });
+    }
+
+    #[test]
+    fn json_api_content_type_assertion_ignores_parameters_and_case() {
+        async fn with_params() -> ([(HeaderName, &'static str); 1], &'static str) {
+            (
+                [(header::CONTENT_TYPE, "Application/VND.API+JSON ; ext=\"x\"")],
+                "{}",
+            )
+        }
+        pollster::block_on(async {
+            Router::new()
+                .route("/x", get(with_params))
+                .send(TestRequest::get("/x").build())
+                .await
+                .assert_json_api_content_type();
+        });
     }
 
     #[test]

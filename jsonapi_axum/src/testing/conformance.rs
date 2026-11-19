@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 use jsonapi_http::JSON_API_MEDIA_TYPE;
 
-use super::{JsonApiTestResponse, RouterTestExt, TestRequest};
+use super::{JsonApiTestResponse, RouterTestExt, TestRequest, is_json_api_media_type};
 
 const UNKNOWN_ROUTE: &str = "/__conformance_no_such_route__";
 const UNKNOWN_PARAM: &str = "zzunknown";
@@ -310,8 +310,7 @@ fn expect_status(response: &JsonApiTestResponse, expected: u16, what: &str) -> R
 
 fn expect_json_api_content_type(response: &JsonApiTestResponse) -> Result<(), String> {
     let content_type = response.header("content-type").unwrap_or("");
-    let essence = content_type.split(';').next().unwrap_or("").trim();
-    if essence.eq_ignore_ascii_case(JSON_API_MEDIA_TYPE) {
+    if is_json_api_media_type(content_type) {
         Ok(())
     } else {
         Err(format!(
