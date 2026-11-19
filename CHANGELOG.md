@@ -22,17 +22,25 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
-- **Unknown query parameters are now rejected.** Every JSON:API extractor
-  (including the body and relationship extractors `JsonApi<T>`,
-  `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as well as
-  `JsonApiQuery`, `JsonApiQueryValidated` and the pagination extractors)
-  answers `400` with `source.parameter` for an unknown all-lowercase query
-  parameter, so a `POST` or `PATCH` with `?foo=1` now fails. Names containing
-  any character other than `a`-`z` (`camelCase`, `foo_bar`) and the standard
-  `sort`, `include`, `fields[..]`, `page[..]` and `filter[..]` parameters are
-  unaffected, per the spec's rule for implementation-specific parameters. Allow
-  custom lowercase names with `JsonApiLayer::allow_query_params`, or call
-  `jsonapi_http::check_query_param_names` in handlers that use no extractor.
+- **Unknown query parameters are now rejected.** `JsonApiLayer`,
+  `ContentTypeLayer` and `AcceptLayer` answer `400` with `source.parameter` for
+  an unknown all-lowercase query parameter on every route under them, including
+  routes with no JSON:API extractor (checked after the `415` and `406` checks;
+  the `400` carries `Vary: Accept` when the layer negotiates `Accept`). When no
+  layer ran, every JSON:API extractor (the body and relationship extractors
+  `JsonApi<T>`, `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as
+  well as `JsonApiQuery`, `JsonApiQueryValidated` and the pagination
+  extractors) runs the same check; the body and relationship extractors check
+  `Content-Type` first, so a wrong media type is still `415`. A `POST` or
+  `PATCH` with `?foo=1` now fails. Names containing any character other than
+  `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
+  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
+  spec's rule for implementation-specific parameters. Allow custom lowercase
+  names with `allow_query_params` on any of the three layers, or call
+  `jsonapi_http::check_query_param_names` in handlers outside a layer that use
+  no extractor.
+- `ContentTypeLayer` is now a struct with private fields instead of a unit
+  struct; construct it with `ContentTypeLayer::new()` or `Default`.
 - **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
   and foreign-key violations are `409`; not-null and check violations are `422`.
   Details are generic (constraint and column names are never echoed unless
@@ -58,10 +66,19 @@ version, and older headings refer to that shared version.
   (and `jsonapi_http::linkage_ids` / `linkage_id`): read relationship-endpoint
   linkage ids, answering `409` when a member's `type` differs.
 - `jsonapi_http::check_query_param_names` and `AllowedQueryParams`, plus
-  `JsonApiLayer::allow_query_params` (see Changed). `JsonApiLayer` inserts
-  `AllowedQueryParams` only when its allowlist is non-empty, so an outer
-  `Extension(AllowedQueryParams(..))` survives; apps using `ContentTypeLayer` or
-  `AcceptLayer` individually can set the allowlist that way.
+  `allow_query_params` on `JsonApiLayer`, `ContentTypeLayer` and `AcceptLayer`
+  (see Changed). Each layer merges its list into any `AllowedQueryParams`
+  already on the request (union, from an outer layer or an
+  `Extension(AllowedQueryParams(..))`) and checks against the merged list, so
+  an inner layer never rejects a name an outer one allows. A layer cannot see
+  layers nested inside it: list a custom parameter on the outermost layer (or
+  every enclosing layer).
+- `QueryNamesChecked` (in `jsonapi_http`, re-exported by `jsonapi_axum`): a
+  request extension the guard layers insert after checking query parameter
+  names; the axum extractors skip their own check when it is present.
+- The axum query extractors (`JsonApiQuery`, `JsonApiQueryValidated` and the
+  pagination extractors) parse the query at most once per request and share
+  the result.
 - `jsonapi_core::SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
   fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
   `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,

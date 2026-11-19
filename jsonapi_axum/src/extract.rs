@@ -16,22 +16,43 @@ use serde::de::DeserializeOwned;
 
 use jsonapi_core::{Document, JsonApiMediaType, PrimaryData, Query, ResourceObject, TypeRegistry};
 use jsonapi_http::{
-    AllowedQueryParams, ClientIdPolicy, check_client_id, check_content_type, check_id_matches,
-    check_query_param_names, deserialize_body, parse_query,
+    AllowedQueryParams, ClientIdPolicy, QueryNamesChecked, check_client_id, check_content_type,
+    check_id_matches, check_query_param_names, deserialize_body, parse_query,
 };
 
 use crate::error::JsonApiError;
 
-/// Reject unknown all-lowercase query parameters, honouring the allowlist a
-/// [`JsonApiLayer`](crate::JsonApiLayer) stored in `ext`. With no
-/// [`AllowedQueryParams`] extension (no layer ran) the allowlist is empty, so
-/// only the specification's own families pass.
+/// Reject unknown all-lowercase query parameters, unless a guard layer already
+/// checked them (it inserts [`QueryNamesChecked`]). With no layer, the
+/// allowlist comes from any [`AllowedQueryParams`] extension (empty when none),
+/// so only the specification's own families and those names pass.
 pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<(), JsonApiError> {
+    if ext.get::<QueryNamesChecked>().is_some() {
+        return Ok(());
+    }
     let allowed: Vec<&str> = ext
         .get::<AllowedQueryParams>()
         .map(|allowed| allowed.0.iter().map(String::as_str).collect())
         .unwrap_or_default();
     check_query_param_names(uri, &allowed).map_err(|err| JsonApiError::from_core(&err))
+}
+
+/// A [`Query`] parsed earlier in this request, cached in the request
+/// extensions so later extractors reuse it instead of parsing again.
+#[derive(Clone, Debug)]
+pub(crate) struct ParsedQuery(pub(crate) Query);
+
+/// Check the query parameter names and parse the query, at most once per
+/// request: the parsed [`Query`] is cached in the request extensions and reused
+/// by later query extractors.
+pub(crate) fn parsed_query(parts: &mut Parts) -> Result<Query, JsonApiError> {
+    if let Some(ParsedQuery(query)) = parts.extensions.get::<ParsedQuery>() {
+        return Ok(query.clone());
+    }
+    check_names(&parts.uri, &parts.extensions)?;
+    let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
+    parts.extensions.insert(ParsedQuery(query.clone()));
+    Ok(query)
 }
 
 /// The response media type negotiated by [`AcceptLayer`](crate::AcceptLayer),
@@ -94,8 +115,10 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        check_names(req.uri(), req.extensions())?;
+        // Content-Type first, so a wrong media type is 415 even with an
+        // unknown query parameter (the guard layers use the same order).
         check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+        check_names(req.uri(), req.extensions())?;
 
         let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
             // Mirror axum's own status for the rejection rather than hardcoding
@@ -202,8 +225,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        check_names(&parts.uri, &parts.extensions)?;
-        let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
+        let query = parsed_query(parts)?;
         Ok(JsonApiQuery(query))
     }
 }
@@ -227,8 +249,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        check_names(&parts.uri, &parts.extensions)?;
-        let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
+        let query = parsed_query(parts)?;
 
         let registry = Arc::<TypeRegistry>::from_ref(state);
         let root = T::type_info().type_name;
@@ -443,6 +464,68 @@ mod tests {
                 .unwrap();
             let response = router.oneshot(request).await.unwrap();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        });
+    }
+
+    #[test]
+    fn query_extractor_reuses_query_parsed_earlier_in_the_request() {
+        pollster::block_on(async {
+            // A query already parsed by an earlier extractor is reused, not
+            // re-parsed from the URI.
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=from-uri")
+                .body(())
+                .unwrap()
+                .into_parts();
+            let cached = parse_query(&"/articles?sort=cached".parse().unwrap()).unwrap();
+            parts.extensions.insert(ParsedQuery(cached));
+            let JsonApiQuery(query) = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            assert_eq!(query.sort[0].field, "cached");
+        });
+    }
+
+    #[test]
+    fn query_extractor_caches_parsed_query_in_extensions() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=title")
+                .body(())
+                .unwrap()
+                .into_parts();
+            JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            let cached = parts.extensions.get::<ParsedQuery>().unwrap();
+            assert_eq!(cached.0.sort[0].field, "title");
+        });
+    }
+
+    #[test]
+    fn validated_query_and_pagination_extractors_both_see_the_query() {
+        pollster::block_on(async {
+            async fn list(
+                q: JsonApiQueryValidated<Article>,
+                page: crate::PageNumberParams<5, 50>,
+            ) -> String {
+                format!(
+                    "include={} number={} limit={}",
+                    q.query.include.join(","),
+                    page.window().number,
+                    page.window().limit
+                )
+            }
+            let router = Router::new()
+                .route("/articles", get(list))
+                .with_state(registry());
+            let request = Request::builder()
+                .uri("/articles?include=author&page[number]=3&page[size]=7")
+                .body(Body::empty())
+                .unwrap();
+            let response = router.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(body_text(response).await, "include=author number=3 limit=7");
         });
     }
 

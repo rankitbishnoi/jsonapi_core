@@ -105,16 +105,27 @@ Use `JsonApiQuery` when you don't need include validation. See
 ### Unknown query parameters
 
 JSON:API reserves every query parameter name made only of `a`-`z`; a server must
-answer `400` to one it does not support. Every JSON:API extractor therefore
-rejects an unknown all-lowercase parameter (for example `?foo=1`) with a `400`
-whose `source.parameter` names it. Names with any other character (`camelCase`,
-`foo_bar`, `foo-bar`) are implementation-specific and pass through.
+answer `400` to one it does not support. The guard layers (`JsonApiLayer`,
+`ContentTypeLayer`, `AcceptLayer`) therefore reject an unknown all-lowercase
+parameter (for example `?foo=1`) with a `400` whose `source.parameter` names it,
+for every route under them, including routes without a JSON:API extractor. The
+check runs after the `Content-Type` (`415`) and `Accept` (`406`) checks. When no
+layer ran, every JSON:API extractor runs the same check (again after the
+`Content-Type` check for body extractors). Names with any other character
+(`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific and pass through.
 
-To accept custom lowercase names, list them on the layer:
+To accept custom lowercase names, list them on the layer (all three layers have
+`allow_query_params`):
 
 ```rust,ignore
 let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
 ```
+
+A layer merges its list into any allowlist already on the request (from an outer
+layer or an `Extension`) and checks against the merged list. A layer cannot see
+the layers nested inside it, so with nested layers list a custom parameter on the
+outermost layer (or on every enclosing layer); a name listed only on an inner
+layer is still rejected by an outer one.
 
 A handler that uses no JSON:API extractor can run the same check itself:
 
@@ -124,9 +135,8 @@ use jsonapi_axum::check_query_param_names;
 check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
 ```
 
-`JsonApiLayer` only sets the allowlist when it is non-empty, so an outer layer can supply
-it. If you use `ContentTypeLayer` or `AcceptLayer` on their own, set the allowlist with an
-extension instead:
+You can also supply the allowlist as an extension added outside the layers; every
+layer merges it with its own list:
 
 ```rust,ignore
 use axum::Extension;

@@ -21,7 +21,7 @@ use jsonapi_core::{
 };
 
 use crate::error::JsonApiError;
-use crate::extract::check_names;
+use crate::extract::parsed_query;
 
 /// Build top-level pagination [`Links`] for a list response from the request
 /// `uri`, the `strategy` the handler paginated with, and an optional `total`.
@@ -128,12 +128,6 @@ fn decode(raw: &str) -> String {
     percent_decode_str(raw).decode_utf8_lossy().into_owned()
 }
 
-/// Run the unknown-parameter check, then parse the request query.
-fn parse(parts: &Parts) -> Result<jsonapi_core::Query, JsonApiError> {
-    check_names(&parts.uri, &parts.extensions)?;
-    jsonapi_http::parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))
-}
-
 /// Page-number pagination extractor (`page[number]` / `page[size]`) with a
 /// per-route default and maximum page size. A size of `0` clamps to `1`.
 ///
@@ -179,7 +173,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let query = parse(parts)?;
+        let query = parsed_query(parts)?;
         let window = PageNumberPage::from_query(&query)
             .map_err(|err| JsonApiError::from_core(&err))?
             .resolve(DEFAULT, MAX);
@@ -235,7 +229,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let query = parse(parts)?;
+        let query = parsed_query(parts)?;
         let window = OffsetPage::from_query(&query)
             .map_err(|err| JsonApiError::from_core(&err))?
             .resolve(DEFAULT, MAX);
@@ -311,7 +305,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let query = parse(parts)?;
+        let query = parsed_query(parts)?;
         let mut page =
             CursorPage::from_query(&query).map_err(|err| JsonApiError::from_core(&err))?;
         let size = page.size.unwrap_or(DEFAULT).clamp(1, MAX.max(1));

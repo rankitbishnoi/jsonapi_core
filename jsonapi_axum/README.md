@@ -99,15 +99,17 @@ because non-explicit responses (including error documents) are stamped too.
 
 ## Query parameters
 
-Every JSON:API extractor rejects an unknown all-lowercase query parameter with a `400`
-(`source.parameter`), as the spec requires. Allow custom names with
-`JsonApiLayer::new().allow_query_params(["q"])`; in a handler without an extractor call
+The guard layers (`JsonApiLayer`, `ContentTypeLayer`, `AcceptLayer`) reject an unknown
+all-lowercase query parameter with a `400` (`source.parameter`) for every route under
+them, as the spec requires; with no layer, every JSON:API extractor runs the same check.
+Allow custom names with `allow_query_params(["q"])` on any of the three layers; outside a
+layer, in a handler without an extractor, call
 `jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
 than `a`-`z` (`fooBar`, `foo_bar`) pass through.
 
-`JsonApiLayer` only sets the allowlist when it is non-empty. If you use `ContentTypeLayer`
-or `AcceptLayer` on their own, set it with
-`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` as an outer layer.
+Each layer merges its list into any allowlist already on the request, so an outer
+`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` also works. With
+nested layers, list a custom parameter on the outermost layer (or every enclosing layer).
 
 ## Pagination extractors
 

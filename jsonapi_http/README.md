@@ -29,7 +29,7 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 | `id` | `ClientIdPolicy` / `check_client_id` / `check_id_matches` / `id_conflict` | Enforce client-supplied `id` policy on create (`Assign`/`Accept`/`Forbid`) and PATCH id-matching. |
 | `include` | `IncludeResolver` / `resolve_includes` | Assemble a deduped compound-document `included` array from `include` paths via a batch loader (one load per type per level — no N+1). |
 | `linkage` | `linkage_ids` / `linkage_id` | Read relationship-endpoint linkage ids, checking each `type` (→ 409 on mismatch). |
-| `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); `JsonApiLayer::allow_query_params` allowlists custom names. |
+| `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); the guard layers enforce it for every request; their `allow_query_params` allowlists custom names. |
 | `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406) before they reach a handler. They add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
 
 Every failure — from an extractor, a layer, or a handler — funnels through

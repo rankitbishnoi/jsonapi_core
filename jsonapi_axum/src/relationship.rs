@@ -53,8 +53,8 @@ async fn linkage_from_request<S>(req: Request, state: &S) -> Result<Relationship
 where
     S: Send + Sync,
 {
-    check_names(req.uri(), req.extensions())?;
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+    check_names(req.uri(), req.extensions())?;
 
     let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
         JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
