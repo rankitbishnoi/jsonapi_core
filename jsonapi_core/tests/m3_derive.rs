@@ -1209,3 +1209,31 @@ mod required_attributes_codegen {
         assert_eq!(info.required_attribute_names, &[] as &[&str]);
     }
 }
+
+// ============================================================
+// wire_member: Rust field -> (kind, wire name)
+// ============================================================
+
+#[test]
+fn wire_member_maps_renamed_attribute_and_relationship() {
+    use jsonapi_core::FieldKind;
+
+    assert_eq!(
+        CamelEvent::wire_member("name"),
+        Some((FieldKind::Attribute, "event-name"))
+    );
+    assert_eq!(
+        CamelEvent::wire_member("start_date"),
+        Some((FieldKind::Attribute, "startDate"))
+    );
+    assert_eq!(CamelEvent::wire_member("id"), None);
+    assert_eq!(CamelEvent::wire_member("missing"), None);
+    assert_eq!(
+        Post::wire_member("author"),
+        Some((FieldKind::Relationship, "author"))
+    );
+    assert_eq!(
+        Post::wire_member("comments"),
+        Some((FieldKind::Relationship, "comments"))
+    );
+}

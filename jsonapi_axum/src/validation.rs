@@ -2,14 +2,15 @@
 //!
 //! Turns a [`validator::ValidationErrors`] into a list of JSON:API
 //! [`ApiError`]s — one `422 Unprocessable Entity` per field violation, with
-//! `source.pointer` set to `/data/attributes/<field>` — so a failed request-body
+//! `source.pointer` set to `/data/attributes/<field>` (or the wire name via
+//! [`from_validation_errors_for`]) — so a failed request-body
 //! validation renders as a single spec-shaped errors document.
 
 use std::ops::Deref;
 
 use axum::extract::{FromRequest, Request};
 use http::StatusCode;
-use jsonapi_core::{ApiError, Document, PrimaryData, ResourceObject};
+use jsonapi_core::{ApiError, Document, FieldKind, PrimaryData, ResourceObject};
 use jsonapi_http::{ApiErrorExt, with_status};
 use serde::de::DeserializeOwned;
 use validator::{Validate, ValidationErrors};
@@ -20,8 +21,10 @@ use crate::{JsonApi, JsonApiError};
 /// resource before the handler is called.
 ///
 /// All violations across all primaries are aggregated into one `422` errors
-/// document. A single resource reports pointers `/data/attributes/<field>`; a
-/// collection reports `/data/<index>/attributes/<field>`. Content-type, query
+/// document. A single resource reports pointers `/data/attributes/<wire>` (or
+/// `/data/relationships/<wire>` for a relationship field); a collection reports
+/// `/data/<index>/attributes/<wire>`. `<wire>` is the member name after
+/// `rename` / `case`, resolved through [`ResourceObject::wire_member`]. Content-type, query
 /// parameter and body-shape failures are rejected exactly as by [`JsonApi<T>`].
 /// Documents without primary data (errors, meta-only) are not validated.
 ///
@@ -60,14 +63,16 @@ where
             match data {
                 PrimaryData::Single(item) => {
                     if let Err(errors) = item.validate() {
-                        api_errors.extend(validation_errors_at(&errors, "/data"));
+                        api_errors.extend(validation_errors_at::<T>(&errors, "/data"));
                     }
                 }
                 PrimaryData::Many(items) => {
                     for (index, item) in items.iter().enumerate() {
                         if let Err(errors) = item.validate() {
-                            api_errors
-                                .extend(validation_errors_at(&errors, &format!("/data/{index}")));
+                            api_errors.extend(validation_errors_at::<T>(
+                                &errors,
+                                &format!("/data/{index}"),
+                            ));
                         }
                     }
                 }
@@ -91,6 +96,14 @@ impl JsonApiError {
     pub fn from_validation_errors(errors: &ValidationErrors) -> Self {
         Self::from_api_errors(from_validation_errors(errors))
     }
+
+    /// Like [`from_validation_errors`](Self::from_validation_errors), but maps
+    /// each field through `T`'s wire names (see
+    /// [`from_validation_errors_for`]).
+    #[must_use]
+    pub fn from_validation_errors_for<T: ResourceObject>(errors: &ValidationErrors) -> Self {
+        Self::from_api_errors(from_validation_errors_for::<T>(errors))
+    }
 }
 
 /// Convert field-level [`validator::ValidationErrors`] into JSON:API
@@ -107,11 +120,37 @@ impl JsonApiError {
 /// into [`ApiErrors`](jsonapi_http::ApiErrors)) to build the response.
 #[must_use]
 pub fn from_validation_errors(errors: &ValidationErrors) -> Vec<ApiError> {
-    validation_errors_at(errors, "/data")
+    build_errors(errors, "/data", |field| format!("attributes/{field}"))
 }
 
-/// Like [`from_validation_errors`], with pointers `<prefix>/attributes/<field>`.
-fn validation_errors_at(errors: &ValidationErrors, prefix: &str) -> Vec<ApiError> {
+/// Like [`from_validation_errors`], but resolves each field through
+/// [`ResourceObject::wire_member`] of `T`, so a `rename` / `case` is reflected
+/// and a validated relationship field points under `relationships` rather than
+/// `attributes`. Fields `T` does not know fall back to `attributes/<field>`.
+#[must_use]
+pub fn from_validation_errors_for<T: ResourceObject>(errors: &ValidationErrors) -> Vec<ApiError> {
+    validation_errors_at::<T>(errors, "/data")
+}
+
+/// Typed variant of [`build_errors`] with pointers under `prefix`.
+fn validation_errors_at<T: ResourceObject>(
+    errors: &ValidationErrors,
+    prefix: &str,
+) -> Vec<ApiError> {
+    build_errors(errors, prefix, |field| match T::wire_member(field) {
+        Some((FieldKind::Relationship, wire)) => format!("relationships/{wire}"),
+        Some((_, wire)) => format!("attributes/{wire}"),
+        None => format!("attributes/{field}"),
+    })
+}
+
+/// Build one 422 per violation; `member` yields the pointer segment after
+/// `prefix` (e.g. `attributes/title`).
+fn build_errors(
+    errors: &ValidationErrors,
+    prefix: &str,
+    member: impl Fn(&str) -> String,
+) -> Vec<ApiError> {
     let mut fields: Vec<_> = errors.field_errors().into_iter().collect();
     fields.sort_by(|(a, _), (b, _)| a.cmp(b));
 
@@ -124,7 +163,7 @@ fn validation_errors_at(errors: &ValidationErrors, prefix: &str) -> Vec<ApiError
                 .map_or_else(|| violation.code.to_string(), |m| m.to_string());
             api_errors.push(
                 with_status(StatusCode::UNPROCESSABLE_ENTITY)
-                    .pointer(format!("{prefix}/attributes/{field}"))
+                    .pointer(format!("{prefix}/{}", member(&field)))
                     .code(violation.code.to_string())
                     .detail(detail),
             );

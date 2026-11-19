@@ -94,7 +94,7 @@ rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 
 | Feature | Effect |
 |---------|--------|
-| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. Also enables the `JsonApiValidated<T>` extractor. |
+| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique / foreign-key violation → `409`, not-null / check violation → `422`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |

@@ -142,8 +142,9 @@ let app = router
 With the `validator` feature, `JsonApiValidated<T>` is a drop-in for `JsonApi<T>`
 that also runs `validator::Validate` on every primary resource. All violations
 are aggregated into one `422` document with `source.pointer`
-`/data/attributes/<field>` (`/data/<index>/attributes/<field>` for a
-collection). It derefs to `JsonApi<T>`, so `require_id` and `check_client_id`
+`/data/attributes/<wire>` (`/data/<index>/attributes/<wire>` for a
+collection), where `<wire>` is the member name after `rename` / `case`; a
+validated relationship field points at `/data/relationships/<wire>`. It derefs to `JsonApi<T>`, so `require_id` and `check_client_id`
 work unchanged:
 
 ```rust,ignore

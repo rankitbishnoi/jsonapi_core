@@ -30,6 +30,35 @@ pub trait ResourceObject: Serialize + for<'de> Deserialize<'de> {
     fn type_info() -> crate::type_registry::TypeInfo
     where
         Self: Sized;
+
+    /// Map a Rust field name to the wire member that carries it.
+    ///
+    /// Returns the member's [`FieldKind`] (attribute or relationship) and its
+    /// wire name, after any `rename` / `case` applied. Returns `None` for
+    /// fields that are not attributes or relationships (`id`, `lid`, `meta`,
+    /// `links`, skipped fields) and for unknown names. Used to point error
+    /// `source.pointer`s at the member the client actually sent.
+    ///
+    /// Implemented by `#[derive(JsonApi)]`; the default returns `None`.
+    fn wire_member(rust_field: &str) -> Option<(FieldKind, &'static str)>
+    where
+        Self: Sized,
+    {
+        let _ = rust_field;
+        None
+    }
+}
+
+/// Which section of a resource object a member lives in.
+///
+/// See [`ResourceObject::wire_member`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A member of `attributes`.
+    Attribute,
+    /// A member of `relationships`.
+    Relationship,
 }
 
 /// The statically-known JSON:API type string of a resource.

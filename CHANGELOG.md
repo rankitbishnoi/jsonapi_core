@@ -69,6 +69,14 @@ version, and older headings refer to that shared version.
   unchanged.
 - `JsonApiValidated<T>` (feature `validator`): a `JsonApi<T>` extractor that
   also runs `validator::Validate` and answers `422` with per-field pointers.
+  Pointers use the wire member name (after `rename` / `case`) and point a
+  validated relationship field under `relationships`, via the new
+  `ResourceObject::wire_member` (defaulted; `#[derive(JsonApi)]` implements it)
+  and `jsonapi_core::FieldKind`. Typed variants
+  `from_validation_errors_for::<T>` and `JsonApiError::from_validation_errors_for::<T>`
+  do the same outside the extractor; `from_validation_errors` is unchanged.
+- `CursorPage::resolve(default_size, max_size)`: clamps `page[size]` like
+  `OffsetPage::resolve` / `PageNumberPage::resolve`.
 - `PageNumberParams`, `OffsetParams` and `CursorParams<DEFAULT, MAX>`
   extractors with a per-route default and maximum page size, and
   `window` / `page` / `size` / `links` / `links_with_base` accessors.

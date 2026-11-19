@@ -54,7 +54,7 @@ pub use request_id::{RequestId, RequestIdLayer, RequestIdService};
 pub use response::JsonApiResponse;
 #[cfg(feature = "validator")]
 #[cfg_attr(docsrs, doc(cfg(feature = "validator")))]
-pub use validation::{JsonApiValidated, from_validation_errors};
+pub use validation::{JsonApiValidated, from_validation_errors, from_validation_errors_for};
 
 // Re-export the framework-agnostic tower layers so axum users get them from one
 // place.

@@ -471,7 +471,7 @@ pub use links::{
 };
 pub use media_type::{JsonApiMediaType, negotiate_accept, validate_content_type};
 pub use model::{
-    ApiError, Document, ErrorLinks, ErrorSource, HasLinks, HasMeta, Hreflang, Identity,
+    ApiError, Document, ErrorLinks, ErrorSource, FieldKind, HasLinks, HasMeta, Hreflang, Identity,
     JsonApiObject, Link, LinkObject, Links, Meta, PrimaryData, Relationship, RelationshipData,
     Resource, ResourceIdentifier, ResourceObject, ResourceRelationship, ResourceType,
 };
