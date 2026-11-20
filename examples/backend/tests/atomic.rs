@@ -446,3 +446,25 @@ async fn unknown_target_lid_is_rejected_at_its_operation() {
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert_eq!(res.errors()[0]["source"]["pointer"], "/atomic:operations/0");
 }
+
+#[tokio::test]
+async fn atomic_remove_with_invalid_ref_type_points_at_ref_type() {
+    let app = support::app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "remove", "ref": { "type": "not a valid type!", "id": "1" } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        res.errors()[0]["source"]["pointer"],
+        "/atomic:operations/0/ref/type"
+    );
+}

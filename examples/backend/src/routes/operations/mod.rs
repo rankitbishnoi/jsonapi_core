@@ -90,7 +90,7 @@ async fn execute_op(
             };
 
             // Validate the resource type string before dispatching.
-            validate_resource_type(&resource.r#type, idx)?;
+            validate_resource_type(&resource.r#type, idx, "/data/type")?;
 
             match resource.r#type.as_str() {
                 "authors" => add_author(tx, resource, lid_map).await,
@@ -124,7 +124,7 @@ async fn execute_op(
             };
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx)?;
+            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
             let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {
@@ -156,7 +156,7 @@ async fn execute_op(
             }
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx)?;
+            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
             let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {

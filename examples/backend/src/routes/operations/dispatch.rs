@@ -240,12 +240,17 @@ pub(super) fn resolve_author_id(
 
 /// Validate a client-supplied resource type string as a JSON:API member name.
 /// Returns 400 when the name is syntactically invalid — distinct from the 422
-/// returned for a valid-but-unsupported type.
-pub(super) fn validate_resource_type(type_str: &str, idx: usize) -> Result<(), JsonApiError> {
+/// returned for a valid-but-unsupported type. `pointer` is the operation-relative
+/// location of the checked member (`/data/type` or `/ref/type`).
+pub(super) fn validate_resource_type(
+    type_str: &str,
+    idx: usize,
+    pointer: &str,
+) -> Result<(), JsonApiError> {
     jsonapi_core::validate_member_name(type_str).map_err(|_| {
         JsonApiError::from_api_error(
             with_status(StatusCode::BAD_REQUEST)
-                .pointer("/data/type")
+                .pointer(pointer)
                 .detail(format!(
                     "operation {idx}: `{type_str}` is not a valid JSON:API member name"
                 )),
