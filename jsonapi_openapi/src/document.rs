@@ -2,7 +2,10 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use jsonapi_core::{Cardinality, ResourceType};
+use utoipa::openapi::ComponentsBuilder;
 use utoipa::openapi::RefOr;
+#[cfg(feature = "atomic-ops")]
+use utoipa::openapi::schema::SchemaType;
 use utoipa::openapi::schema::{Array, Object, ObjectBuilder, OneOfBuilder, Ref, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
@@ -33,6 +36,27 @@ fn ref_to(name: &str) -> RefOr<Schema> {
 /// A `$ref` to the component schema of `S`.
 pub fn schema_ref<S: ToSchema>() -> RefOr<Schema> {
     ref_to(&S::name())
+}
+
+#[cfg(feature = "atomic-ops")]
+fn any_value() -> Schema {
+    Schema::Object(Object::builder().schema_type(SchemaType::AnyValue).build())
+}
+
+/// Register `S` and every component it references into `builder`.
+///
+/// utoipa 6's `ComponentsBuilder::schema_from` inserts only `S` itself and does
+/// not call `ToSchema::schemas`, so the `$ref` targets (`T`, `JsonApiResource`,
+/// `JsonApiError`) would be missing from the document. This inserts `S` plus
+/// every `(name, schema)` that `S::schemas` pushes.
+pub fn register<S: ToSchema>(builder: ComponentsBuilder) -> ComponentsBuilder {
+    let mut collected = Vec::new();
+    S::schemas(&mut collected);
+    let mut builder = builder.schema(S::name().into_owned(), S::schema());
+    for (name, schema) in collected {
+        builder = builder.schema(name, schema);
+    }
+    builder
 }
 
 fn link() -> Schema {
@@ -78,7 +102,7 @@ fn error_component() -> RefOr<Schema> {
     ))
 }
 
-fn push_resource_and_error(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+fn push_resource(schemas: &mut Vec<(String, RefOr<Schema>)>) {
     schemas.push((RESOURCE.to_owned(), resource_component()));
 }
 
@@ -122,7 +146,7 @@ fn resource_document(data: RefOr<Schema>) -> RefOr<Schema> {
 fn collect_resource_deps<T: ToSchema>(schemas: &mut Vec<(String, RefOr<Schema>)>) {
     schemas.push((T::name().into_owned(), T::schema()));
     T::schemas(schemas);
-    push_resource_and_error(schemas);
+    push_resource(schemas);
 }
 
 impl<T: ToSchema> PartialSchema for SingleDocument<T> {
@@ -256,7 +280,7 @@ impl PartialSchema for AtomicRequestDocument {
                     .property("relationship", string()),
             )
             .property("href", string())
-            .property("data", Schema::Object(Object::new()))
+            .property("data", any_value())
             .property("meta", object())
             .build();
         let operations = Array::builder()
@@ -288,7 +312,7 @@ pub struct AtomicResponseDocument;
 impl PartialSchema for AtomicResponseDocument {
     fn schema() -> RefOr<Schema> {
         let result = object()
-            .property("data", Schema::Object(Object::new()))
+            .property("data", any_value())
             .property("meta", object())
             .build();
         RefOr::T(Schema::Object(

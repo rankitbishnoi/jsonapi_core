@@ -34,6 +34,9 @@ pub fn json_api_request_body(schema: impl Into<RefOr<Schema>>) -> RequestBody {
 }
 
 /// An error response referencing the JSON:API error document.
+///
+/// The caller must also `register::<ErrorDocument>` so the referenced components
+/// exist.
 pub fn error_response(description: &str) -> Response {
     json_api_response(description, schema_ref::<ErrorDocument>())
 }

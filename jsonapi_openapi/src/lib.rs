@@ -12,7 +12,8 @@ mod resource;
 #[cfg(feature = "atomic-ops")]
 pub use document::{AtomicRequestDocument, AtomicResponseDocument};
 pub use document::{
-    CollectionDocument, ErrorDocument, SingleDocument, ToManyDocument, ToOneDocument, schema_ref,
+    CollectionDocument, ErrorDocument, SingleDocument, ToManyDocument, ToOneDocument, register,
+    schema_ref,
 };
 pub use jsonapi_openapi_derive::JsonApiSchema;
 #[cfg(feature = "atomic-ops")]

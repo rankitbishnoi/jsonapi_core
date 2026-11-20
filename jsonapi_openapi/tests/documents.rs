@@ -2,7 +2,7 @@ use jsonapi_core::ApiError;
 use jsonapi_core::{ErrorLinks, ErrorSource, Link};
 use jsonapi_openapi::{
     CollectionDocument, ErrorDocument, JSON_API_MEDIA_TYPE, SingleDocument, ToManyDocument,
-    ToOneDocument, error_response, json_api_request_body, json_api_response, schema_ref,
+    ToOneDocument, error_response, json_api_request_body, json_api_response, register, schema_ref,
 };
 use serde_json::{Value, json};
 use utoipa::openapi::ComponentsBuilder;
@@ -21,13 +21,8 @@ fn schema_of<T: PartialSchema>() -> Value {
 }
 
 fn components_for<T: ToSchema>() -> Value {
-    let mut collected = Vec::new();
-    T::schemas(&mut collected);
-    let mut builder = ComponentsBuilder::new().schema_from::<T>();
-    for (name, schema) in collected {
-        builder = builder.schema(name, schema);
-    }
-    serde_json::to_value(builder.build()).unwrap()["schemas"].clone()
+    serde_json::to_value(register::<T>(ComponentsBuilder::new()).build()).unwrap()["schemas"]
+        .clone()
 }
 
 #[test]
@@ -66,6 +61,14 @@ fn collection_document_shape() {
 fn schemas_collects_referenced_components() {
     let schemas = components_for::<SingleDocument<Person>>();
     for k in ["PersonDocument", "Person", "JsonApiResource"] {
+        assert!(schemas.get(k).is_some(), "missing {k}");
+    }
+}
+
+#[test]
+fn register_error_document_collects_error_component() {
+    let schemas = components_for::<ErrorDocument>();
+    for k in ["JsonApiErrorDocument", "JsonApiError"] {
         assert!(schemas.get(k).is_some(), "missing {k}");
     }
 }
@@ -151,8 +154,13 @@ fn atomic_documents() {
         json!(["add", "update", "remove"])
     );
     assert_eq!(ops["items"]["required"], json!(["op"]));
+    assert_eq!(ops["items"]["properties"]["data"], json!({}));
     let res = schema_of::<AtomicResponseDocument>();
     assert_eq!(res["properties"]["atomic:results"]["type"], "array");
+    assert_eq!(
+        res["properties"]["atomic:results"]["items"]["properties"]["data"],
+        json!({})
+    );
 }
 
 #[test]
