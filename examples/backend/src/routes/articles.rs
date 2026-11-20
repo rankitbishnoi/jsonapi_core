@@ -21,7 +21,7 @@ use crate::util::{mint_id, now};
 
 /// Sortable fields for `GET /articles`.
 #[derive(SortKey)]
-enum ArticleSortField {
+pub(crate) enum ArticleSortField {
     #[sort(alias = "created_at")]
     CreatedAt,
     Title,
