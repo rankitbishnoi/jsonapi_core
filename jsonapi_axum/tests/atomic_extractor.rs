@@ -72,15 +72,34 @@ async fn atomic_extractor_accepts_atomic_ext_with_profile() {
 
 #[tokio::test]
 async fn atomic_extractor_rejects_plain_json_api_with_415() {
-    let (status, _, _) = send(router(), "/ops", "application/vnd.api+json", valid_body()).await;
+    let (status, doc, text) =
+        send(router(), "/ops", "application/vnd.api+json", valid_body()).await;
     assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(doc["errors"][0]["status"], "415");
+    assert!(text.contains("https://jsonapi.org/ext/atomic"), "{text}");
+}
+
+#[tokio::test]
+async fn atomic_extractor_accepts_unquoted_atomic_ext() {
+    let ct = "application/vnd.api+json; ext=https://jsonapi.org/ext/atomic";
+    let (status, _, text) = send(router(), "/ops", ct, valid_body()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+}
+
+#[tokio::test]
+async fn atomic_extractor_accepts_atomic_among_other_exts() {
+    let ct = r#"application/vnd.api+json; ext="https://example.com/other https://jsonapi.org/ext/atomic""#;
+    let (status, _, text) = send(router(), "/ops", ct, valid_body()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
 }
 
 #[tokio::test]
 async fn atomic_extractor_rejects_other_ext_with_415() {
     let ct = r#"application/vnd.api+json; ext="https://example.com/other""#;
-    let (status, _, _) = send(router(), "/ops", ct, valid_body()).await;
+    let (status, doc, text) = send(router(), "/ops", ct, valid_body()).await;
     assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(doc["errors"][0]["status"], "415");
+    assert!(text.contains("https://jsonapi.org/ext/atomic"), "{text}");
 }
 
 #[tokio::test]
