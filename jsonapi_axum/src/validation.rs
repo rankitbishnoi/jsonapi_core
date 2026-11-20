@@ -263,6 +263,40 @@ mod tests {
         assert_eq!(api[1].detail.as_deref(), Some("must not be empty"));
     }
 
+    #[test]
+    fn untyped_mapping_expands_nested_and_points_schema_errors_at_data() {
+        let mut inner = ValidationErrors::new();
+        inner.add("city", field_error("length", None));
+        let mut item = ValidationErrors::new();
+        item.add("label", field_error("length", None));
+        let mut list = std::collections::BTreeMap::new();
+        list.insert(1, Box::new(item));
+
+        let mut errors = ValidationErrors::new();
+        errors.add("__all__", field_error("nick_taken", None));
+        errors.errors_mut().insert(
+            "address".into(),
+            ValidationErrorsKind::Struct(Box::new(inner)),
+        );
+        errors
+            .errors_mut()
+            .insert("tags".into(), ValidationErrorsKind::List(list));
+
+        let mut pointers: Vec<_> = from_validation_errors(&errors)
+            .into_iter()
+            .map(|e| e.source.unwrap().pointer.unwrap())
+            .collect();
+        pointers.sort();
+        assert_eq!(
+            pointers,
+            [
+                "/data",
+                "/data/attributes/address/city",
+                "/data/attributes/tags/1/label",
+            ]
+        );
+    }
+
     #[derive(Debug, Clone, jsonapi_core::JsonApi)]
     #[jsonapi(type = "notes")]
     struct Probe {

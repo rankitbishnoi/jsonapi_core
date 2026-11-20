@@ -22,6 +22,11 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
+- `from_validation_errors` and `JsonApiError::from_validation_errors` (feature
+  `validator`) now expand nested `#[validate(nested)]` errors to
+  `/data/attributes/<field>/<nested>` (list items add `/<index>`) instead of
+  dropping them, and point a schema-level (`__all__`) error at `/data`
+  instead of `/data/attributes/__all__`.
 - **Unknown query parameters are now rejected by the JSON:API extractors.**
   Every JSON:API extractor (the body and relationship extractors `JsonApi<T>`,
   `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as well as
@@ -101,7 +106,11 @@ version, and older headings refer to that shared version.
   `ResourceObject::wire_member` (defaulted; `#[derive(JsonApi)]` implements it)
   and `jsonapi_core::FieldKind`. Typed variants
   `from_validation_errors_for::<T>` and `JsonApiError::from_validation_errors_for::<T>`
-  do the same outside the extractor; `from_validation_errors` is unchanged.
+  do the same outside the extractor. Nested `#[validate(nested)]` errors map
+  to `/data/attributes/<field>/<nested>` (list items add `/<index>`), a
+  schema-level (`__all__`) error points at the resource (`/data` or
+  `/data/<i>`), and the extractor never returns `Ok` when `validate()`
+  failed.
 - `SqlxResultExt::fk_as_not_found` (feature `sqlx`): on a
   `Result<T, sqlx::Error>`, maps a foreign-key violation to `404` ("related
   resource not found") and every other error through the default
@@ -110,7 +119,11 @@ version, and older headings refer to that shared version.
   `OffsetPage::resolve` / `PageNumberPage::resolve`.
 - `PageNumberParams`, `OffsetParams` and `CursorParams<DEFAULT, MAX>`
   extractors with a per-route default and maximum page size, and
-  `window` / `page` / `size` / `links` / `links_with_base` accessors.
+  `window` / `page` / `size` / `links` / `links_with_base` accessors. Links
+  use the original request URI (`axum::extract::OriginalUri`) when present,
+  so under `Router::nest` they keep the mount prefix and the `base` passed to
+  `links_with_base` should be the origin only. `jsonapi_axum` now enables
+  axum's `original-uri` feature.
 - `JsonApiTestResponse` assertions: `assert_resource`, `assert_collection_len`,
   `assert_contains_resource`, `assert_included`, `assert_link`,
   `assert_link_eq`, `assert_header`.
@@ -125,19 +138,6 @@ version, and older headings refer to that shared version.
 - `JsonApiTestResponse::assert_json_api_content_type` compares the media-type
   essence exactly (case-insensitively, parameters ignored) instead of a prefix
   match, so `application/vnd.api+jsonx` now fails it.
-- `JsonApiValidated` and `from_validation_errors_for` no longer drop nested
-  `validator` errors: a `#[validate(nested)]` struct or list violation (the
-  only violation in a document used to pass as `Ok`) is a `422` pointing at
-  `/data/attributes/<field>/<nested>` (list items add `/<index>`). A
-  schema-level (`__all__`) error points at the resource (`/data` or
-  `/data/<i>`) instead of `/data/attributes/__all__`. The extractor never
-  returns `Ok` when `validate()` failed.
-- `PageNumberParams`, `OffsetParams` and `CursorParams` build their links from
-  the original request URI (`axum::extract::OriginalUri`) when present, so
-  links under `Router::nest` keep the mount prefix instead of dropping it.
-  `jsonapi_axum` now enables axum's `original-uri` feature. Because the path
-  now includes the mount prefix, the `base` passed to `links_with_base`
-  should be the origin only.
 
 ## [http-0.4.0] — 2026-11-13
 

@@ -18,7 +18,7 @@ can back adapters for other frameworks.
 | `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` in state. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
 | `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
-| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept`, allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
+| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept` (the two that negotiate `Accept`), allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
@@ -92,7 +92,7 @@ extensions. A handler that wants the response `Content-Type` to carry negotiated
 `JsonApiResponse::media_type` — a responder's `IntoResponse` cannot see the request, so it
 cannot apply it automatically.
 
-`Vary: Accept` is added to every response from these layers. Stamping the negotiated
+`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response (`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the negotiated
 `profile` onto the response `Content-Type` is opt in (`.stamp_negotiated_profiles()`);
 enable it only when every route under the layer applies the profiles it advertises,
 because non-explicit responses (including error documents) are stamped too.

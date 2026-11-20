@@ -95,9 +95,9 @@ impl ContentTypeLayer {
     ///
     /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
     /// checks, against the merged allowlist (see
-    /// [`allow_query_params`](Self::allow_query_params)). It runs before routing,
-    /// so an unknown route that also carries an unknown parameter answers `400`,
-    /// not `404`.
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
     ///
     /// A layer cannot see layers nested inside it: with this enabled, a name
     /// allowed only by an inner layer is rejected by this (enclosing) layer.
@@ -209,9 +209,9 @@ impl AcceptLayer {
     ///
     /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
     /// checks, against the merged allowlist (see
-    /// [`allow_query_params`](Self::allow_query_params)). It runs before routing,
-    /// so an unknown route that also carries an unknown parameter answers `400`,
-    /// not `404`.
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
     ///
     /// A layer cannot see layers nested inside it: with this enabled, a name
     /// allowed only by an inner layer is rejected by this (enclosing) layer.
@@ -317,9 +317,9 @@ impl JsonApiLayer {
     ///
     /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
     /// checks, against the merged allowlist (see
-    /// [`allow_query_params`](Self::allow_query_params)). It runs before routing,
-    /// so an unknown route that also carries an unknown parameter answers `400`,
-    /// not `404`.
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
     ///
     /// A layer cannot see layers nested inside it: with this enabled, a name
     /// allowed only by an inner layer is rejected by this (enclosing) layer.
