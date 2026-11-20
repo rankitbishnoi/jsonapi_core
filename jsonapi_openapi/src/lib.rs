@@ -7,6 +7,7 @@
 
 mod document;
 mod media;
+pub mod params;
 mod resource;
 
 #[cfg(feature = "atomic-ops")]
