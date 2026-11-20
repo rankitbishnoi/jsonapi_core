@@ -3,11 +3,13 @@ name: Release
 on:
   push:
     tags:
-      # Two independently versioned release lines:
+      # Three independently versioned release lines:
       #   v<ver>       -> jsonapi_core_validation, jsonapi_core_derive, jsonapi_core (1.x)
       #   http-v<ver>  -> jsonapi_http, jsonapi_axum (0.x)
+      #   openapi-v<ver> -> jsonapi_openapi_derive, jsonapi_openapi (0.x)
       - 'v*'
       - 'http-v*'
+      - 'openapi-v*'
 
 concurrency:
   group: release
@@ -35,6 +37,11 @@ jobs:
               echo "line=http" >> "$GITHUB_OUTPUT"
               echo "version=${GITHUB_REF_NAME#http-v}" >> "$GITHUB_OUTPUT"
               echo "crates=jsonapi_http jsonapi_axum" >> "$GITHUB_OUTPUT"
+              ;;
+            openapi-v*)
+              echo "line=openapi" >> "$GITHUB_OUTPUT"
+              echo "version=${GITHUB_REF_NAME#openapi-v}" >> "$GITHUB_OUTPUT"
+              echo "crates=jsonapi_openapi_derive jsonapi_openapi" >> "$GITHUB_OUTPUT"
               ;;
             v*)
               echo "line=core" >> "$GITHUB_OUTPUT"
@@ -75,7 +82,8 @@ jobs:
       #                 From<jsonapi_core_validation::MemberNameKind> impl vs 1.0.0-rc.2.
       #   http-v0.4.0 - the crates.io baseline (1.0.0-rc.2) is *higher* than 0.4.0,
       #                 so there is nothing meaningful to diff against.
-      # Every later tag on either line is checked normally.
+      #   openapi-v0.1.0 - the crates are new, so there is no published baseline.
+      # Every later tag on any line is checked normally.
       - name: SemVer compliance (core line)
         if: steps.line.outputs.line == 'core' && github.ref_name != 'v1.0.0'
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
@@ -88,6 +96,11 @@ jobs:
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
         with:
           package: jsonapi_http, jsonapi_axum
+      - name: SemVer compliance (openapi line)
+        if: steps.line.outputs.line == 'openapi' && github.ref_name != 'openapi-v0.1.0'
+        uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
+        with:
+          package: jsonapi_openapi, jsonapi_openapi_derive
       - name: Build docs (deny warnings)
         env:
           RUSTDOCFLAGS: "-D warnings"
@@ -188,14 +201,19 @@ jobs:
         id: notes
         run: |
           # CHANGELOG headings: `## [1.0.0]` for the core line,
-          # `## [http-0.4.0]` for the http line.
+          # `## [http-0.4.0]` for the http line, `## [openapi-0.1.0]` for the
+          # openapi line.
           case "$GITHUB_REF_NAME" in
-            http-v*) TAG_VERSION="http-${GITHUB_REF_NAME#http-v}" ;;
+            http-v*)    TAG_VERSION="http-${GITHUB_REF_NAME#http-v}" ;;
+            openapi-v*) TAG_VERSION="openapi-${GITHUB_REF_NAME#openapi-v}" ;;
             *)       TAG_VERSION="${GITHUB_REF_NAME#v}" ;;
           esac
-          # Bare semver (no `http-` prefix) drives the prerelease flag, so the
-          # `-` in `http-v0.4.0` does not mark HTTP releases as prereleases.
-          echo "version=${TAG_VERSION#http-}" >> "$GITHUB_OUTPUT"
+          # Bare semver (no `http-` / `openapi-` prefix) drives the prerelease
+          # flag, so the `-` in `http-v0.4.0` does not mark those releases as
+          # prereleases.
+          BARE="${TAG_VERSION#http-}"
+          BARE="${BARE#openapi-}"
+          echo "version=$BARE" >> "$GITHUB_OUTPUT"
           awk -v ver="$TAG_VERSION" '
             $0 ~ "^## \\[" ver "\\]" { in_section = 1; print; next }
             in_section && /^## \[/ { exit }
@@ -214,6 +232,6 @@ jobs:
           append_body: true
           draft: false
           prerelease: ${{ contains(steps.notes.outputs.version, '-') }}
-          # Keep GitHub's "Latest release" on the core line; HTTP-line releases
-          # should not take it over.
-          make_latest: ${{ !startsWith(github.ref_name, 'http-v') }}
+          # Keep GitHub's "Latest release" on the core line; HTTP- and
+          # OpenAPI-line releases should not take it over.
+          make_latest: ${{ !startsWith(github.ref_name, 'http-v') && !startsWith(github.ref_name, 'openapi-v') }}
