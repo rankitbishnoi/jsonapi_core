@@ -90,9 +90,9 @@ assert!(json["paths"]["/articles"]["get"]["responses"]["200"]["content"]
 
 **Use `register`, not `ComponentsBuilder::schema_from`.** In utoipa 6,
 `schema_from` inserts only the schema you pass and does not pull in the schemas
-it references, so the `$ref` targets (`Article`, `JsonApiResource`,
-`JsonApiError`, ...) would be missing from the document. `register::<S>(builder)`
-inserts `S` plus every schema it references.
+it references, so the `$ref` targets (`Article`, `JsonApiResource`, ...) would
+be missing from the document. `register::<S>(builder)` inserts `S` plus every
+schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 ## What is provided
 

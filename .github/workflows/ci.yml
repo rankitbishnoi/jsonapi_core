@@ -72,6 +72,8 @@ jobs:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test -p jsonapi_core --no-default-features --verbose
       - name: Test jsonapi_openapi (no default features)
+        env:
+          SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test -p jsonapi_openapi --no-default-features --verbose
 
   docs:
