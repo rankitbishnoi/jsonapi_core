@@ -216,3 +216,26 @@ The `examples/atomic_operations.rs` file in the workspace runs this exact flow:
 ```sh
 cargo run --example atomic_operations --features atomic-ops
 ```
+
+## Resolving `lid`s on the server (`jsonapi_http`)
+
+With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
+tracks the server id assigned to each client `lid` while you execute the
+operations in order:
+
+```rust
+use jsonapi_http::LidMap;
+
+let mut lids = LidMap::new();
+// after an `add` that carried `"lid": "a"` created row 42:
+lids.insert("a", "42");
+
+// a later operation referencing the resource by id or lid:
+let id = lids.resolve(&identifier)?;      // `Id` passes through, `Lid` is looked up
+let id = lids.resolve_ref(&op_ref)?;      // same, for an operation `ref`
+```
+
+An unknown `lid` is a `400` whose detail names it. `resolve` sets no
+`source.pointer`; `resolve_ref` sets `/ref/lid`, which `scope_error_pointers`
+turns into `/atomic:operations/{i}/ref/lid`. A later `insert` of the same
+`lid` replaces the earlier id.

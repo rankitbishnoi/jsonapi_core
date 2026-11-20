@@ -4,9 +4,10 @@
 //! Available with the `atomic-ops` feature.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
-use jsonapi_core::atomic::{AtomicOperation, AtomicRequest};
-use jsonapi_core::{ApiError, Error};
+use jsonapi_core::atomic::{AtomicOperation, AtomicRequest, OperationRef};
+use jsonapi_core::{ApiError, Error, Identity, ResourceIdentifier};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -142,6 +143,83 @@ pub fn deserialize_atomic_body(body: &[u8]) -> Result<AtomicRequest, Box<ApiErro
     }
 
     Ok(request)
+}
+
+/// Maps client-local `lid`s to the server ids assigned while executing an
+/// Atomic Operations request.
+///
+/// Record each created resource with [`insert`](Self::insert); later
+/// operations then resolve `lid` references with [`resolve`](Self::resolve) or
+/// [`resolve_ref`](Self::resolve_ref).
+#[derive(Debug, Clone, Default)]
+pub struct LidMap {
+    ids: HashMap<String, String>,
+}
+
+impl LidMap {
+    /// An empty map.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record that `lid` was assigned `id`. A later insert of the same `lid`
+    /// replaces the earlier one.
+    pub fn insert(&mut self, lid: impl Into<String>, id: impl Into<String>) {
+        self.ids.insert(lid.into(), id.into());
+    }
+
+    /// The id recorded for `lid`, if any.
+    #[must_use]
+    pub fn get(&self, lid: &str) -> Option<&str> {
+        self.ids.get(lid).map(String::as_str)
+    }
+
+    /// Resolve an identifier to a server id: an `id` is returned as is, a
+    /// `lid` is looked up.
+    ///
+    /// # Errors
+    ///
+    /// A `lid` with no recorded id is a `400` naming the lid, with no
+    /// `source.pointer` (the caller knows where the identifier sat).
+    pub fn resolve(&self, identifier: &ResourceIdentifier) -> Result<String, Box<ApiError>> {
+        self.resolve_identity(&identifier.identity, None)
+    }
+
+    /// Like [`resolve`](Self::resolve) for an operation `ref`. The error's
+    /// `source.pointer` is `/ref/lid`, relative to the operation, so
+    /// [`scope_error_pointers`] turns it into
+    /// `/atomic:operations/{i}/ref/lid`.
+    ///
+    /// # Errors
+    ///
+    /// A `lid` with no recorded id is a `400` as described above.
+    pub fn resolve_ref(&self, target: &OperationRef) -> Result<String, Box<ApiError>> {
+        self.resolve_identity(&target.identity, Some("/ref/lid"))
+    }
+
+    fn resolve_identity(
+        &self,
+        identity: &Identity,
+        pointer: Option<&str>,
+    ) -> Result<String, Box<ApiError>> {
+        if let Some(id) = identity.as_id() {
+            return Ok(id.to_owned());
+        }
+        let lid = identity.as_lid();
+        if let Some(id) = lid.and_then(|lid| self.get(lid)) {
+            return Ok(id.to_owned());
+        }
+        let detail = match lid {
+            Some(lid) => format!("unknown `lid` `{lid}`"),
+            None => "unknown `lid`".to_owned(),
+        };
+        let error = with_status(http::StatusCode::BAD_REQUEST).detail(detail);
+        Err(Box::new(match pointer {
+            Some(p) => error.pointer(p),
+            None => error,
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -301,5 +379,58 @@ mod tests {
         let err = deserialize_atomic_body(&body(json!([update, add_op("x")]))).unwrap_err();
         assert_eq!(err.status.as_deref(), Some("400"));
         assert_eq!(pointer_of(&err), Some("/atomic:operations/0"));
+    }
+
+    #[test]
+    fn lid_map_resolves_id_without_lookup() {
+        let map = LidMap::new();
+        let ident = jsonapi_core::ResourceIdentifier::new("people", "7");
+        assert_eq!(map.resolve(&ident).unwrap(), "7");
+    }
+
+    #[test]
+    fn lid_map_resolves_known_lid() {
+        let mut map = LidMap::new();
+        map.insert("a", "42");
+        assert_eq!(map.get("a"), Some("42"));
+        let ident = jsonapi_core::ResourceIdentifier::with_lid("people", "a");
+        assert_eq!(map.resolve(&ident).unwrap(), "42");
+    }
+
+    #[test]
+    fn lid_map_unknown_lid_is_400_without_pointer() {
+        let map = LidMap::new();
+        let ident = jsonapi_core::ResourceIdentifier::with_lid("people", "ghost");
+        let err = map.resolve(&ident).unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("400"));
+        assert!(err.detail.as_deref().unwrap().contains("ghost"));
+        assert_eq!(pointer_of(&err), None);
+    }
+
+    #[test]
+    fn lid_map_resolve_ref_unknown_lid_points_at_ref_lid() {
+        let map = LidMap::new();
+        let target = jsonapi_core::atomic::OperationRef::new(
+            "people",
+            jsonapi_core::Identity::Lid("ghost".into()),
+        );
+        let err = map.resolve_ref(&target).unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("400"));
+        assert!(err.detail.as_deref().unwrap().contains("ghost"));
+        assert_eq!(pointer_of(&err), Some("/ref/lid"));
+
+        let known = jsonapi_core::atomic::OperationRef::new(
+            "people",
+            jsonapi_core::Identity::Id("9".into()),
+        );
+        assert_eq!(map.resolve_ref(&known).unwrap(), "9");
+    }
+
+    #[test]
+    fn lid_map_later_insert_replaces() {
+        let mut map = LidMap::new();
+        map.insert("a", "1");
+        map.insert("a", "2");
+        assert_eq!(map.get("a"), Some("2"));
     }
 }
