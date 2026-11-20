@@ -22,6 +22,7 @@ A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for R
 - **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
 - **Sparse fieldsets** — typed and dynamic filtering paths
 - **Include path validation** — relationship graph walking with static type metadata
+- **OpenAPI generation** — [`jsonapi_openapi`](https://docs.rs/jsonapi_openapi) derives OpenAPI 3.1 schemas for your resources with `utoipa`
 - **Atomic Operations extension** — feature-gated `atomic` module implementing the JSON:API v1.1 Atomic Operations extension (add/update/remove, lid cross-refs)
 
 ## Install

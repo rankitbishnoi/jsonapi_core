@@ -65,6 +65,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo test -p jsonapi_core --no-default-features
+      - run: cargo test -p jsonapi_openapi --no-default-features
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Audit dependencies for known advisories
