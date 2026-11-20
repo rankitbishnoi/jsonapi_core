@@ -13,7 +13,10 @@ cargo add jsonapi_openapi
 ```
 
 The crate re-exports `utoipa` as `jsonapi_openapi::utoipa`, so you do not need
-a separate dependency to build an `OpenApi`. Enable the `atomic-ops` feature for
+a separate `utoipa` dependency to build an `OpenApi`. You still need
+`jsonapi_core` (with the `derive` feature) for `#[derive(JsonApi)]` and
+`Relationship`, and `serde_json` for the serialization step in the example.
+Enable the `atomic-ops` feature for
 the Atomic Operations documents and media type.
 
 ## Example
@@ -104,7 +107,9 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 - `identifier_schema` and `linkage_schema` for resource identifiers and linkage.
 - Media helpers: `JSON_API_MEDIA_TYPE`, `json_api_content`, `json_api_response`,
   `json_api_request_body`, `error_response` (also `register::<ErrorDocument>`),
-  and with `atomic-ops` `ATOMIC_MEDIA_TYPE` and `atomic_request_body`.
+  and with `atomic-ops` `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` (the response
+  is keyed by the atomic media type, which is what `AtomicJsonApiResponse`
+  sends).
 - Query parameters in `params`: `include`, `fields`, `sort`, `filter`,
   `page_number`, `page_offset`, `page_cursor`.
 
@@ -136,8 +141,9 @@ Responses and request bodies are declared as `application/vnd.api+json`.
   duplicated or misplaced `#[jsonapi_schema(...)]` is a compile error.
 - A relationship to the untyped `jsonapi_core::Resource` produces a linkage
   whose `type` is a plain string with no enum.
-- `jsonapi_openapi` depends on utoipa 6. A utoipa major bump bumps the major
-  version of this crate; `jsonapi_core` has no utoipa dependency.
+- `jsonapi_openapi` depends on utoipa 6. While this crate is 0.x, a utoipa
+  major bump is a minor bump here (0.1 to 0.2); `jsonapi_core` has no utoipa
+  dependency.
 
 There is no `utoipa-axum` integration in 0.1; you assemble paths yourself.
 

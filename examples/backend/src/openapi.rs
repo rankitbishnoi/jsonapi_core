@@ -12,8 +12,8 @@ use jsonapi_openapi::utoipa::openapi::{
 };
 use jsonapi_openapi::{
     AtomicRequestDocument, AtomicResponseDocument, CollectionDocument, ErrorDocument,
-    SingleDocument, ToManyDocument, ToOneDocument, atomic_request_body, error_response,
-    json_api_request_body, json_api_response, params, register, schema_ref,
+    SingleDocument, ToManyDocument, ToOneDocument, atomic_request_body, atomic_response,
+    error_response, json_api_request_body, json_api_response, params, register, schema_ref,
 };
 use jsonapi_showcase_resources::{
     ArticlePatchResource, ArticleResource, AuthorResource, NewArticleResource, TagResource,
@@ -190,9 +190,9 @@ fn paths() -> Paths {
     );
 
     let operations = err(
-        ok(schema_ref::<AtomicResponseDocument>())(
-            op("Run atomic operations").request_body(Some(atomic_request_body())),
-        ),
+        op("Run atomic operations")
+            .request_body(Some(atomic_request_body()))
+            .response("200", atomic_response("Operations applied")),
         &[bad, missing, invalid],
     );
 

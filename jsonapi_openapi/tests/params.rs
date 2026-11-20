@@ -120,3 +120,19 @@ fn all_params_optional_query() {
         assert_eq!(v["required"], false, "{}", p.name);
     }
 }
+
+#[test]
+fn zero_max_is_clamped_to_one() {
+    let s = j(&params::page_number(0, 0)[1]);
+    assert_eq!(s["schema"]["minimum"], 1);
+    assert_eq!(s["schema"]["maximum"], 1);
+    assert_eq!(s["schema"]["default"], 1);
+    assert_eq!(s["description"], "Values above 1 are clamped to 1.");
+}
+
+#[test]
+fn default_above_max_is_clamped_to_max() {
+    let s = j(&params::page_number(80, 50)[1]);
+    assert_eq!(s["schema"]["maximum"], 50);
+    assert_eq!(s["schema"]["default"], 50);
+}

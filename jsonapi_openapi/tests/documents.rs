@@ -196,3 +196,16 @@ fn media_helpers() {
         );
     }
 }
+
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_response_is_keyed_by_atomic_media_type() {
+    let v = serde_json::to_value(jsonapi_openapi::atomic_response("Applied")).unwrap();
+    assert_eq!(v["description"], "Applied");
+    let content = v["content"].as_object().unwrap();
+    assert_eq!(content.len(), 1);
+    assert_eq!(
+        content[jsonapi_openapi::ATOMIC_MEDIA_TYPE]["schema"]["$ref"],
+        "#/components/schemas/JsonApiAtomicResponse"
+    );
+}

@@ -41,6 +41,21 @@ pub fn error_response(description: &str) -> Response {
     json_api_response(description, schema_ref::<ErrorDocument>())
 }
 
+/// A response for an Atomic Operations request, keyed by [`ATOMIC_MEDIA_TYPE`].
+///
+/// This is the media type `AtomicJsonApiResponse` sends. The caller must also
+/// `register::<AtomicResponseDocument>` so the referenced component exists.
+#[cfg(feature = "atomic-ops")]
+pub fn atomic_response(description: &str) -> Response {
+    ResponseBuilder::new()
+        .description(description)
+        .content(
+            ATOMIC_MEDIA_TYPE,
+            json_api_content(schema_ref::<crate::document::AtomicResponseDocument>()),
+        )
+        .build()
+}
+
 /// A required request body for an Atomic Operations request.
 #[cfg(feature = "atomic-ops")]
 pub fn atomic_request_body() -> RequestBody {

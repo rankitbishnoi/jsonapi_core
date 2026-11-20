@@ -2,7 +2,7 @@
 
 `jsonapi_openapi` generates OpenAPI 3.1 schemas for `jsonapi_core` resources
 using [`utoipa`](https://docs.rs/utoipa) 6. It is a separate crate: `jsonapi_core`
-has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi`.
+has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi` (a minor bump while it is 0.x).
 
 ```sh
 cargo add jsonapi_openapi
@@ -172,7 +172,9 @@ families:
 With the `atomic-ops` feature, `AtomicRequestDocument` and
 `AtomicResponseDocument` describe `atomic:operations` and `atomic:results`,
 `ATOMIC_MEDIA_TYPE` is the media type with the extension, and
-`atomic_request_body()` is a ready-made request body. See
+`atomic_request_body()` is a ready-made request body, and
+`atomic_response(description)` a ready-made response keyed by the same media
+type (what `AtomicJsonApiResponse` sends). See
 [Feature Flags](./feature-flags.md).
 
 ## Design decisions
@@ -187,8 +189,9 @@ With the `atomic-ops` feature, `AtomicRequestDocument` and
   duplicated or misplaced `#[jsonapi_schema(...)]` is a compile error.
 - A relationship to the untyped `jsonapi_core::Resource` produces a linkage
   whose `type` is a plain string with no enum.
-- `jsonapi_openapi` depends on utoipa 6. A utoipa major bump bumps the major
-  version of this crate; `jsonapi_core` has no utoipa dependency.
+- `jsonapi_openapi` depends on utoipa 6. While this crate is 0.x, a utoipa
+  major bump is a minor bump here (0.1 to 0.2); `jsonapi_core` has no utoipa
+  dependency.
 
 ## Serving the spec
 

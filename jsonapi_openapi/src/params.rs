@@ -31,6 +31,9 @@ fn integer() -> ObjectBuilder {
 }
 
 fn size(name: &str, default: u64, max: u64) -> Parameter {
+    // Mirror the runtime clamp (`max.max(1)`) so the bounds stay satisfiable.
+    let max = max.max(1);
+    let default = default.clamp(1, max);
     base(
         name,
         integer()

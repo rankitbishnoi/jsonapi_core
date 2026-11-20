@@ -51,6 +51,9 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Vec<Field>> {
             if !attr.path().is_ident("jsonapi") {
                 continue;
             }
+            // The field-kind keywords recognised below must mirror
+            // `jsonapi_core_derive/src/parse.rs`: a kind added there but not here
+            // would be classified as an attribute and panic at spec build.
             attr.parse_nested_meta(|meta| {
                 let new_kind = if meta.path.is_ident("id") {
                     Some(Kind::Id)

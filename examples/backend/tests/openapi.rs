@@ -237,4 +237,63 @@ async fn request_media_type_is_json_api() {
     assert!(create.get("application/vnd.api+json").is_some(), "{create}");
     let ops = &doc["paths"]["/operations"]["post"]["requestBody"]["content"];
     assert!(ops.get(ATOMIC_CT).is_some(), "{ops}");
+    let ok = &doc["paths"]["/operations"]["post"]["responses"]["200"]["content"];
+    assert!(ok.get(ATOMIC_CT).is_some(), "{ok}");
+    assert!(ok.get("application/vnd.api+json").is_none(), "{ok}");
+}
+
+#[tokio::test]
+async fn write_bodies_accepted_by_server_match_request_components() {
+    let doc = fetch_spec().await;
+    let app = support::seeded_app().await;
+
+    let create = json!({ "data": {
+        "type": "articles",
+        "attributes": { "title": "New Article", "body": "Some body text." },
+        "relationships": { "author": { "data": { "type": "authors", "id": "a1" } } }
+    } });
+    assert_component_valid(&doc, "NewArticleResourceDocument", &create);
+    app.clone()
+        .send(TestRequest::post("/articles").body_json(&create).build())
+        .await
+        .assert_status(StatusCode::CREATED);
+
+    let patch = json!({ "data": {
+        "type": "articles",
+        "id": "art-01",
+        "attributes": { "title": "Updated Title" }
+    } });
+    assert_component_valid(&doc, "ArticlePatchResourceDocument", &patch);
+    app.send(
+        TestRequest::patch("/articles/art-01")
+            .body_json(&patch)
+            .build(),
+    )
+    .await
+    .assert_status(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn relationship_endpoint_components_match_wire() {
+    let doc = fetch_spec().await;
+    let app = support::seeded_app().await;
+    let tags = app
+        .clone()
+        .send(
+            TestRequest::get("/articles/art-01/relationships/tags")
+                .accept_json_api()
+                .build(),
+        )
+        .await
+        .assert_status(StatusCode::OK);
+    assert_component_valid(&doc, "TagResourceToManyDocument", tags.json());
+    let author = app
+        .send(
+            TestRequest::get("/articles/art-01/relationships/author")
+                .accept_json_api()
+                .build(),
+        )
+        .await
+        .assert_status(StatusCode::OK);
+    assert_component_valid(&doc, "AuthorResourceToOneDocument", author.json());
 }
