@@ -1,0 +1,5 @@
+error: #[jsonapi_schema(to_one/to_many)] is only valid on #[jsonapi(relationship)] fields
+ --> tests/compile_fail/cardinality_on_attribute.rs:9:5
+  |
+9 |     #[jsonapi_schema(to_one)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^

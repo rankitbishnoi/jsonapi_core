@@ -5,6 +5,8 @@ members = [
     "jsonapi_core_validation",
     "jsonapi_http",
     "jsonapi_axum",
+    "jsonapi_openapi",
+    "jsonapi_openapi_derive",
     "acceptance",
 ]
 resolver = "2"
