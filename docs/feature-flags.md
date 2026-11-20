@@ -42,7 +42,8 @@ This is off by default because most JSON:API consumers don't need batching.
 `jsonapi_http` and `jsonapi_axum` have their own `atomic-ops` feature.
 `jsonapi_axum`'s enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`.
 The latter adds `jsonapi_http::atomic`: `deserialize_atomic_body`,
-`scope_error_pointers`, `scope_error_pointers_in_bytes` and `operation_pointer`.
+`scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`,
+`LidMap` and `ATOMIC_OPERATIONS_POINTER`.
 
 ## Combining features
 

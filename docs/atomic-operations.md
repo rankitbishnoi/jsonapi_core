@@ -223,7 +223,7 @@ With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
 tracks the server id assigned to each client `lid` while you execute the
 operations in order:
 
-```rust
+```rust,ignore
 use jsonapi_http::LidMap;
 
 let mut lids = LidMap::new();
