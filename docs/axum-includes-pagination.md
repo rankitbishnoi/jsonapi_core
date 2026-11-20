@@ -102,8 +102,8 @@ let app = Router::new()
 Defaults are depth `3` and `20` paths. Depth is the number of `.`-separated
 segments in a path. Paths are counted after percent-decoding, across repeated
 `include` parameters, and empty segments (`a,,b,`) are ignored. `0` allows no
-include at all. A query that is not valid percent-encoded UTF-8 passes through
-for the query parser to reject.
+include at all. Invalid UTF-8 after percent-decoding is decoded lossily, so the
+limits always apply.
 
 ## Pagination links
 

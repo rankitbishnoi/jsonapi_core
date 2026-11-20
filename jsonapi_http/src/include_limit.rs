@@ -28,9 +28,8 @@ const DEFAULT_MAX_PATHS: usize = 20;
 ///
 /// Defaults: depth `3`, `20` paths. Paths are counted across every `include`
 /// parameter after percent-decoding, duplicates included, and empty segments
-/// are ignored. A limit of `0` allows no include at all. A query that does not
-/// percent-decode to UTF-8 is passed on unchecked, for the query parser to
-/// reject.
+/// are ignored. A limit of `0` allows no include at all. Invalid UTF-8 after
+/// percent-decoding is decoded lossily, so the limits always apply.
 #[derive(Debug, Clone, Copy)]
 pub struct IncludeLimitLayer {
     max_depth: usize,
@@ -122,20 +121,16 @@ where
 
 /// Returns the error detail when `query` breaks a limit, `None` otherwise.
 fn check_include_limits(query: Option<&str>, limits: &IncludeLimitLayer) -> Option<String> {
+    // Mirror the core query parser, which strips one leading `?`.
     let query = query?;
+    let query = query.strip_prefix('?').unwrap_or(query);
     let mut paths: Vec<String> = Vec::new();
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
-        let Ok(key) = percent_decode_str(raw_key).decode_utf8() else {
-            continue;
-        };
-        if key != "include" {
+        if percent_decode_str(raw_key).decode_utf8_lossy() != "include" {
             continue;
         }
-        // Undecodable: the query parser rejects it later.
-        let Ok(value) = percent_decode_str(raw_value).decode_utf8() else {
-            return None;
-        };
+        let value = percent_decode_str(raw_value).decode_utf8_lossy();
         paths.extend(
             value
                 .split(',')
@@ -272,12 +267,32 @@ mod tests {
     }
 
     #[test]
-    fn undecodable_query_passes_through() {
+    fn undecodable_include_is_still_limited() {
         pollster::block_on(async {
             let (status, _, called) =
-                run(IncludeLimitLayer::new().max_paths(0), "include=%FF").await;
+                run(IncludeLimitLayer::new(), "include=%FF&include=a.b.c.d").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(!called);
+        });
+    }
+
+    #[test]
+    fn lone_undecodable_include_within_limits_passes() {
+        pollster::block_on(async {
+            let (status, _, called) = run(IncludeLimitLayer::new(), "include=%FF").await;
             assert_eq!(status, StatusCode::OK);
             assert!(called);
+        });
+    }
+
+    #[test]
+    fn double_question_mark_include_is_limited() {
+        pollster::block_on(async {
+            let (status, body, called) = run(IncludeLimitLayer::new(), "?include=a.b.c.d").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(!called);
+            let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(json["errors"][0]["source"]["parameter"], "include");
         });
     }
 
