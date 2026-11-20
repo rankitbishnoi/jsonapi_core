@@ -1,6 +1,7 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::DeriveInput;
+use syn::ext::IdentExt;
 
 use crate::parse::{Cardinality, Field, Kind, field_inner, is_bare_string, option_inner};
 
@@ -18,7 +19,7 @@ pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
     let mut schema_tys = Vec::new();
 
     for f in fields {
-        let ident_str = f.ident.to_string();
+        let ident_str = f.ident.unraw().to_string();
         let wire = quote! {
             <#name #ty_generics as ::jsonapi_openapi::jsonapi_core::ResourceObject>::wire_member(#ident_str)
                 .expect(concat!(

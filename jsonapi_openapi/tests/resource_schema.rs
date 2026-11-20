@@ -191,3 +191,24 @@ fn meta_present_skip_absent() {
     assert_eq!(s["properties"]["meta"]["type"], "object");
     assert!(!s.to_string().contains("\"cache\""));
 }
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi, jsonapi_openapi::JsonApiSchema)]
+#[jsonapi(type = "raws")]
+struct Raw {
+    #[jsonapi(id)]
+    id: String,
+    r#type: String,
+}
+
+#[test]
+fn raw_identifier_attribute_does_not_panic_and_follows_core_wire_name() {
+    use jsonapi_core::ResourceObject;
+    // `wire_member` is keyed by the unraw'd ident; the wire name it returns is
+    // whatever jsonapi_core serializes, which the schema must mirror.
+    let wire = Raw::wire_member("type").expect("wire member for r#type").1;
+    let s = schema_of::<Raw>();
+    assert!(
+        s["properties"]["attributes"]["properties"][wire].is_object(),
+        "{s}"
+    );
+}
