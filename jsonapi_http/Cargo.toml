@@ -31,6 +31,8 @@ percent-encoding = "2"
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 pollster = "0.4"
+# `#[derive(JsonApi)]` for test resources (the lib build keeps derive off).
+jsonapi_core = { path = "../jsonapi_core", version = "1.1", features = ["derive"] }
 
 [features]
 # Atomic Operations extension helpers (`jsonapi_http::atomic`); forwards to

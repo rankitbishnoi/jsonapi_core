@@ -46,6 +46,27 @@ async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
 }
 ```
 
+## Building a resolver from closures
+
+`IncludeLoaders` is a ready-made `IncludeResolver`: register one closure per
+resource type and it dispatches by type, converting each typed row with
+`Resource::from_typed`.
+
+```rust,ignore
+use jsonapi_axum::IncludeLoaders;
+
+let loaders = IncludeLoaders::<AppError>::new()
+    .on::<AuthorResource, _, _>(move |ids| async move { /* fetch authors by ids */ todo!() })
+    .on::<TagResource, _, _>(move |ids| async move { /* fetch tags by ids */ todo!() });
+// resolve_includes(&primary, &paths, &loaders).await
+```
+
+Build it once at startup and store it in app state behind an `Arc` (it is
+`Send + Sync`). `AppError` needs `From<jsonapi_core::Error>`; a conversion
+failure becomes that error. A linkage to a type with no registered loader
+yields no resources and no error. A second `.on` for the same type replaces
+the first.
+
 A few properties worth knowing:
 
 - **`IncludeResolver::Error` is your own type**, not `JsonApiError` — the

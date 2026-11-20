@@ -186,6 +186,17 @@ async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
 framework-agnostic `jsonapi_http`); map it at the handler edge with `.or_json_api()` (see
 [Mapping domain errors](#mapping-domain-errors-with-)). `fields[type]` filtering of included
 resources happens later at serialization (`JsonApiResponse::fields`), so the two compose.
+
+Instead of a hand-written resolver, `IncludeLoaders` builds one from a closure per resource
+type. Build it once, keep it in app state behind an `Arc`; a type with no loader yields no
+resources:
+
+```rust,ignore
+let loaders = IncludeLoaders::<AppError>::new()
+    .on::<AuthorResource, _, _>(move |ids| async move { /* fetch authors by ids */ todo!() });
+let included = resolve_includes(&primary, &paths, &loaders).await?;
+```
+
 See `examples/compound_document.rs` for a runnable server.
 
 ## Errors

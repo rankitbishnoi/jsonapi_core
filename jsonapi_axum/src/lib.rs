@@ -78,7 +78,7 @@ pub use jsonapi_http::ClientIdPolicy;
 /// Re-export the compound-document `include` resolver so a handler can
 /// assemble a deduped `included` array from the requested include paths and a
 /// consumer-supplied batch loader.
-pub use jsonapi_http::{IncludeResolver, resolve_includes};
+pub use jsonapi_http::{IncludeLoaders, IncludeResolver, resolve_includes};
 
 /// Re-exports of the [`jsonapi_core`] types most commonly needed to build
 /// handlers, so handler bodies can import from `jsonapi_axum` alone.

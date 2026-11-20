@@ -162,3 +162,10 @@ let value: serde_json::Value = serde_json::to_value(&doc).unwrap();
 let flat = registry.resolve(&value["data"], &ResolveConfig::default());
 println!("{}", serde_json::to_string_pretty(&flat).unwrap());
 ```
+
+## Server side: resolving `included`
+
+The `Registry` reads a compound document. To build one on the server, use
+`jsonapi_http::IncludeResolver` and `resolve_includes`; `IncludeLoaders`
+assembles a resolver from one typed closure per resource type. See
+[Includes and pagination in axum](./axum-includes-pagination.md).
