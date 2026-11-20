@@ -72,6 +72,12 @@ use jsonapi_http::JsonApiLayer;
 // service.layer(JsonApiLayer::new().ext(["https://jsonapi.org/ext/atomic"]))
 ```
 
+## Features
+
+| Feature | Adds |
+|---------|------|
+| `atomic-ops` | `jsonapi_http::atomic`: `deserialize_atomic_body` (400 with `/atomic:operations[/i]` pointers), `scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`. Forwards to `jsonapi_core/atomic-ops`. |
+
 ## Scope
 
 This crate parses and represents `sort` / `filter` / `page`; **applying** them to a

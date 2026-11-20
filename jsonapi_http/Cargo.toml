@@ -32,6 +32,11 @@ percent-encoding = "2"
 tower = { version = "0.5", features = ["util"] }
 pollster = "0.4"
 
+[features]
+# Atomic Operations extension helpers (`jsonapi_http::atomic`); forwards to
+# jsonapi_core's atomic types.
+atomic-ops = ["jsonapi_core/atomic-ops"]
+
 [lints]
 workspace = true
 
