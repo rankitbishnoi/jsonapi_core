@@ -42,12 +42,15 @@ pub mod validation;
 
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
-pub use atomic::AtomicJsonApiResponse;
+pub use atomic::{AtomicJsonApiResponse, JsonApiAtomic};
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 pub use error::SqlxResultExt;
 pub use error::{IntoJsonApiError, JsonApiError, ResultExt};
 pub use extract::{BaseUrl, JsonApi, JsonApiQuery, JsonApiQueryValidated, NegotiatedMediaType};
+#[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
+pub use jsonapi_http::{LidMap, deserialize_atomic_body, operation_pointer};
 pub use normalize::{NormalizeErrorsLayer, NormalizeErrorsService, not_found};
 pub use pagination::{
     CursorParams, OffsetParams, PageNumberParams, pagination_links, pagination_links_with_base,

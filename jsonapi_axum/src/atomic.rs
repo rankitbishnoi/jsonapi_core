@@ -6,13 +6,60 @@
 //! counterpart to [`JsonApiResponse`](crate::JsonApiResponse) for the normal case.
 
 use axum::body::Body;
+use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 
-use jsonapi_core::{ATOMIC_EXT_URI, AtomicResponse, JsonApiMediaType};
-use jsonapi_http::ExplicitMediaType;
+use jsonapi_core::atomic::AtomicRequest;
+use jsonapi_core::{ATOMIC_EXT_URI, AtomicResponse, Error, JsonApiMediaType};
+use jsonapi_http::{ExplicitMediaType, check_content_type, deserialize_atomic_body};
 
 use crate::error::JsonApiError;
+use crate::extract::check_names;
+
+/// Atomic Operations request-body extractor. Requires the atomic `Content-Type`
+/// (`application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`, other
+/// `ext` URIs and `profile` allowed alongside), checks the query parameter
+/// names, buffers the body and parses it into an [`AtomicRequest`], rejecting
+/// with a JSON:API error document (415 / 400 / 413) on failure.
+///
+/// A body that is not a valid envelope, or an invalid operation, is a `400`
+/// whose `source.pointer` is `/atomic:operations` or `/atomic:operations/{i}`.
+#[derive(Debug, Clone)]
+pub struct JsonApiAtomic(pub AtomicRequest);
+
+impl<S> FromRequest<S> for JsonApiAtomic
+where
+    S: Send + Sync,
+{
+    type Rejection = JsonApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let media =
+            check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+        if !media.ext.iter().any(|ext| ext == ATOMIC_EXT_URI) {
+            let got = req
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            return Err(JsonApiError::from_core(&Error::MediaTypeMismatch {
+                expected: JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value(),
+                got,
+            }));
+        }
+        check_names(req.uri(), req.extensions())?;
+
+        let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
+            JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
+        })?;
+
+        let request = deserialize_atomic_body(&bytes).map_err(JsonApiError::from)?;
+        Ok(JsonApiAtomic(request))
+    }
+}
 
 /// An [`IntoResponse`] wrapper serializing an [`AtomicResponse`] with the atomic
 /// extension `Content-Type`.
