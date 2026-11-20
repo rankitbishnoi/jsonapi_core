@@ -50,10 +50,10 @@ use crate::request::{check_content_type, negotiate};
 use crate::response::content_type_value;
 
 /// Boxed error type shared by every response body a guard produces.
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The unified response body type produced by a [`GuardService`].
-type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
+pub(crate) type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
 
 // --- Public layers -------------------------------------------------------
 
@@ -532,14 +532,14 @@ fn stamp_profiles<B>(response: &mut Response<B>, negotiated: &JsonApiMediaType) 
 
 /// Box a `Bytes` payload into the unified response body. `Full`'s error is
 /// [`Infallible`](std::convert::Infallible), so the map closure is unreachable.
-fn box_bytes(bytes: Bytes) -> ResponseBody {
+pub(crate) fn box_bytes(bytes: Bytes) -> ResponseBody {
     Full::new(bytes)
         .map_err(|never| match never {})
         .boxed_unsync()
 }
 
 /// Box an inner service's response body into the unified response body.
-fn box_inner<B>(body: B) -> ResponseBody
+pub(crate) fn box_inner<B>(body: B) -> ResponseBody
 where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<BoxError>,

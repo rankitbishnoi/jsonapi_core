@@ -85,6 +85,26 @@ include paths before doing any loading.
 
 See `examples/compound_document.rs` for a runnable server.
 
+## Limiting include
+
+`IncludeLimitLayer` bounds `include` before any handler or resolver runs. It
+answers `400` with `source.parameter` `include` when a request names too many
+paths or a path that is too deep.
+
+```rust,ignore
+use jsonapi_axum::IncludeLimitLayer;
+
+let app = Router::new()
+    .route("/articles", get(list))
+    .layer(IncludeLimitLayer::new().max_depth(2).max_paths(10));
+```
+
+Defaults are depth `3` and `20` paths. Depth is the number of `.`-separated
+segments in a path. Paths are counted after percent-decoding, across repeated
+`include` parameters, and empty segments (`a,,b,`) are ignored. `0` allows no
+include at all. A query that is not valid percent-encoded UTF-8 passes through
+for the query parser to reject.
+
 ## Pagination links
 
 `pagination_links` builds the top-level pagination `links` object from the

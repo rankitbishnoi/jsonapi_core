@@ -66,6 +66,7 @@ pub use validation::{JsonApiValidated, from_validation_errors, from_validation_e
 // place.
 pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, ExplicitMediaType, JsonApiLayer};
 pub use jsonapi_http::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
+pub use jsonapi_http::{IncludeLimitLayer, IncludeLimitService};
 
 /// Re-export the fluent [`ApiError`] builder surface so handlers can construct
 /// JSON:API errors without importing `jsonapi_http` directly.
