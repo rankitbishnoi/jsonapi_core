@@ -81,16 +81,35 @@ async fn atomic_extractor_rejects_plain_json_api_with_415() {
 
 #[tokio::test]
 async fn atomic_extractor_accepts_unquoted_atomic_ext() {
+    // Intentional leniency: an unquoted ext value is accepted although the
+    // spec requires a quoted string.
     let ct = "application/vnd.api+json; ext=https://jsonapi.org/ext/atomic";
     let (status, _, text) = send(router(), "/ops", ct, valid_body()).await;
     assert_eq!(status, StatusCode::OK, "{text}");
 }
 
 #[tokio::test]
-async fn atomic_extractor_accepts_atomic_among_other_exts() {
+async fn atomic_extractor_rejects_atomic_with_unsupported_ext_415() {
     let ct = r#"application/vnd.api+json; ext="https://example.com/other https://jsonapi.org/ext/atomic""#;
-    let (status, _, text) = send(router(), "/ops", ct, valid_body()).await;
-    assert_eq!(status, StatusCode::OK, "{text}");
+    let (status, doc, text) = send(router(), "/ops", ct, valid_body()).await;
+    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{text}");
+    assert_eq!(doc["errors"][0]["status"], "415");
+}
+
+#[tokio::test]
+async fn atomic_extractor_missing_content_type_is_415_expecting_atomic() {
+    let response = router()
+        .oneshot(
+            Request::post("/ops")
+                .body(Body::from(valid_body()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("https://jsonapi.org/ext/atomic"), "{text}");
 }
 
 #[tokio::test]

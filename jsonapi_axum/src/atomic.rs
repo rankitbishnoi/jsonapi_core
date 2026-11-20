@@ -19,8 +19,8 @@ use crate::error::JsonApiError;
 use crate::extract::check_names;
 
 /// Atomic Operations request-body extractor. Requires the atomic `Content-Type`
-/// (`application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`, other
-/// `ext` URIs and `profile` allowed alongside), checks the query parameter
+/// (`application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`, `profile`
+/// allowed alongside; any other `ext` URI is a `415`), checks the query parameter
 /// names, buffers the body and parses it into an [`AtomicRequest`], rejecting
 /// with a JSON:API error document (415 / 400 / 413) on failure.
 ///
@@ -36,19 +36,27 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let got = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("(missing)")
+            .to_owned();
+        let mismatch = || {
+            JsonApiError::from_core(&Error::MediaTypeMismatch {
+                expected: JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value(),
+                got: got.clone(),
+            })
+        };
+        if !req.headers().contains_key(header::CONTENT_TYPE) {
+            return Err(mismatch());
+        }
         let media =
             check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
-        if !media.ext.iter().any(|ext| ext == ATOMIC_EXT_URI) {
-            let got = req
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            return Err(JsonApiError::from_core(&Error::MediaTypeMismatch {
-                expected: JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value(),
-                got,
-            }));
+        // JSON:API 1.1: a server MUST answer 415 for any ext URI it does not
+        // support, so the atomic URI must be the only one.
+        if media.ext.is_empty() || media.ext.iter().any(|ext| ext != ATOMIC_EXT_URI) {
+            return Err(mismatch());
         }
         check_names(req.uri(), req.extensions())?;
 

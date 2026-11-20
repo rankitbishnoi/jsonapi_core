@@ -257,8 +257,8 @@ async fn operations(JsonApiAtomic(request): JsonApiAtomic) -> Result<(), JsonApi
 }
 ```
 
-It answers `415` unless the `Content-Type` carries the atomic `ext` (other `ext`
-URIs and a `profile` may sit alongside it), `400` for an unknown query
+It answers `415` unless the `Content-Type` carries the atomic `ext` and no other
+`ext` URI (a `profile` may sit alongside it), `400` for an unknown query
 parameter, `413` past the body limit, and `400` with `source.pointer`
 `/atomic:operations` or `/atomic:operations/{i}` for a malformed body.
 `JsonApiError::at_operation(idx)` rewrites an error's pointers to
