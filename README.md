@@ -91,6 +91,9 @@ assert_eq!(author.name, "Dan Gebhardt");
   adapters are built on (request parsing, response building, tower layers). Depend on it
   directly to write an adapter for another framework.
 
+To use `jsonapi_axum` inside an axum-based framework, see the
+[Laravel Rust chapter](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/laravel-rust.md).
+
 ## Feature Flags
 
 | Feature | Default | Description |

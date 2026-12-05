@@ -14,6 +14,10 @@ server stack:
 JSON:API logic all lives in `jsonapi_http` and `jsonapi_core`, so the same
 building blocks can back an adapter for any `tower`-based framework.
 
+Other axum-based frameworks, such as Laravel Rust, use `jsonapi_axum` directly
+rather than `jsonapi_http`. See [Using jsonapi_axum with Laravel
+Rust](./laravel-rust.md) for what that takes.
+
 ## Install
 
 ```toml
