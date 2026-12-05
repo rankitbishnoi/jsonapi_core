@@ -1,0 +1,51 @@
+//! Glue between `jsonapi_axum` responses and errors and Laravel's.
+
+use axum::body::Body;
+use jsonapi_axum::{ApiErrorExt, JsonApiError, with_status};
+use jsonapi_core::ResourceObject;
+use laravel::validation::InvalidInput;
+
+/// Turn any axum response, such as a `JsonApiResponse` or a `JsonApiError`,
+/// into the `http::Response` that Laravel handlers and error renderers return.
+///
+/// Laravel has its own `IntoResponse` trait and implements it for
+/// `http::Response<B>`, but not for axum's `IntoResponse` types. Converting
+/// once here keeps the JSON:API status, headers and body exactly as
+/// `jsonapi_axum` built them.
+pub fn json_api(r: impl axum::response::IntoResponse) -> http::Response<Body> {
+    r.into_response()
+}
+
+/// The base for resource `self` links: the `APP_URL` origin plus the `/api`
+/// prefix that Laravel puts on the `api` routes.
+///
+/// Pagination links need the origin alone, because `links_with_base` appends
+/// the request path, which already starts with `/api`.
+pub fn api_base(base: &str) -> String {
+    format!("{base}/api")
+}
+
+/// Map Laravel validation errors to a JSON:API `422` document, one error per
+/// message, each with a `source.pointer`.
+///
+/// A key that names one of `T`'s relationships points at
+/// `/data/relationships/<name>`. Any other key is an attribute path: Laravel's
+/// dot notation (`address.city`) becomes `/data/attributes/address/city`.
+///
+/// This is a prototype of a function a `jsonapi_laravel` adapter would own.
+pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApiError {
+    let relationships = T::type_info().relationships;
+    let errors = e.errors().iter().flat_map(|(field, messages)| {
+        let pointer = if relationships.iter().any(|(name, _)| name == field) {
+            format!("/data/relationships/{field}")
+        } else {
+            format!("/data/attributes/{}", field.replace('.', "/"))
+        };
+        messages.iter().map(move |message| {
+            with_status(http::StatusCode::UNPROCESSABLE_ENTITY)
+                .pointer(pointer.clone())
+                .detail(message.clone())
+        })
+    });
+    JsonApiError::from_api_errors(errors)
+}
