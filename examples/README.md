@@ -23,6 +23,13 @@ examples/
   justfile     run / test / lint targets
 ```
 
+## Other frameworks: Laravel Rust
+
+`examples/laravel/` serves the same kind of API from [Laravel Rust](https://laravel.com/rust/docs/0.x/)
+0.2.0, using `jsonapi_axum` extractors and layers inside Laravel handlers and middleware, with
+Laravel models on SQLite. It is a separate Cargo workspace on Rust 1.99. See
+[`laravel/README.md`](laravel/README.md) for how to run it and what still needs a workaround.
+
 ---
 
 ## Run it locally
