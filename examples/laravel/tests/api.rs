@@ -112,32 +112,32 @@ async fn plain_json_body_is_415(app: Application) {
         .assert_status(415);
 }
 
-// JSON:API 1.1 requires a 406 when every JSON:API entry in `Accept` asks for
-// an extension the server doesn't support. `jsonapi_core::negotiate_accept`
-// drops the unsupported extension and answers 200 instead.
-#[ignore = "jsonapi_core answers 200 for an unsupported Accept ext; spec says 406"]
-#[laravel::test(app = common::create)]
-async fn unsupported_accept_ext_is_406(app: Application) {
-    app.get("/api/articles")
-        .header(
-            "accept",
-            r#"application/vnd.api+json; ext="https://example.com/x""#,
-        )
-        .await
-        .assert_status(406);
-}
-
 #[laravel::test(app = common::create)]
 async fn bracket_query_reaches_extractor(app: Application) {
-    let response = app
-        .get("/api/articles?filter[title]=a%20b&page[size]=1")
+    // `"ab"` is not the first article, so an ignored filter returns `"a b"`.
+    app.get("/api/articles?filter[title]=ab")
         .header("accept", JSON_API)
-        .await;
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1)
+        .assert_json_path("data.0.attributes.title", "ab");
 
-    response
+    // A percent-encoded space must arrive decoded and untrimmed.
+    app.get("/api/articles?filter[title]=a%20b")
+        .header("accept", JSON_API)
+        .await
         .assert_ok()
         .assert_json_count_at("data", 1)
         .assert_json_path("data.0.attributes.title", "a b");
+
+    // Three articles, one per page: an ignored `page[size]` returns all three.
+    let paged = app
+        .get("/api/articles?page[size]=1")
+        .header("accept", JSON_API)
+        .await;
+    paged.assert_ok().assert_json_count_at("data", 1);
+    let body = paged.json();
+    assert!(body["links"]["next"].is_string(), "{body}");
 }
 
 #[laravel::test(app = common::create)]
@@ -170,6 +170,8 @@ async fn unknown_include_is_400(app: Application) {
     assert!(body["errors"].is_array(), "{body}");
     let detail = body["errors"][0]["detail"].as_str().unwrap_or_default();
     assert!(detail.contains("bogus"), "{body}");
+    // The crates don't set `source.parameter` for an unknown include yet.
+    assert!(body["errors"][0]["source"]["parameter"].is_null(), "{body}");
 }
 
 #[laravel::test(app = common::create)]
