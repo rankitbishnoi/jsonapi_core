@@ -235,10 +235,22 @@ impl<T, E: IntoJsonApiError> ResultExt<T> for Result<T, E> {
 #[cfg(feature = "anyhow")]
 #[cfg_attr(docsrs, doc(cfg(feature = "anyhow")))]
 impl From<anyhow::Error> for JsonApiError {
-    /// Any `anyhow::Error` maps to a **500**; the raw message is scrubbed from
-    /// the body unless `debug-errors` is enabled (see [`JsonApiError::internal`]).
+    /// A `JsonApiError` wrapped in the `anyhow::Error` (also under
+    /// `.context(..)`) is returned unchanged, keeping its status and body.
+    /// Any other `anyhow::Error` maps to a **500**; the raw message is scrubbed
+    /// from the body unless `debug-errors` is enabled (see
+    /// [`JsonApiError::internal`]).
+    ///
+    /// Only a `JsonApiError` that is the `anyhow::Error`'s own value or one of
+    /// its context layers is found. One nested in another error's `source()`
+    /// chain (a `thiserror` enum with `#[from] JsonApiError` that is then put
+    /// into `anyhow`, say) is not, and still becomes a **500**: the outer error
+    /// type decides.
     fn from(error: anyhow::Error) -> Self {
-        Self::internal(error.to_string())
+        match error.downcast::<Self>() {
+            Ok(original) => original,
+            Err(error) => Self::internal(error.to_string()),
+        }
     }
 }
 
@@ -580,6 +592,48 @@ mod tests {
             .expect("still a JsonApiError");
         assert_eq!(back.status(), StatusCode::FORBIDDEN);
         assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_round_trip_keeps_original_error() {
+        let original = JsonApiError::conflict("dup");
+        let expected = original.response.body().clone();
+        let wrapped: anyhow::Error = original.into();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::CONFLICT);
+        assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_context_round_trip_keeps_original_error() {
+        use anyhow::Context;
+        let original = JsonApiError::not_found("x");
+        let expected = original.response.body().clone();
+        let wrapped = Err::<(), _>(original).context("loading").unwrap_err();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::NOT_FOUND);
+        assert_eq!(back.response.body(), &expected);
+
+        let original = JsonApiError::not_found("x");
+        let expected = original.response.body().clone();
+        let wrapped = Err::<(), _>(original)
+            .context("loading")
+            .context("handling request")
+            .unwrap_err();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::NOT_FOUND);
+        assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_other_error_is_still_500() {
+        let err: JsonApiError = anyhow::anyhow!("boom").into();
+        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        #[cfg(not(feature = "debug-errors"))]
+        assert!(!String::from_utf8_lossy(err.response.body()).contains("boom"));
     }
 
     #[cfg(feature = "sqlx")]
