@@ -99,6 +99,47 @@ async fn list(q: JsonApiQueryValidated<Article>) -> JsonApiResponse<Article> {
 // Router::new().route("/articles", get(list)).with_state(Arc::new(registry))
 ```
 
+### Apps without state
+
+A router whose state is `()`, or a framework that owns the state type (Laravel
+Rust is one), has no place for a `FromRef` impl. Two patterns cover it.
+
+Supply the base URL as an axum extension and read it back with
+`Extension<BaseUrl>` (`BaseUrl` is described under
+[Two infallible helper extractors](#two-infallible-helper-extractors)):
+
+```rust,ignore
+use axum::{Extension, Router, routing::get};
+use jsonapi_axum::BaseUrl;
+
+async fn show(Extension(BaseUrl(base)): Extension<BaseUrl>) -> JsonApiResponse<Article> {
+    // build links from `base`
+    # unimplemented!()
+}
+// Router::new().route("/articles/{id}", get(show))
+//     .layer(Extension(BaseUrl("https://api.example".into())))
+```
+
+For include validation, take the registry from wherever your app keeps it (an
+extension here, a DI container elsewhere), parse the query with `JsonApiQuery`,
+and pass both to `JsonApiQueryValidated::from_query`. It returns the same `400`
+as the state-based extractor, because the extractor calls it:
+
+```rust,ignore
+use std::sync::Arc;
+use axum::Extension;
+use jsonapi_axum::{JsonApiError, JsonApiQuery, JsonApiQueryValidated};
+
+async fn list(
+    Extension(registry): Extension<Arc<TypeRegistry>>,
+    JsonApiQuery(query): JsonApiQuery,
+) -> Result<JsonApiResponse<Article>, JsonApiError> {
+    let validated = JsonApiQueryValidated::<Article>::from_query(query, &registry)?;
+    // validated.query.include is known-valid for `articles`.
+    # unimplemented!()
+}
+```
+
 Use `JsonApiQuery` when you don't need include validation. See
 [Include Path Validation](./include-validation.md) for how the registry works.
 
@@ -184,7 +225,10 @@ async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Artic
   it never fails. Pass it to `JsonApiResponse::media_type` to echo negotiated
   `ext` / `profile` back on the response.
 - **`BaseUrl`** pulls your application's base URL from state (via `FromRef`), for
-  building `self` / `related` links and the `Location` header.
+  building `self` / `related` links and the `Location` header. Without state,
+  use `Extension<BaseUrl>` (see [Apps without state](#apps-without-state)).
+  Unlike the state-based `BaseUrl`, `Extension<BaseUrl>` is not infallible: it
+  answers `500` when no `Extension` layer supplies the value.
 
 ```rust,ignore
 use jsonapi_axum::{NegotiatedMediaType, JsonApiResponse};
