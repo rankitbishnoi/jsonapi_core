@@ -1,6 +1,7 @@
 //! The test application: the example's own wiring and an in-memory SQLite
 //! database, migrated and seeded for each test.
 
+use jsonapi_axum::JsonApiError;
 use laravel::Application;
 use serde_json::Value;
 
@@ -22,7 +23,21 @@ pub fn create() -> Application {
         ])
         .refresh_database()
         .seed(app::seeders::database)
+        .with_routing(|routing, _| {
+            routing.api(test_routes);
+        })
         .create()
+}
+
+/// Routes that only the tests need.
+fn test_routes(route: &mut laravel::routing::Router) {
+    // A handler that fails with a 5xx `JsonApiError`, to check that Laravel's
+    // reporters still see server failures.
+    route.get("/test/internal-error", async || -> laravel::Result<()> {
+        Err(app::respond::json_api_error(JsonApiError::internal(
+            "the test route failed",
+        )))
+    });
 }
 
 /// A create document for an article written by person `author`.

@@ -9,14 +9,18 @@ use laravel::routing::Params;
 
 use crate::models::Person;
 use crate::resources::PersonResource;
-use crate::respond::{api_base, json_api};
+use crate::respond::{api_base, json_api, json_api_error};
 
 /// `GET /api/people/{person}`.
 pub async fn show(
     Params(id): Params<String>,
     Extension(BaseUrl(base)): Extension<BaseUrl>,
 ) -> laravel::Result<Response<Body>> {
-    let not_found = || JsonApiError::not_found(format!("no person has the id {id:?}"));
+    let not_found = || {
+        json_api_error(JsonApiError::not_found(format!(
+            "no person has the id {id:?}"
+        )))
+    };
     let key: i64 = id.parse().map_err(|_| not_found())?;
     let person = Person::find(key).await?.ok_or_else(not_found)?;
 

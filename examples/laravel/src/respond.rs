@@ -16,6 +16,17 @@ pub fn json_api(r: impl axum::response::IntoResponse) -> http::Response<Body> {
     r.into_response()
 }
 
+/// Lift a `JsonApiError` into a `laravel::Error` that carries the same status.
+///
+/// A bare `?` also converts a `JsonApiError`, but the result has no status of
+/// its own, so Laravel's reporter treats it as a `500` and reports a 404 as a
+/// server failure. With the status set here, Laravel reports only 5xx errors,
+/// as it does for its own. Use it as `.map_err(json_api_error)?`. The error
+/// renderer in `app.rs` still sends the JSON:API body.
+pub fn json_api_error(error: JsonApiError) -> laravel::Error {
+    laravel::Error::new(error.status(), error)
+}
+
 /// The base for resource `self` links: the `APP_URL` origin plus the `/api`
 /// prefix that Laravel puts on the `api` routes.
 ///

@@ -35,17 +35,10 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_errors(|errors, _| {
             // A `JsonApiError` already holds its status and body, so send it as
-            // it is. Laravel sets statuses per error type (`errors.status`),
-            // not per value, so it would report every `JsonApiError`, a 404
-            // included, as a 500 failure. Don't report them; log 5xx here.
-            errors.dont_report::<JsonApiError>().render(
-                |error: &JsonApiError, _request, _status| {
-                    if error.status().is_server_error() {
-                        tracing::error!(status = %error.status(), "{error}");
-                    }
-                    Some(json_api(error.clone()))
-                },
-            );
+            // it is. Handlers lift it with `respond::json_api_error`, which
+            // gives the `laravel::Error` the same status, so Laravel reports
+            // only the 5xx ones.
+            errors.render(|error: &JsonApiError, _request, _status| Some(json_api(error.clone())));
         })
         .with_services(|app| {
             let mut registry = TypeRegistry::new();

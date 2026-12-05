@@ -20,7 +20,6 @@ axum = "0.8"
 http = "1"
 # `#[derive(JsonApi)]` expands to `::serde` paths.
 serde = "1"
-tracing = "0.1"
 
 [dev-dependencies]
 jsonapi_axum = { path = "../../jsonapi_axum", features = ["testing"] }

@@ -65,11 +65,12 @@ Laravel service, read with `Inject<TypeRegistry>` and passed to
 `JsonApiQueryValidated::from_query`.
 
 Handlers return `laravel::Result<http::Response<Body>>`. `respond::json_api` converts a
-`JsonApiResponse` or a `JsonApiError` to that response type. A `JsonApiError` can also go
-through `?` into `laravel::Error`. A renderer registered in `with_errors` sends it back with
-its own status and body, and `dont_report::<JsonApiError>()` keeps Laravel from reporting a 4xx
-as a server failure. Laravel can set a status per error type but not per error value, so it
-would otherwise report every `JsonApiError` as a 500. The renderer logs 5xx ones itself.
+`JsonApiResponse` or a `JsonApiError` to that response type. Handlers lift a `JsonApiError`
+into `laravel::Error` with `.map_err(respond::json_api_error)?`, which calls
+`laravel::Error::new(status, error)`. A bare `?` would also compile, but the `laravel::Error`
+it makes has no status, so Laravel's reporter counts it as a 500 and reports a 404 as a server
+failure. With the status set, Laravel reports only the 5xx ones, to its log and to any
+reporters. A renderer registered in `with_errors` sends the error back with its JSON:API body.
 
 The models in `src/models.rs` and the resources in `src/resources.rs` are separate structs.
 `#[model]` derives `Serialize` for Laravel's own JSON, and `#[derive(JsonApi)]` derives
@@ -85,7 +86,7 @@ document. `respond::invalid_input_to_json_api` turns Laravel's field errors into
 |---|---|---|
 | `jsonapi_axum` extractors and responses in Laravel handlers | Works | Extractors take state `()`; responses go through `respond::json_api`. |
 | `jsonapi_http` layers on the `api` group | Works | Through `laravel::http::layer(..)`. |
-| `JsonApiError` through `?` into `laravel::Error` | Works | Needs the renderer and `dont_report` in `app.rs`. |
+| `JsonApiError` into `laravel::Error` | Needs a workaround | Lift it with `respond::json_api_error` so it keeps its status, and register the renderer in `app.rs`. A bare `?` reports every `JsonApiError` as a 500 failure. |
 | Body and query reach the extractors untouched | Works | `TrimStrings` and `ConvertEmptyStringsToNull` act on Laravel's input loader, so `"  padded  "` stays padded. Laravel's own extractors would trim it. |
 | Eager loading into `included` | Works | `.with(Article::author)` only when `include=author`. |
 | Laravel pagination to JSON:API links | Needs a workaround | Laravel's paginator reads `?page=`, so the handler passes `page[number]` with `.page(Some(..))`, and links come from `PageNumberParams::links_with_base`. |
@@ -93,7 +94,7 @@ document. `respond::invalid_input_to_json_api` turns Laravel's field errors into
 | Unknown `/api` route as JSON:API 404 | Needs a workaround | Group middleware only runs on matched routes, so `routes.rs` adds a fallback that returns `jsonapi_axum::not_found`. |
 | 429 from `Throttle` | Works, with a loss | When `Throttle` is in the `api` group, `NormalizeErrorsLayer` rewrites the 429 as JSON:API, but drops `Retry-After` and the `X-RateLimit-*` headers and puts Laravel's JSON body in `detail`. `Throttle` is not in the group by default. |
 | 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
-| Unsupported `ext` in `Accept` | Known gap in `jsonapi_core` | JSON:API 1.1 asks for a 406. `jsonapi_core` drops the unsupported extension and answers 200. Test `unsupported_accept_ext_is_406` is ignored. |
+| Unsupported `ext` in `Accept` | Known gap | `jsonapi_core` drops an `Accept` `ext` it doesn't support and answers with the plain media type; JSON:API 1.1 asks for `406`. Tracked as a core question. |
 | Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) | Model metadata is not public yet, so resources are written by hand. |
 | OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) | Packages cannot read the route table or validation rules yet. |
 
@@ -103,10 +104,12 @@ These come from running the server with `cargo run -- serve` and `curl`.
 
 `GET /api/articles/999` answers `404` with `content-type: application/vnd.api+json` and
 `{"errors":[{"status":"404","title":"Not Found","detail":"no article has the id \"999\""}]}`.
-The console shows only the request line, `GET 404 /api/articles/999`. Without
-`dont_report::<JsonApiError>()` the console looks the same, but Laravel's reporter treats the
-error as a failure: the test `json_api_error_through_laravel_error_keeps_status_and_body`
-fails on `assert_not_reported`, and reporters registered with `report_all` would receive it.
+The console shows only the request line, `GET 404 /api/articles/999`. An earlier build that
+used a bare `?` printed the same single line (with `LOG_LEVEL=info` and `debug`), so the
+console does not show the difference. Laravel's reporter does: with a bare `?`, the test
+`json_api_error_through_laravel_error_keeps_status_and_body` fails on `assert_not_reported`.
+The test `server_json_api_error_reaches_laravel_reporters` checks that a 5xx `JsonApiError` is
+still reported.
 
 A CORS preflight, `OPTIONS /api/articles` with `Origin` and
 `Access-Control-Request-Method: POST`, answers `200` with the `access-control-allow-*`

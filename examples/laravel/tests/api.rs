@@ -66,6 +66,20 @@ async fn json_api_error_through_laravel_error_keeps_status_and_body(app: Applica
 }
 
 #[laravel::test(app = common::create)]
+async fn server_json_api_error_reaches_laravel_reporters(app: Application) {
+    let response = app
+        .get("/api/test/internal-error")
+        .header("accept", JSON_API)
+        .await;
+
+    response
+        .assert_status(500)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path("errors.0.status", "500");
+    response.assert_reported::<jsonapi_axum::JsonApiError>();
+}
+
+#[laravel::test(app = common::create)]
 async fn unknown_api_route_is_json_api_404(app: Application) {
     let response = app.get("/api/nope").header("accept", JSON_API).await;
 

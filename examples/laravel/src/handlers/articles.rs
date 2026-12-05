@@ -15,7 +15,7 @@ use laravel::validation::{Validate, ValidationError};
 
 use crate::models::{Article, Person};
 use crate::resources::{ArticleResource, PersonResource};
-use crate::respond::{api_base, invalid_input_to_json_api, json_api};
+use crate::respond::{api_base, invalid_input_to_json_api, json_api, json_api_error};
 
 /// The Laravel validation rules for an article's attributes. They run after
 /// `JsonApi<ArticleResource>` has parsed the document.
@@ -33,7 +33,9 @@ pub async fn index(
     registry: Inject<TypeRegistry>,
     Extension(BaseUrl(base)): Extension<BaseUrl>,
 ) -> laravel::Result<Response<Body>> {
-    let query = JsonApiQueryValidated::<ArticleResource>::from_query(query, &registry)?.query;
+    let query = JsonApiQueryValidated::<ArticleResource>::from_query(query, &registry)
+        .map_err(json_api_error)?
+        .query;
     let window = page.window();
 
     let mut articles = Article::query().order_by(Article::id);
@@ -64,21 +66,27 @@ pub async fn index(
 }
 
 /// `GET /api/articles/{article}`. A missing article is a `JsonApiError` lifted
-/// into `laravel::Error` with `?`; the error renderer in `app.rs` sends it
-/// back unchanged.
+/// into `laravel::Error` by `json_api_error`, which keeps its 404 status for
+/// Laravel's reporter; the error renderer in `app.rs` sends it back unchanged.
 pub async fn show(
     Params(id): Params<String>,
     JsonApiQuery(query): JsonApiQuery,
     registry: Inject<TypeRegistry>,
     Extension(BaseUrl(base)): Extension<BaseUrl>,
 ) -> laravel::Result<Response<Body>> {
-    let query = JsonApiQueryValidated::<ArticleResource>::from_query(query, &registry)?.query;
+    let query = JsonApiQueryValidated::<ArticleResource>::from_query(query, &registry)
+        .map_err(json_api_error)?
+        .query;
 
-    let mut articles = Article::query().filter(Article::id.eq(parse_id(&id)?));
+    let mut articles =
+        Article::query().filter(Article::id.eq(parse_id(&id).map_err(json_api_error)?));
     if includes_author(&query) {
         articles = articles.with(Article::author);
     }
-    let article = articles.first().await?.ok_or_else(|| not_found(&id))?;
+    let article = articles
+        .first()
+        .await?
+        .ok_or_else(|| json_api_error(not_found(&id)))?;
 
     let authors = loaded_authors(std::slice::from_ref(&article));
     let document = DocumentBuilder::<ArticleResource, PersonResource>::new()
@@ -94,8 +102,13 @@ pub async fn store(
     Extension(BaseUrl(base)): Extension<BaseUrl>,
     document: JsonApi<ArticleResource>,
 ) -> laravel::Result<Response<Body>> {
-    document.check_client_id(ClientIdPolicy::Forbid)?;
-    let resource = document.0.into_single().map_err(JsonApiError::from)?;
+    document
+        .check_client_id(ClientIdPolicy::Forbid)
+        .map_err(json_api_error)?;
+    let resource = document
+        .0
+        .into_single()
+        .map_err(|error| json_api_error(error.into()))?;
 
     validate_attributes(&resource).await?;
     let author = find_author(&resource).await?;
@@ -118,13 +131,16 @@ pub async fn update(
     Params(id): Params<String>,
     document: JsonApi<ArticleResource>,
 ) -> laravel::Result<Response<Body>> {
-    document.require_id(&id)?;
-    let resource = document.0.into_single().map_err(JsonApiError::from)?;
+    document.require_id(&id).map_err(json_api_error)?;
+    let resource = document
+        .0
+        .into_single()
+        .map_err(|error| json_api_error(error.into()))?;
 
     validate_attributes(&resource).await?;
-    let mut article = Article::find(parse_id(&id)?)
+    let mut article = Article::find(parse_id(&id).map_err(json_api_error)?)
         .await?
-        .ok_or_else(|| not_found(&id))?;
+        .ok_or_else(|| json_api_error(not_found(&id)))?;
     update!(article {
         title: resource.title,
     })
@@ -135,9 +151,9 @@ pub async fn update(
 
 /// `DELETE /api/articles/{article}`. Responds `204`.
 pub async fn destroy(Params(id): Params<String>) -> laravel::Result<Response<Body>> {
-    let article = Article::find(parse_id(&id)?)
+    let article = Article::find(parse_id(&id).map_err(json_api_error)?)
         .await?
-        .ok_or_else(|| not_found(&id))?;
+        .ok_or_else(|| json_api_error(not_found(&id)))?;
     article.delete().await?;
 
     Ok(no_content())
@@ -187,9 +203,9 @@ async fn validate_attributes(resource: &ArticleResource) -> laravel::Result<()> 
     };
     match attributes.validate().await {
         Ok(()) => Ok(()),
-        Err(ValidationError::Invalid(errors)) => {
-            Err(invalid_input_to_json_api::<ArticleResource>(&errors).into())
-        }
+        Err(ValidationError::Invalid(errors)) => Err(json_api_error(invalid_input_to_json_api::<
+            ArticleResource,
+        >(&errors))),
         Err(ValidationError::Failed(error)) => Err(error),
     }
 }
@@ -198,11 +214,11 @@ async fn validate_attributes(resource: &ArticleResource) -> laravel::Result<()> 
 /// and it must exist.
 async fn find_author(resource: &ArticleResource) -> laravel::Result<Person> {
     let unprocessable = |detail: &str| {
-        JsonApiError::from_api_error(
+        json_api_error(JsonApiError::from_api_error(
             with_status(StatusCode::UNPROCESSABLE_ENTITY)
                 .pointer("/data/relationships/author/data")
                 .detail(detail.to_owned()),
-        )
+        ))
     };
     let author = resource
         .author
@@ -213,14 +229,16 @@ async fn find_author(resource: &ArticleResource) -> laravel::Result<Person> {
         .first()
         .ok_or_else(|| unprocessable("an article needs an author"))?;
     if identifier.r#type != "people" {
-        return Err(unprocessable("an article's author must be of type \"people\"").into());
+        return Err(unprocessable(
+            "an article's author must be of type \"people\"",
+        ));
     }
     let id = author
         .first_id()
         .and_then(|id| id.parse::<i64>().ok())
         .ok_or_else(|| unprocessable("no person has this id"))?;
     let author: Option<Person> = Person::find(id).await?;
-    Ok(author.ok_or_else(|| unprocessable("no person has this id"))?)
+    author.ok_or_else(|| unprocessable("no person has this id"))
 }
 
 fn no_content() -> Response<Body> {
