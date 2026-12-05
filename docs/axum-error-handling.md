@@ -90,6 +90,30 @@ There is deliberately **no** blanket `From<E: IntoJsonApiError>` impl — it wou
 collide with the concrete `From<jsonapi_core::Error>` impl under Rust's coherence
 rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 
+## Passing `JsonApiError` through other error types
+
+`JsonApiError` implements `std::error::Error` and is `Send + Sync + 'static`, so
+it can sit inside another framework's error type (`anyhow::Error`,
+`laravel::Error`, or any `Box<dyn Error + Send + Sync>`) and be recovered by
+downcasting:
+
+```rust
+use jsonapi_axum::JsonApiError;
+
+let boxed: Box<dyn std::error::Error + Send + Sync> =
+    Box::new(JsonApiError::not_found("no such article"));
+
+let recovered = boxed.downcast::<JsonApiError>().expect("still a JsonApiError");
+assert_eq!(recovered.status(), http::StatusCode::NOT_FOUND);
+```
+
+`status()` returns the HTTP status without rendering the response.
+
+`Display` writes only the status line, for example
+`JSON:API error response (404 Not Found)`. It never includes the body, because
+`JsonApiError::internal` scrubs its detail on purpose and `Display` must not put
+it back into a log. Log the original error before converting it.
+
 ## Optional integrations (off by default)
 
 | Feature | Effect |
