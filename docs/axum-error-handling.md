@@ -164,6 +164,21 @@ article.validate()
     .map_err(|e| JsonApiError::from_api_errors(from_validation_errors(&e)))?;
 ```
 
+## Framework-generated errors
+
+`NormalizeErrorsLayer` rewrites any `>= 400` response whose `Content-Type` is not
+`application/vnd.api+json` into a JSON:API error document with the same status.
+Responses that are already JSON:API pass through untouched.
+
+- **Headers.** The rewritten response keeps the inner response's headers, such as
+  `Retry-After`, `Allow`, `WWW-Authenticate` and `X-RateLimit-*`. It drops the
+  ones that describe the old body: every `Content-*` header, `Transfer-Encoding`,
+  `ETag` and `Last-Modified`. `Content-Type` is always `application/vnd.api+json`.
+- **`detail`.** If the inner body is a JSON object with a string `message`, that
+  string is the `detail`. Any other body, including JSON with no string
+  `message`, becomes the trimmed body text. An empty or non-UTF-8 body gives no
+  `detail`.
+
 ## Correlation / request ids
 
 `RequestIdLayer` makes every error response traceable: it resolves a correlation

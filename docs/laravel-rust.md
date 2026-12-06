@@ -133,12 +133,11 @@ path never reaches it. `routes.rs` adds a fallback that returns
 `jsonapi_axum::not_found`, and `unknown_api_route_is_json_api_404` checks it.
 
 `NormalizeErrorsLayer` rewrites non-JSON:API error responses from inside the
-group, such as a `Throttle` 429, into JSON:API documents. From its code
-(`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the
-folded body), a 429 would lose its `Retry-After` and `X-RateLimit-*` headers and
-carry Laravel's JSON body in `detail`. This has not been observed with Laravel's
-`Throttle`, which is not in the `api` group (see
-[Known gaps](#known-gaps-and-upstream-issues)).
+group, such as a `Throttle` 429, into JSON:API documents. The layer keeps the
+inner response's headers, so a 429 keeps its `Retry-After` and `X-RateLimit-*`,
+and it uses the string `message` of Laravel's JSON body as `detail`. This comes
+from the layer's unit tests, not from a run with Laravel's `Throttle`, which is
+not in the `api` group (see [Known gaps](#known-gaps-and-upstream-issues)).
 
 A 405 and a 413 are different. Laravel renders them outside the `api` group,
 through an error type that is private, so neither the layer nor an error
@@ -385,6 +384,6 @@ These match the Known gaps in the example's README.
 | Gap | Detail |
 |-----|--------|
 | 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) |
-| 429 from `Throttle` may lose headers | Read from `NormalizeErrorsLayer`'s code (`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the folded body), not observed with Laravel's `Throttle`, which is not in the `api` group. |
+| 429 from `Throttle` is not observed | `NormalizeErrorsLayer` keeps `Retry-After` and `X-RateLimit-*` and uses Laravel's `message` as `detail` (covered by its unit tests), but this was not observed with Laravel's `Throttle`, which is not in the `api` group. |
 | Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) |
 | No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) |

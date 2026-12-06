@@ -134,8 +134,11 @@ helpers make those spec-shaped too:
   document for any unmatched route.
 - **`NormalizeErrorsLayer`** — rewrites any `>= 400` response whose
   `Content-Type` is not `application/vnd.api+json` into a JSON:API error
-  document with the same status, folding the original body into `detail`.
-  Responses that are already JSON:API pass through untouched.
+  document with the same status. It keeps the inner response's headers
+  (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`) except `Content-*`,
+  `Transfer-Encoding`, `ETag` and `Last-Modified`, and uses a JSON body's string
+  `message` as `detail` (any other body becomes its trimmed text). Responses that
+  are already JSON:API pass through untouched.
 
 ```rust,ignore
 use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, not_found};
