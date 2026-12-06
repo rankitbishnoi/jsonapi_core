@@ -90,7 +90,12 @@ where
         if !req.headers().contains_key(header::CONTENT_TYPE) {
             return Err(mismatch());
         }
-        let media = check_content_type(req.headers()).map_err(|_| mismatch())?;
+        // Every 415 names the atomic media type; a malformed or non-UTF-8
+        // header is the same 400 parse error `JsonApi<T>` answers.
+        let media = check_content_type(req.headers()).map_err(|err| match err {
+            Error::MediaTypeMismatch { .. } | Error::UnsupportedMediaTypeParam { .. } => mismatch(),
+            other => JsonApiError::from_core(&other),
+        })?;
         // JSON:API 1.1: a server MUST answer 415 for any ext URI it does not
         // support, so the atomic URI must be the only one.
         if media.ext.is_empty() || media.ext.iter().any(|ext| ext != ATOMIC_EXT_URI) {

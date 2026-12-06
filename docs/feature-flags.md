@@ -50,7 +50,8 @@ This is off by default because most JSON:API consumers don't need batching.
 - `jsonapi_axum`'s enables both `jsonapi_core/atomic-ops` and
   `jsonapi_http/atomic-ops` and adds the `AtomicJsonApiResponse` responder, the
   `JsonApiAtomic` extractor and `JsonApiError::at_operation`, and re-exports
-  `LidMap`, `deserialize_atomic_body` and `operation_pointer`.
+  `LidMap`, `deserialize_atomic_body`, `deserialize_atomic_body_with_limit`,
+  `DEFAULT_MAX_ATOMIC_OPERATIONS` and `operation_pointer`.
 
 ## `jsonapi_axum`
 

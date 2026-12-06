@@ -190,9 +190,10 @@ fn bad_envelope() -> Box<ApiError> {
 /// Maps client-local `lid`s to the server ids assigned while executing an
 /// Atomic Operations request.
 ///
-/// A `lid` is scoped by resource type, as in
-/// [`AtomicRequest::validate_lid_refs`]: `("articles", "a")` and
-/// `("people", "a")` are different entries.
+/// Entries are keyed by type and `lid`: `("articles", "a")` and
+/// `("people", "a")` are different entries. Core's
+/// [`AtomicRequest::validate_lid_refs`] also requires a `ref` to match the
+/// `add`'s type (and rejects reusing a `lid` for any type).
 ///
 /// Record each created resource with [`insert`](Self::insert); later
 /// operations then resolve `lid` references with [`resolve`](Self::resolve) or
@@ -496,6 +497,39 @@ mod tests {
             Some("at most 3 operations per request")
         );
         assert!(deserialize_atomic_body_with_limit(&ops(0), 3).is_ok());
+    }
+
+    #[test]
+    fn operation_cap_fires_before_operations_are_parsed() {
+        // Operation 0 is invalid, but the array is over the cap, so the answer
+        // is 413 and nothing was parsed.
+        let mut body: Value = serde_json::from_slice(&ops(4)).unwrap();
+        body["atomic:operations"][0] = json!({"op": "bogus"});
+        let err =
+            deserialize_atomic_body_with_limit(&serde_json::to_vec(&body).unwrap(), 3).unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("413"));
+        assert_eq!(pointer_of(&err), Some("/atomic:operations"));
+    }
+
+    #[test]
+    fn lid_map_keeps_the_same_lid_under_two_types_apart() {
+        let mut map = LidMap::new();
+        map.insert("articles", "a", "1");
+        map.insert("people", "a", "2");
+        assert_eq!(map.get("articles", "a"), Some("1"));
+        assert_eq!(map.get("people", "a"), Some("2"));
+        let article = jsonapi_core::ResourceIdentifier::with_lid("articles", "a");
+        let person = jsonapi_core::ResourceIdentifier::with_lid("people", "a");
+        assert_eq!(map.resolve(&article).unwrap(), "1");
+        assert_eq!(map.resolve(&person).unwrap(), "2");
+    }
+
+    #[test]
+    fn scope_leaves_a_source_with_parameter_and_pointer_alone() {
+        let mut doc = json!({"errors":[{"source":{"parameter":"include","pointer":"/data"}}]});
+        let before = doc.clone();
+        scope_error_pointers(&mut doc, 1);
+        assert_eq!(doc, before);
     }
 
     #[test]

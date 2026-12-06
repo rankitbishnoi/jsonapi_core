@@ -60,7 +60,10 @@ pub use error::{IntoJsonApiError, JsonApiError, ResultExt};
 pub use extract::{BaseUrl, JsonApi, JsonApiQuery, JsonApiQueryValidated, NegotiatedMediaType};
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
-pub use jsonapi_http::{LidMap, deserialize_atomic_body, operation_pointer};
+pub use jsonapi_http::{
+    DEFAULT_MAX_ATOMIC_OPERATIONS, LidMap, deserialize_atomic_body,
+    deserialize_atomic_body_with_limit, operation_pointer,
+};
 pub use normalize::{NormalizeErrorsLayer, NormalizeErrorsService, not_found};
 pub use pagination::{
     CursorParams, OffsetParams, PageNumberParams, pagination_links, pagination_links_with_base,

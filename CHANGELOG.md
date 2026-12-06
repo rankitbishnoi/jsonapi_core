@@ -248,10 +248,12 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   raises the cap on one route and a longer array is `413`. Every `415` it
   answers, including to a plain `application/json` or
   `application/vnd.api+json` `Content-Type`, names the atomic media type in
-  its `detail`.
+  its `detail`. A malformed or non-UTF-8 `Content-Type` is `400`, as from
+  `JsonApi<T>`.
   `JsonApiError::at_operation(idx)` re-points an error at
   `/atomic:operations/{idx}/...` without touching status or headers.
-  `LidMap`, `deserialize_atomic_body` and `operation_pointer` are re-exported.
+  `LidMap`, `deserialize_atomic_body`, `deserialize_atomic_body_with_limit`,
+  `DEFAULT_MAX_ATOMIC_OPERATIONS` and `operation_pointer` are re-exported.
 - `jsonapi_http`: `AcceptLayer::stamp_negotiated_profiles` and
   `JsonApiLayer::stamp_negotiated_profiles` (opt in) rewrite a JSON:API
   response `Content-Type` to carry the negotiated `profile` (never `ext`).

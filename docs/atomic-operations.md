@@ -244,8 +244,10 @@ cargo run --example atomic_operations --features atomic-ops
 ## Resolving `lid`s on the server (`jsonapi_http`)
 
 With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
-tracks the server id assigned to each client `lid`, scoped by resource type
-(as `validate_lid_refs` is), while you execute the operations in order:
+tracks the server id assigned to each client `lid`, keyed by type and `lid`,
+while you execute the operations in order. Core's `validate_lid_refs` also
+requires a `ref` to match the `add`'s type (and rejects reusing a `lid` for
+any type).
 
 ```rust,ignore
 use jsonapi_http::LidMap;

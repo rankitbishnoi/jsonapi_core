@@ -220,3 +220,38 @@ async fn default_operation_cap_is_100() {
     let (status, _, _) = send(router(), "/ops", ATOMIC, remove_ops(101)).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+/// A malformed or non-UTF-8 `Content-Type` is a 400 parse error from both
+/// `JsonApi<T>` and `JsonApiAtomic`; only a well-formed wrong media type is 415.
+#[tokio::test]
+async fn malformed_content_type_matches_json_api_extractor() {
+    async fn plain(_doc: jsonapi_axum::JsonApi<jsonapi_core::Resource>) -> StatusCode {
+        StatusCode::OK
+    }
+    let both = || {
+        Router::new()
+            .route("/ops", post(ops))
+            .route("/plain", post(plain))
+    };
+    let send_raw = |uri: &'static str, value: header::HeaderValue| async move {
+        let response = both()
+            .oneshot(
+                Request::post(uri)
+                    .header(header::CONTENT_TYPE, value)
+                    .body(Body::from(valid_body()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        response.status()
+    };
+    for value in [
+        header::HeaderValue::from_static("application/vnd.api+json; ext=\"unterminated"),
+        header::HeaderValue::from_bytes(b"application/vnd.api+json; ext=\"\xff\"").unwrap(),
+    ] {
+        let plain_status = send_raw("/plain", value.clone()).await;
+        let atomic_status = send_raw("/ops", value.clone()).await;
+        assert_eq!(plain_status, StatusCode::BAD_REQUEST, "{value:?}");
+        assert_eq!(atomic_status, plain_status, "{value:?}");
+    }
+}
