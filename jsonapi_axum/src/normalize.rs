@@ -192,16 +192,18 @@ fn is_representation_header(name: &HeaderName) -> bool {
         || name == "last-modified"
 }
 
-/// Whether a response is already a JSON:API document: its `Content-Type` is
-/// exactly `application/vnd.api+json`, or that followed by `;`, a space or a
-/// tab (so `ext`/`profile` parameters are tolerated but a lookalike such as
-/// `application/vnd.api+jsonx` is not).
-fn is_json_api(headers: &HeaderMap) -> bool {
+/// Whether a response is already a JSON:API document: the essence of its
+/// `Content-Type` (the part before any `;`, trimmed) is
+/// `application/vnd.api+json`, compared ASCII case-insensitively. `ext` and
+/// `profile` parameters are tolerated; a lookalike such as
+/// `application/vnd.api+jsonx` is not. Shared with
+/// [`RequestIdLayer`](crate::RequestIdLayer).
+pub(crate) fn is_json_api(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .and_then(|content_type| content_type.strip_prefix(JSON_API_MEDIA_TYPE))
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with([';', ' ', '\t']))
+        .and_then(|content_type| content_type.split(';').next())
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case(JSON_API_MEDIA_TYPE))
 }
 
 /// Buffer at most [`DETAIL_BODY_LIMIT`] bytes of a response body and return an
@@ -687,6 +689,26 @@ mod tests {
                 );
                 let json = body_json(response).await;
                 assert_eq!(json["errors"][0]["detail"], "bad", "{lookalike}");
+            }
+        });
+    }
+
+    #[test]
+    fn upper_case_json_api_media_type_passes_through() {
+        pollster::block_on(async {
+            for content_type in [
+                "APPLICATION/VND.API+JSON",
+                "Application/Vnd.Api+Json; ext=x",
+            ] {
+                let response = through_layer(inner(
+                    StatusCode::CONFLICT,
+                    Some(content_type),
+                    AxumBody::from(r#"{"errors":[{"status":"409"}]}"#),
+                ))
+                .await;
+                assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
+                let json = body_json(response).await;
+                assert_eq!(json, serde_json::json!({"errors":[{"status":"409"}]}));
             }
         });
     }

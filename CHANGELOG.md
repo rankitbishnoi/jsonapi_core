@@ -191,9 +191,10 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   the raw JSON text, a blank one falls back to the body text, and a body over
   the cap or one that fails while streaming gives no `detail`. On a 5xx the
   body is not read and there is no `detail` unless the `debug-errors` feature
-  is on. Only `application/vnd.api+json` exactly (optionally with parameters)
-  counts as already JSON:API, so a lookalike such as
-  `application/vnd.api+jsonx` is now rewritten. The layer has no timer; wrap
+  is on. Only a `Content-Type` whose essence is `application/vnd.api+json` (in
+  any case, optionally with parameters) counts as already JSON:API, so a
+  lookalike such as `application/vnd.api+jsonx` is now rewritten and an
+  upper-case `APPLICATION/VND.API+JSON` now passes through. The layer has no timer; wrap
   the app in tower-http's `TimeoutLayer` to bound slow bodies.
 
 ### Added
@@ -347,6 +348,14 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `https://h/api/api/articles`). One `BaseUrl` value now serves self links and
   pagination links.
 
+- `jsonapi_axum`: `RequestIdLayer` stamps an error document only when the
+  `Content-Type` essence is `application/vnd.api+json` (in any case; it was a
+  prefix match, so `application/vnd.api+jsonx` was stamped). It reads at most
+  16 KiB of the error body: a longer body, or one that fails while streaming,
+  passes through unstamped, where it was buffered without a limit and a stream
+  failure sent an empty body. After stamping it drops the inner
+  `Content-Length`, which no longer matched the longer body.
+
 ### Performance
 
 - `jsonapi_axum`: the query extractors (`JsonApiQuery`,
@@ -414,6 +423,13 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   and so on), and a JSON body's string `message` becomes `detail` in place of
   the raw JSON text. A 4xx body over 16 KiB gives no `detail`. Update tests
   that matched the old header set or `detail`.
+- `NormalizeErrorsLayer` now treats only `application/vnd.api+json` (any
+  case, optionally with parameters) as already JSON:API; a lookalike such as
+  `application/vnd.api+jsonx` is rewritten, and an upper-case
+  `APPLICATION/VND.API+JSON` error now passes through where 0.4 rewrote it.
+  Set the exact media type on responses you want passed through.
+  `RequestIdLayer` uses the same rule to decide which error bodies it stamps,
+  and leaves an error body over 16 KiB unstamped.
 - 5xx responses rewritten by `NormalizeErrorsLayer` no longer carry the inner
   body text as `detail`. Enable `debug-errors` to get it back while debugging,
   and log the inner error in your app instead.
