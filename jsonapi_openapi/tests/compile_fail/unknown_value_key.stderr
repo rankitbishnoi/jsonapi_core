@@ -1,11 +1,21 @@
-error: expected one of: id, lid, relationship, meta, links, skip, rename, type
- --> tests/compile_fail/unknown_value_key.rs:9:15
-  |
-9 |     #[jsonapi(colour = "red")]
-  |               ^^^^^^
-
 error: jsonapi_openapi does not recognise `#[jsonapi(colour)]`; upgrade jsonapi_openapi
  --> tests/compile_fail/unknown_value_key.rs:9:15
   |
 9 |     #[jsonapi(colour = "red")]
   |               ^^^^^^
+
+error: cannot find attribute `jsonapi` in this scope
+ --> tests/compile_fail/unknown_value_key.rs:7:7
+  |
+7 |     #[jsonapi(id)]
+  |       ^^^^^^^
+  |
+  = note: `jsonapi` is an attribute that can be used by the derive macro `JsonApi`, you might be missing a `derive` attribute
+
+error: cannot find attribute `jsonapi` in this scope
+ --> tests/compile_fail/unknown_value_key.rs:9:7
+  |
+9 |     #[jsonapi(colour = "red")]
+  |       ^^^^^^^
+  |
+  = note: `jsonapi` is an attribute that can be used by the derive macro `JsonApi`, you might be missing a `derive` attribute

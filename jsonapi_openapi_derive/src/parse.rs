@@ -71,7 +71,20 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Parsed> {
             if schema_name.is_some() {
                 return Err(meta.error("duplicate `name`"));
             }
-            schema_name = Some(meta.value()?.parse()?);
+            let name: LitStr = meta.value()?.parse()?;
+            let value = name.value();
+            let valid = !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+            if !valid {
+                return Err(syn::Error::new(
+                    name.span(),
+                    "`name` must be a non-empty OpenAPI component name \
+                     (ASCII letters, digits, `.`, `-` and `_`)",
+                ));
+            }
+            schema_name = Some(name);
             Ok(())
         })?;
     }
@@ -85,8 +98,8 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Parsed> {
                 continue;
             }
             // The field-kind keywords recognised below must mirror
-            // `jsonapi_core_derive/src/parse.rs`: a kind added there but not here
-            // would be classified as an attribute and panic at spec build.
+            // `jsonapi_core_derive/src/parse.rs`: a kind added there but not
+            // here is a compile error (the catch-all arm below).
             attr.parse_nested_meta(|meta| {
                 let key = meta.path.get_ident().map(Ident::to_string);
                 match key.as_deref() {

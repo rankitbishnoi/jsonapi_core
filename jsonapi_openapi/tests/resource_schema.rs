@@ -107,6 +107,24 @@ fn name_override() {
 }
 
 #[test]
+fn name_override_flows_into_registered_documents() {
+    use jsonapi_openapi::{SingleDocument, register};
+    use utoipa::openapi::ComponentsBuilder;
+    let components =
+        serde_json::to_value(register::<SingleDocument<Article>>(ComponentsBuilder::new()).build())
+            .unwrap();
+    let schemas = components["schemas"].as_object().unwrap();
+    assert!(schemas.contains_key("BlogArticle"), "{schemas:?}");
+    assert!(schemas.contains_key("BlogArticleDocument"), "{schemas:?}");
+    assert!(!schemas.contains_key("Article"), "{schemas:?}");
+    let text = components.to_string();
+    assert!(
+        text.contains("#/components/schemas/BlogArticle\""),
+        "{text}"
+    );
+}
+
+#[test]
 fn option_value_compiles_and_allows_null() {
     let s = schema_of::<Article>();
     let extra = &s["properties"]["attributes"]["properties"]["extra"];

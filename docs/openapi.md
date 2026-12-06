@@ -101,7 +101,9 @@ struct User {
 }
 ```
 
-The document schemas follow the name: `AdminUserDocument`,
+The name must be non-empty and use only ASCII letters, digits, `.`, `-` and
+`_` (the characters OpenAPI allows in a component key); anything else is a
+compile error. The document schemas follow the name: `AdminUserDocument`,
 `AdminUserCollectionDocument`, and so on.
 
 ### Strict keys and generics

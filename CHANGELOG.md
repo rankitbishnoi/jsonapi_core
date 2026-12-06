@@ -498,7 +498,8 @@ so core `1.1.0` must be on crates.io first.
   attribute field uses `Ty`'s schema instead of the declared type's, for
   foreign types such as `Uuid` that have no utoipa schema.
 - `jsonapi_openapi_derive`: `#[jsonapi_schema(name = "...")]` on the struct
-  overrides the component name (and the document names built from it).
+  overrides the component name (and the document names built from it). The
+  name must be non-empty ASCII letters, digits, `.`, `-` and `_`.
   `register` overwrites a component of the same name, so use it when two
   resources share a Rust ident.
 - `jsonapi_openapi_derive`: unknown field `#[jsonapi(..)]` keys and generic
