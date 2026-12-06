@@ -13,6 +13,8 @@ body:
         - jsonapi_core_validation
         - jsonapi_http
         - jsonapi_axum
+        - jsonapi_openapi
+        - jsonapi_openapi_derive
         - new crate / unsure
     validations:
       required: true

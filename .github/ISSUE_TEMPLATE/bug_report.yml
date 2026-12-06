@@ -18,6 +18,8 @@ body:
         - jsonapi_core_validation
         - jsonapi_http
         - jsonapi_axum
+        - jsonapi_openapi
+        - jsonapi_openapi_derive
         - not sure
     validations:
       required: true
@@ -25,8 +27,8 @@ body:
     id: version
     attributes:
       label: Crate version
-      description: The version of the affected crate (e.g. 0.4.0).
-      placeholder: "0.4.0"
+      description: The version of the affected crate e.g. 1.1.0 (core), 0.5.0 (http), 0.1.0 (openapi).
+      placeholder: "1.1.0"
     validations:
       required: true
   - type: input

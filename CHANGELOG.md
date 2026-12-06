@@ -102,7 +102,7 @@ The http 0.5 Upgrading list repeats the 406 note on purpose, for http users.
 
 ## [http-Unreleased]
 
-Changes for http `0.5.0`.
+Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
 
 ### Changed
 
@@ -403,6 +403,7 @@ Changes for http `0.5.0`.
   and http `0.5` answers `415` to the atomic `Content-Type`. The `406` also
   applies to http 0.4 apps once `cargo update` pulls in core `1.1.0`; the same
   `.ext([ATOMIC_EXT_URI])` on `AcceptLayer` / `JsonApiLayer` fixes it there.
+  This note repeats the core one on purpose, for http users.
 - Atomic requests over 100 operations are now 413; raise with
   `JsonApiAtomic<N>` (or call `deserialize_atomic_body_with_limit` with your
   own cap).
@@ -1036,6 +1037,9 @@ Initial release.
 [Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
 [http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...HEAD
 [openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...v1.1.0
+[http-0.5.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...http-v0.5.0
+[openapi-0.1.0]: https://github.com/rankitbishnoi/jsonapi_core/tree/openapi-v0.1.0
 [http-0.4.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...http-v0.4.0
 [1.0.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...v1.0.0
 [1.0.0-rc.2]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.1...v1.0.0-rc.2

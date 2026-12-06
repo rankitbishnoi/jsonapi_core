@@ -36,9 +36,12 @@ All of the following must pass — CI enforces them:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
 cargo test --workspace --all-features
+cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid
 cargo test -p jsonapi_core --no-default-features
 cargo test -p jsonapi_openapi --no-default-features
+SKIP_TRYBUILD=1 cargo +1.94.1 test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 
 # Every feature and pairwise combination compiles on its own
@@ -52,14 +55,40 @@ cargo audit --deny warnings
 mdbook-linkcheck --standalone docs && mdbook build docs
 ```
 
+The `sqlx` line runs without `debug-errors` so the no-leak tests are
+active; the MSRV line skips the trybuild snapshots, which are not maintained
+for 1.94.1 diagnostics.
+
 If you change `examples/` or a library crate, also run the examples
-workspace checks:
+checks. The showcase workspace:
 
 ```sh
-cd examples && cargo fmt --check && cargo test -p jsonapi-showcase-backend
+cd examples && cargo fmt --check && cargo clippy -p jsonapi-showcase-backend -p jsonapi-showcase-resources --all-targets -- -D warnings && cargo test -p jsonapi-showcase-backend && cargo test -p jsonapi-showcase-frontend --lib
 ```
 
-The release workflow also runs `cargo semver-checks` against the last
+The showcase frontend (needs the `wasm32-unknown-unknown` target, `trunk` and
+`wasm-bindgen-cli`):
+
+```sh
+cd examples
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test -p jsonapi-showcase-frontend --target wasm32-unknown-unknown --test frontend_wasm
+(cd frontend && trunk build)
+cargo clippy -p jsonapi-showcase-frontend --target wasm32-unknown-unknown --all-targets -- -D warnings
+```
+
+The Laravel example, which is its own workspace on Rust 1.99:
+
+```sh
+cd examples/laravel && cargo +1.99 fmt --check && cargo +1.99 clippy --all-targets -- -D warnings && cargo +1.99 test
+```
+
+`examples/justfile` has a `check-all` recipe for the showcase checks. CI also
+runs `cargo audit --deny warnings` in `examples/` (ignoring `RUSTSEC-2024-0436`,
+the unmaintained `paste`, which only the frontend reaches through leptos) and
+in `examples/laravel`.
+
+The release workflow also runs `cargo package --workspace --no-verify
+--exclude acceptance` and `cargo semver-checks` against the last
 published version of the line being released (skipped for `openapi-v0.1.0`,
 which has no published baseline). Run it when you change public API:
 
@@ -100,6 +129,23 @@ user-visible change, under `[Unreleased]` for the core line,
 `[http-Unreleased]` for the HTTP line, or `[openapi-Unreleased]` for the
 OpenAPI line. Name the crate and lead with what a
 user can now do.
+
+## Releasing
+
+1. In one commit, rename `[Unreleased]` to `[1.1.0] — YYYY-MM-DD`,
+   `[http-Unreleased]` to `[http-0.5.0] — YYYY-MM-DD` and
+   `[openapi-Unreleased]` to `[openapi-0.1.0] — YYYY-MM-DD`, using the publish
+   date (adjust the versions for later releases). Drop the "Changes for ..."
+   lead-ins and the openapi "rename this heading" note. Re-add empty
+   `[Unreleased]`, `[http-Unreleased]` and `[openapi-Unreleased]` headings
+   above them.
+2. Point the Unreleased footer references at the new tags.
+3. Push `vX.Y.Z` and wait for its publish job to finish. The HTTP and OpenAPI
+   lines depend on the new core version being on crates.io.
+4. Then push `http-vX.Y.Z` and `openapi-vX.Y.Z`. They are independent of each
+   other.
+5. Check that each GitHub release body came from the CHANGELOG (no fallback
+   warning in the `github-release` job).
 
 ## Reporting security issues
 

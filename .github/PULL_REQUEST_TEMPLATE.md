@@ -18,6 +18,7 @@ PR title must follow Conventional Commits, e.g.
 - [ ] Tests cover the new behaviour
 - [ ] `cargo fmt --all` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` pass
 - [ ] `cargo test --workspace` passes
+- [ ] Full pre-PR list in CONTRIBUTING.md was run
 - [ ] Public API changes are reflected in the rustdoc and the guide under `docs/`
-- [ ] `CHANGELOG.md` updated (user-facing changes)
-- [ ] SemVer impact considered (breaking changes require a major-version bump on the `1.x` line)
+- [ ] `CHANGELOG.md` updated under `[Unreleased]` (core), `[http-Unreleased]` or `[openapi-Unreleased]`
+- [ ] SemVer impact considered: breaking changes need a major bump on core (1.x) and a minor bump on the HTTP and OpenAPI (0.x) lines
