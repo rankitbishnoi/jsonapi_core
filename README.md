@@ -233,8 +233,9 @@ The following are **public API** and changes to them are governed by SemVer:
   `JsonApiAtomicRequest` and `JsonApiAtomicResponse` (both feature
   `atomic-ops`)), which become class names in generated clients. Renaming or
   removing any of these, or changing a schema's shape, is a breaking change (a
-  minor bump while 0.x); adding components or optional properties is not. `jsonapi_openapi::__private` and the derive's generated code are not
-  public API.
+  minor bump while 0.x); adding components or optional properties is not.
+  `jsonapi_openapi::__private` and the derive's generated code are not public
+  API.
 
 ### What is *not* public API
 
