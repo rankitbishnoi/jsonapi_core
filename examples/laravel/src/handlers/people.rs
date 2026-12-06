@@ -9,7 +9,7 @@ use laravel::routing::Params;
 
 use crate::models::Person;
 use crate::resources::PersonResource;
-use crate::respond::{api_base, json_api, json_api_error};
+use crate::respond::{json_api, json_api_error};
 
 /// `GET /api/people/{person}`.
 pub async fn show(
@@ -25,11 +25,7 @@ pub async fn show(
     let person = Person::find(key).await?.ok_or_else(not_found)?;
 
     let mut resource = PersonResource::from(&person);
-    resource.links = Some(resource_self_links(
-        &api_base(&base),
-        "people",
-        &resource.id,
-    ));
+    resource.links = Some(resource_self_links(&base, "people", &resource.id));
     Ok(json_api(JsonApiResponse::new(
         DocumentBuilder::single(resource).build(),
     )))

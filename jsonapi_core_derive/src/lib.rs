@@ -34,7 +34,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// |-----------|-------------|
 /// | `#[jsonapi(id)]` | Marks the resource ID field. Required, exactly one per struct. Type: `String` or `Option<String>`. |
 /// | `#[jsonapi(lid)]` | Marks the local identifier field (JSON:API 1.1). At most one. Type: `Option<String>`. |
-/// | `#[jsonapi(relationship)]` | Field appears in `relationships`, not `attributes`. Must be `Relationship<T>` or `Vec<Relationship<T>>`. The target type for `TypeInfo` / include validation is inferred from `T` (via `<T as ResourceType>::TYPE`). |
+/// | `#[jsonapi(relationship)]` | Field appears in `relationships`, not `attributes`. Must be `Relationship<T>`, `Option<Relationship<T>>` (the member may be absent, as in a `PATCH`) or `Vec<Relationship<T>>`. The target type for `TypeInfo` / include validation is inferred from `T` (via `<T as ResourceType>::TYPE`). |
 /// | `#[jsonapi(relationship, type = "...")]` | Override the inferred target type — needed only for a heterogeneous `Relationship<Resource>` or a `T` that isn't a derived resource. |
 /// | `#[jsonapi(meta)]` | Maps to resource-level `meta`. At most one. Type: `Option<Meta>`. |
 /// | `#[jsonapi(links)]` | Maps to resource-level `links`. At most one. Type: `Option<Links>`. |

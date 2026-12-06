@@ -56,8 +56,8 @@ fn negotiate_typical_browser_accept() {
 
 #[test]
 fn negotiate_client_with_extensions() {
-    // New contract: only the requested ext URIs are returned (intersected with
-    // server capabilities). The client asked for ext1 only, so only ext1 comes back.
+    // Only the requested ext URIs are returned, and each must be advertised by
+    // the server. The client asked for ext1 only, so only ext1 comes back.
     let mt = negotiate_accept(
         "application/vnd.api+json; ext=\"https://example.com/ext1\"",
         &["https://example.com/ext1", "https://example.com/ext2"],

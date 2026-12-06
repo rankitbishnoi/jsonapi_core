@@ -46,6 +46,26 @@ match validate_content_type(headers.get("content-type").unwrap_or("")) {
 }
 ```
 
+`validate_content_type` accepts any `ext` URI: it parses, it does not know which
+extensions your server supports. JSON:API 1.1 also requires a `415` when the
+`Content-Type` carries an `ext` the server does not support. In `jsonapi_http`,
+`check_content_type_with_ext(headers, server_ext)` applies that rule (a
+`profile` in `Content-Type` is ignored):
+
+```rust,ignore
+use jsonapi_http::check_content_type_with_ext;
+
+// Err(MediaTypeMismatch) -> 415 unless every `ext` URI is listed.
+let media = check_content_type_with_ext(&headers, &["https://jsonapi.org/ext/atomic"])?;
+```
+
+The tower layers enforce it for a whole router: advertise the URIs with
+`ContentTypeLayer::ext(..)` or `JsonApiLayer::ext(..)`. With none advertised, any
+`ext` on a request `Content-Type` is a `415`, so a server that accepts atomic
+operations must advertise `ATOMIC_EXT_URI`. The body extractors do not know the
+server's extensions and keep the plain `check_content_type`; the layer is where
+the unsupported-`ext` rule lives.
+
 ## Negotiating `Accept`
 
 `negotiate_accept` chooses the response media type. Pass it the client's
@@ -54,7 +74,7 @@ match validate_content_type(headers.get("content-type").unwrap_or("")) {
 The function parses each JSON:API entry in the `Accept` header, respects `q`
 weights (see [Quality weights](#quality-weights-q) below), selects the
 highest-weighted acceptable entry, and returns **that entry's** `ext`/`profile`
-intersected with the server's capabilities. A bare `application/vnd.api+json`
+checked against the server's capabilities. A bare `application/vnd.api+json`
 or a wildcard entry requests a plain response — the server's capabilities are
 NOT injected into the result.
 
@@ -98,8 +118,34 @@ let mt = negotiate_accept("*/*", &["https://example.com/ext1"], &[])?;
 assert!(mt.ext.is_empty());
 ```
 
-If every JSON:API instance in `Accept` carries unknown parameters, you get
-`Error::AllMediaTypesUnsupportedParams` — translate to **406 Not Acceptable**.
+An entry that asks for an `ext` the server does not advertise is not
+acceptable, as JSON:API 1.1 requires. It is skipped like an entry with an
+unknown parameter, so a plain entry or a wildcard beside it still wins:
+
+```rust
+// The only entry needs an extension the server lacks → 406.
+let err = negotiate_accept(
+    r#"application/vnd.api+json; ext="https://example.com/unknown""#,
+    &["https://example.com/ext1"],
+    &[],
+);
+assert!(matches!(err, Err(jsonapi_core::Error::AllMediaTypesUnsupportedParams)));
+
+// A plain entry or a wildcard next to it rescues the request:
+let mt = negotiate_accept(
+    r#"application/vnd.api+json; ext="https://example.com/unknown", */*"#,
+    &[],
+    &[],
+)?;
+assert!(mt.ext.is_empty());
+```
+
+Requested `profile` URIs the server does not advertise are dropped, because
+JSON:API lets a server ignore profiles.
+
+If every JSON:API instance in `Accept` carries unknown parameters or an
+unsupported `ext`, you get `Error::AllMediaTypesUnsupportedParams` — translate
+to **406 Not Acceptable**.
 
 ## Quality weights (`q`)
 
@@ -175,7 +221,9 @@ A handler skeleton:
 use jsonapi_core::{JsonApiMediaType, negotiate_accept, validate_content_type};
 
 fn handle_request(headers: &HeaderMap, body: &[u8]) -> Response {
-    // 1. Validate Content-Type → 415 on failure.
+    // 1. Validate Content-Type → 415 on failure. `validate_content_type` accepts
+    //    any `ext`; to apply the 1.1 rule, also answer 415 when the parsed
+    //    `ext` list holds a URI outside the server's list (see above).
     if validate_content_type(headers.get("content-type").unwrap_or("")).is_err() {
         return Response::status(415);
     }

@@ -204,17 +204,24 @@ pub fn validate_content_type(header: &str) -> crate::Result<JsonApiMediaType> {
 /// document order.
 ///
 /// The returned media type reflects the *chosen* entry's requested `ext` and
-/// `profile`, each intersected with the server's advertised capabilities
-/// (`server_ext` / `server_profile`). A bare entry or a wildcard requests no
+/// `profile`. Every requested `ext` must be advertised in `server_ext`, while
+/// requested `profile` URIs are intersected with `server_profile`. A bare entry or a wildcard requests no
 /// extensions or profiles, so it yields an empty result (a plain response).
-/// Requested `ext`/`profile` URIs the server does not support are dropped.
+///
+/// A JSON:API entry that requests any `ext` URI the server does not advertise
+/// (or that cannot be written into a header) is not acceptable, as JSON:API 1.1
+/// requires. It is skipped like an entry with an unsupported parameter. A
+/// wildcard or another acceptable entry in the same header still wins and
+/// yields a plain media type. Requested `profile` URIs the server does not
+/// support are dropped, because servers may ignore profiles.
 ///
 /// An entry with `q=0` (or lower) is treated as "not acceptable" and ignored
 /// (RFC 7231 §5.3.1).
 ///
 /// Returns an error if:
 /// - Every JSON:API entry is modified with a parameter other than `ext`,
-///   `profile`, or `q` (`Error::AllMediaTypesUnsupportedParams`, 406 semantics), or
+///   `profile`, or `q`, or asks for an `ext` the server does not advertise
+///   (`Error::AllMediaTypesUnsupportedParams`, 406 semantics), or
 /// - No JSON:API media type or acceptable wildcard is present
 ///   (`Error::NoAcceptableMediaType`).
 #[must_use = "negotiation result should be used"]
@@ -277,7 +284,11 @@ pub fn negotiate_accept(
             }
         }
 
-        if has_unsupported_param {
+        let ext_unsupported = ext
+            .iter()
+            .any(|e| !server_ext.contains(&e.as_str()) || !is_header_safe(e));
+
+        if has_unsupported_param || ext_unsupported {
             saw_disqualified_jsonapi = true;
             continue;
         }
@@ -306,11 +317,7 @@ pub fn negotiate_accept(
 
     match best {
         Some(c) => {
-            let ext = c
-                .ext
-                .into_iter()
-                .filter(|e| server_ext.contains(&e.as_str()) && is_header_safe(e))
-                .collect();
+            let ext = c.ext;
             let profile = c
                 .profile
                 .into_iter()
@@ -642,15 +649,63 @@ mod tests {
         assert_eq!(mt.ext, vec!["https://e1"]);
     }
 
+    const ACCEPT_UNKNOWN_EXT: &str = "application/vnd.api+json; ext=\"https://e3\"";
+
     #[test]
-    fn negotiate_drops_ext_not_supported_by_server() {
-        let mt = negotiate_accept(
+    fn negotiate_unsupported_ext_is_406() {
+        let err = negotiate_accept(ACCEPT_UNKNOWN_EXT, &["https://e1"], &[]).unwrap_err();
+        assert!(matches!(err, crate::Error::AllMediaTypesUnsupportedParams));
+    }
+
+    #[test]
+    fn negotiate_partly_supported_ext_is_406() {
+        let err = negotiate_accept(
             "application/vnd.api+json; ext=\"https://e1 https://e3\"",
+            &["https://e1"],
+            &[],
+        )
+        .unwrap_err();
+        assert!(matches!(err, crate::Error::AllMediaTypesUnsupportedParams));
+    }
+
+    #[test]
+    fn negotiate_mixed_entries_picks_the_supported_one() {
+        let mt = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e3\", application/vnd.api+json",
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(mt.ext.is_empty());
+    }
+
+    #[test]
+    fn negotiate_wildcard_rescues_unsupported_ext() {
+        let mt = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e3\", */*",
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(mt.ext.is_empty());
+    }
+
+    #[test]
+    fn negotiate_supported_ext_still_negotiated() {
+        let mt = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e1\"",
             &["https://e1"],
             &[],
         )
         .unwrap();
         assert_eq!(mt.ext, vec!["https://e1"]);
+    }
+
+    #[test]
+    fn negotiate_unsupported_profile_still_dropped() {
+        let mt =
+            negotiate_accept("application/vnd.api+json; profile=\"https://p9\"", &[], &[]).unwrap();
+        assert!(mt.profile.is_empty());
     }
 
     #[test]
@@ -775,15 +830,26 @@ mod tests {
     }
 
     #[test]
-    fn negotiate_drops_non_header_safe_uri() {
-        // Even if the server advertises an unsafe URI and the client requests it,
-        // the negotiated result stays header-safe.
-        let mt = negotiate_accept(
-            "application/vnd.api+json; ext=\"https://e1 bad\u{7f}uri\"",
-            &["https://e1", "bad\u{7f}uri"],
+    fn negotiate_non_header_safe_ext_is_406() {
+        // Even if the server advertises an unsafe URI and the client requests
+        // it, the entry is disqualified rather than negotiated.
+        let err = negotiate_accept(
+            "application/vnd.api+json; ext=\"bad\u{7f}uri\"",
+            &["bad\u{7f}uri"],
             &[],
         )
+        .unwrap_err();
+        assert!(matches!(err, crate::Error::AllMediaTypesUnsupportedParams));
+    }
+
+    #[test]
+    fn negotiate_drops_non_header_safe_profile() {
+        let mt = negotiate_accept(
+            "application/vnd.api+json; profile=\"https://p1 bad\u{7f}p\"",
+            &[],
+            &["https://p1", "bad\u{7f}p"],
+        )
         .unwrap();
-        assert_eq!(mt.ext, vec!["https://e1"]);
+        assert_eq!(mt.profile, vec!["https://p1"]);
     }
 }

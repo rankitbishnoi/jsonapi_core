@@ -159,3 +159,27 @@ async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
 `CursorPage`) and `size()`, and builds links from the cursors you computed:
 `links(next, prev)` / `links_with_base(base, next, prev)`. It is stateless and
 does not set the cursor-profile media type; your handler does.
+
+### One base URL
+
+`links_with_base` takes the same value as `resource_self`: the origin plus any
+mount prefix, such as `https://api.example.com/api` for routes under `/api`. The
+request path already starts with `/api`, so the builders do not repeat a prefix
+that both the base and the path carry.
+
+| `base` | request path | link base |
+|---|---|---|
+| `https://h` | `/api/articles` | `https://h/api/articles` |
+| `https://h/api` | `/api/articles` | `https://h/api/articles` |
+| `https://h/v1` | `/articles` | `https://h/v1/articles` |
+| `https://h/ap` | `/api/x` | `https://h/ap/api/x` |
+
+The prefix is matched on whole path segments, so `/ap` is not treated as the
+start of `/api/x`. The third row is a proxy that strips `/v1` before the
+request reaches the app, so the path has no prefix to collapse. A trailing slash
+on `base` is ignored.
+
+One edge case follows from the collapse. If a proxy adds a prefix that also
+starts the app's own routes (base `https://h/api`, app path `/api/x`, public URL
+`/api/api/x`), the join yields `/api/x`, so set the base to match the URL clients
+actually use.

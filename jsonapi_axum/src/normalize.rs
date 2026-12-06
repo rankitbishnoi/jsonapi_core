@@ -11,9 +11,20 @@
 //! - [`NormalizeErrorsLayer`] is a safety-net tower layer that rewrites *any*
 //!   response with a `>= 400` status whose `Content-Type` is not
 //!   `application/vnd.api+json` into a JSON:API error document carrying the same
-//!   status (folding the original plain body into `detail`). Responses that are
-//!   already JSON:API pass through untouched, so our own error docs are never
-//!   double-wrapped.
+//!   status. Responses that are already JSON:API pass through untouched, so our
+//!   own error docs are never double-wrapped.
+//!
+//! When the layer rewrites a response it keeps the inner response's headers
+//! (for example `Retry-After`, `Allow`, `WWW-Authenticate` and
+//! `X-RateLimit-*`), so a client can still act on them. It drops the headers
+//! that describe the old body: every `Content-*` header, `Transfer-Encoding`,
+//! `ETag` and `Last-Modified`. The synthesized `Content-Type` wins.
+//!
+//! The error `detail` comes from the inner body. If the body is a JSON object
+//! with a string `message` member (the shape Laravel and many frameworks use),
+//! that string is the `detail`. Any other body, including JSON without a string
+//! `message`, becomes the trimmed body text, and an empty or non-UTF-8 body
+//! gives no `detail`.
 //!
 //! The reusable status→document synthesis lives in
 //! [`jsonapi_http::error_response_for_status`]; this module only wires it into
@@ -25,7 +36,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use http::{HeaderMap, Request, Response, StatusCode, header};
+use http::{HeaderMap, HeaderName, Request, Response, StatusCode, header};
 use http_body::Body;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use tower::{Layer, Service};
@@ -131,9 +142,29 @@ where
         return response.map(box_inner);
     }
 
-    // Fold the original plain body into `detail` so the cause is not lost.
-    let detail = collect_detail(response.into_body()).await;
-    error_response_for_status(status, detail).map(box_bytes)
+    // Keep the inner headers (`Retry-After`, `Allow`, ...) and read the body for
+    // a `detail` so the cause is not lost.
+    let (parts, body) = response.into_parts();
+    let detail = collect_detail(body).await;
+    let mut rewritten = error_response_for_status(status, detail);
+    // Names the synthesized response already sets win over the inner ones.
+    let own: Vec<HeaderName> = rewritten.headers().keys().cloned().collect();
+    for (name, value) in &parts.headers {
+        if !is_representation_header(name) && !own.contains(name) {
+            rewritten.headers_mut().append(name.clone(), value.clone());
+        }
+    }
+    rewritten.map(box_bytes)
+}
+
+/// Headers that describe the inner response's own body, which the rewrite
+/// replaces: `Content-*`, `Transfer-Encoding`, `ETag` and `Last-Modified`.
+fn is_representation_header(name: &HeaderName) -> bool {
+    let name = name.as_str();
+    name.starts_with("content-")
+        || name == "transfer-encoding"
+        || name == "etag"
+        || name == "last-modified"
 }
 
 /// Whether a response is already a JSON:API document (its `Content-Type` starts
@@ -145,11 +176,12 @@ fn is_json_api(headers: &HeaderMap) -> bool {
         .is_some_and(|content_type| content_type.starts_with(JSON_API_MEDIA_TYPE))
 }
 
-/// Buffer a response body and return its text as an error `detail`, if any.
+/// Buffer a response body and return an error `detail` from it, if any.
 ///
-/// A failure to read the body, an empty body, or a non-UTF-8 body yields `None`
-/// rather than a misleading detail — the synthesized error still carries the
-/// correct status and title.
+/// A JSON object with a non-blank string `message` member yields that string.
+/// Any other body yields its trimmed text. A failure to read the body, an empty
+/// body, or a non-UTF-8 body yields `None` rather than a misleading detail: the
+/// synthesized error still carries the correct status and title.
 async fn collect_detail<B>(body: B) -> Option<String>
 where
     B: Body<Data = Bytes> + Send + 'static,
@@ -158,10 +190,15 @@ where
     let bytes = body.collect().await.ok()?.to_bytes();
     let text = std::str::from_utf8(&bytes).ok()?.trim();
     if text.is_empty() {
-        None
-    } else {
-        Some(text.to_string())
+        return None;
     }
+    if let Ok(serde_json::Value::Object(object)) = serde_json::from_str(text)
+        && let Some(serde_json::Value::String(message)) = object.get("message")
+        && !message.trim().is_empty()
+    {
+        return Some(message.clone());
+    }
+    Some(text.to_string())
 }
 
 /// Box a `Bytes` payload into the unified response body. `Full`'s error is
@@ -299,6 +336,168 @@ mod tests {
                 .unwrap();
             assert_eq!(status, StatusCode::OK);
             assert_eq!(&bytes[..], b"ok");
+        });
+    }
+
+    /// Run one inner response through the layer.
+    async fn through_layer(inner: Response<AxumBody>) -> Response<ResponseBody> {
+        let inner = std::sync::Arc::new(std::sync::Mutex::new(Some(inner)));
+        let svc = tower::service_fn(move |_req: Request<AxumBody>| {
+            let inner = inner.clone();
+            async move { Ok::<_, std::convert::Infallible>(inner.lock().unwrap().take().unwrap()) }
+        });
+        NormalizeErrorsLayer::new()
+            .layer(svc)
+            .oneshot(get_request("/x"))
+            .await
+            .unwrap()
+    }
+
+    async fn body_json(response: Response<ResponseBody>) -> Value {
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn normalize_keeps_retry_after_and_rate_limit_headers() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::TOO_MANY_REQUESTS)
+                .header("content-type", "application/json")
+                .header("retry-after", "30")
+                .header("x-ratelimit-limit", "60")
+                .body(AxumBody::from(r#"{"message":"Too Many Attempts."}"#))
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            let headers = response.headers().clone();
+            assert!(
+                headers["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(JSON_API_MEDIA_TYPE)
+            );
+            assert_eq!(headers["retry-after"], "30");
+            assert_eq!(headers["x-ratelimit-limit"], "60");
+            let json = body_json(response).await;
+            assert_eq!(json["errors"][0]["detail"], "Too Many Attempts.");
+        });
+    }
+
+    #[test]
+    fn normalize_keeps_allow_and_www_authenticate() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::METHOD_NOT_ALLOWED)
+                .header("allow", "GET, POST")
+                .body(AxumBody::empty())
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(response.headers()["allow"], "GET, POST");
+
+            let inner = Response::builder()
+                .status(StatusCode::UNAUTHORIZED)
+                .header("www-authenticate", "Bearer")
+                .body(AxumBody::empty())
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(response.headers()["www-authenticate"], "Bearer");
+        });
+    }
+
+    #[test]
+    fn normalize_keeps_repeated_headers() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::UNAUTHORIZED)
+                .header("www-authenticate", "Bearer")
+                .header("www-authenticate", "Basic")
+                .body(AxumBody::empty())
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(
+                response
+                    .headers()
+                    .get_all("www-authenticate")
+                    .iter()
+                    .count(),
+                2
+            );
+        });
+    }
+
+    #[test]
+    fn normalize_drops_representation_headers() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header("content-type", "text/plain")
+                .header("content-encoding", "gzip")
+                .header("content-length", "3")
+                .header("etag", "\"x\"")
+                .header("last-modified", "Wed, 21 Oct 2015 07:28:00 GMT")
+                .header("transfer-encoding", "chunked")
+                .body(AxumBody::from("abc"))
+                .unwrap();
+            let response = through_layer(inner).await;
+            let headers = response.headers().clone();
+            assert!(headers.get("content-encoding").is_none());
+            assert!(headers.get("etag").is_none());
+            assert!(headers.get("last-modified").is_none());
+            assert!(headers.get("transfer-encoding").is_none());
+            assert!(
+                headers["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(JSON_API_MEDIA_TYPE)
+            );
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            if let Some(len) = headers.get("content-length") {
+                assert_eq!(len.to_str().unwrap(), bytes.len().to_string());
+            }
+        });
+    }
+
+    #[test]
+    fn normalize_keeps_raw_text_without_string_message() {
+        pollster::block_on(async {
+            for raw in [r#"[1,2]"#, r#"{"message":5}"#, r#"{"error":"x"}"#] {
+                let inner = Response::builder()
+                    .status(StatusCode::BAD_GATEWAY)
+                    .header("content-type", "application/json")
+                    .body(AxumBody::from(format!("  {raw}\n")))
+                    .unwrap();
+                let json = body_json(through_layer(inner).await).await;
+                assert_eq!(json["errors"][0]["detail"], raw, "body {raw}");
+            }
+        });
+    }
+
+    #[test]
+    fn normalize_ignores_empty_message() {
+        pollster::block_on(async {
+            for raw in [r#"{"message":""}"#, r#"{"message":"   "}"#] {
+                let inner = Response::builder()
+                    .status(StatusCode::BAD_GATEWAY)
+                    .header("content-type", "application/json")
+                    .body(AxumBody::from(format!("  {raw}\n")))
+                    .unwrap();
+                let json = body_json(through_layer(inner).await).await;
+                assert_eq!(json["errors"][0]["detail"], raw, "body {raw}");
+            }
+        });
+    }
+
+    #[test]
+    fn normalize_plain_text_detail_unchanged() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header("content-type", "text/plain")
+                .body(AxumBody::from(" nope "))
+                .unwrap();
+            let json = body_json(through_layer(inner).await).await;
+            assert_eq!(json["errors"][0]["detail"], "nope");
         });
     }
 }

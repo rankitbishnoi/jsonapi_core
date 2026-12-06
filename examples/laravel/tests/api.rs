@@ -2,7 +2,6 @@
 
 mod common;
 
-use axum::body::Body;
 use jsonapi_axum::testing::ConformanceCheck;
 use laravel::testing::TestRequest;
 use laravel::testing::prelude::*;
@@ -21,26 +20,12 @@ fn json_api_body(request: TestRequest, body: &Value) -> TestRequest {
 
 #[laravel::test(app = common::create)]
 async fn conformance_kit_passes(app: Application) {
-    // The kit drives an axum `Router` directly. Its unknown-route probe uses a
-    // root path, so every request is moved under `/api`, where the JSON:API
-    // routes and middleware live.
-    let laravel = app.clone().into_router();
-    let router = axum::Router::new().fallback_service(tower::util::MapRequest::new(
-        laravel,
-        |mut request: axum::http::Request<Body>| {
-            let path = request
-                .uri()
-                .path_and_query()
-                .map_or("/", |p| p.as_str())
-                .to_owned();
-            *request.uri_mut() = format!("/api{path}").parse().expect("a valid URI");
-            request
-        },
-    ));
+    let router = app.clone().into_router();
 
     ConformanceCheck::new(router)
-        .collection("/articles")
-        .resource("/articles/{id}", "1")
+        .collection("/api/articles")
+        .resource("/api/articles/{id}", "1")
+        .unknown_route("/api/__conformance_no_such_route__")
         .create_body(new_article("Notes", "1"))
         .patch_body(serde_json::json!({
             "data": { "type": "articles", "id": "1", "attributes": { "title": "Renamed" } }
@@ -127,6 +112,18 @@ async fn plain_json_body_is_415(app: Application) {
 }
 
 #[laravel::test(app = common::create)]
+async fn unsupported_accept_ext_is_406(app: Application) {
+    app.get("/api/articles")
+        .header(
+            "accept",
+            "application/vnd.api+json; ext=\"https://example.com/ext/unknown\"",
+        )
+        .await
+        .assert_status(406)
+        .assert_header("content-type", JSON_API);
+}
+
+#[laravel::test(app = common::create)]
 async fn bracket_query_reaches_extractor(app: Application) {
     // `"ab"` is not the first article, so an ignored filter returns `"a b"`.
     app.get("/api/articles?filter[title]=ab")
@@ -192,8 +189,10 @@ async fn unknown_include_is_400(app: Application) {
     assert!(body["errors"].is_array(), "{body}");
     let detail = body["errors"][0]["detail"].as_str().unwrap_or_default();
     assert!(detail.contains("bogus"), "{body}");
-    // The crates don't set `source.parameter` for an unknown include yet.
-    assert!(body["errors"][0]["source"]["parameter"].is_null(), "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["parameter"], "include",
+        "{body}"
+    );
 }
 
 #[laravel::test(app = common::create)]

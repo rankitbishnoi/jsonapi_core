@@ -27,15 +27,6 @@ pub fn json_api_error(error: JsonApiError) -> laravel::Error {
     laravel::Error::new(error.status(), error)
 }
 
-/// The base for resource `self` links: the `APP_URL` origin plus the `/api`
-/// prefix that Laravel puts on the `api` routes.
-///
-/// Pagination links need the origin alone, because `links_with_base` appends
-/// the request path, which already starts with `/api`.
-pub fn api_base(base: &str) -> String {
-    format!("{base}/api")
-}
-
 /// Map Laravel validation errors to a JSON:API `422` document, one error per
 /// message, each with a `source.pointer`.
 ///

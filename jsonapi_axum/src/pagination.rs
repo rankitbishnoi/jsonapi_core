@@ -54,9 +54,20 @@ pub fn pagination_links(uri: &Uri, strategy: PageStrategy, total: Option<u64>) -
 /// [`BaseUrl`](crate::BaseUrl)) so the generated `first`/`prev`/`next`/`last`
 /// links carry the same host as [`resource_self`](jsonapi_core::resource_self).
 ///
-/// The link base becomes `{base}{path}` (a trailing slash on `base` is trimmed,
-/// matching `resource_self`). Query parameters are preserved exactly as in
-/// [`pagination_links`].
+/// `base` is the same value you give `resource_self`: the origin plus any mount
+/// prefix. The link base is `{base}{path}`, except that a prefix already at the
+/// start of the request path is not repeated. A trailing slash on `base` is
+/// trimmed. Query parameters are preserved exactly as in [`pagination_links`].
+///
+/// | `base` | request path | link base |
+/// |---|---|---|
+/// | `https://h` | `/api/articles` | `https://h/api/articles` |
+/// | `https://h/api` | `/api/articles` | `https://h/api/articles` |
+/// | `https://h/v1` | `/articles` | `https://h/v1/articles` |
+/// | `https://h/ap` | `/api/x` | `https://h/ap/api/x` |
+///
+/// The prefix matches whole path segments only, which is why the last row is
+/// not collapsed.
 ///
 /// ```no_run
 /// use http::Uri;
@@ -83,10 +94,29 @@ pub fn pagination_links_with_base(
     build_links(&base_path(base, uri), uri, strategy, total)
 }
 
-/// `{base}{path}` with a trailing slash on `base` trimmed (as `resource_self`).
+/// Join `base` and the request path without repeating a mount prefix.
+///
+/// A trailing slash on `base` is trimmed (as `resource_self` does). If the
+/// path of `base` (everything after the origin) is non-empty and the request
+/// path equals it or continues it at a `/`, the result is the origin plus the
+/// request path. Otherwise it is `base` plus the request path.
 fn base_path(base: &str, uri: &Uri) -> String {
     let base = base.strip_suffix('/').unwrap_or(base);
-    format!("{base}{}", uri.path())
+    let path = uri.path();
+    let origin_end = base.find("://").map_or(0, |i| {
+        base[i + 3..].find('/').map_or(base.len(), |j| i + 3 + j)
+    });
+    let (origin, prefix) = base.split_at(origin_end);
+    let prefix = prefix.trim_end_matches('/');
+    let repeats_prefix = !prefix.is_empty()
+        && path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    if repeats_prefix {
+        format!("{origin}{path}")
+    } else {
+        format!("{base}{path}")
+    }
 }
 
 /// Shared body: build the links off `base_path`, preserving `uri`'s non-`page`
@@ -232,9 +262,11 @@ impl<K: strategy::Kind, const DEFAULT: u64, const MAX: u64> PageParams<K, DEFAUL
         build_links(self.uri.path(), &self.uri, K::strategy(self.window), total)
     }
 
-    /// Like [`links`](Self::links), prefixing the app-configured `base`.
-    /// The path already carries any `Router::nest` mount prefix, so `base`
-    /// should be the origin only (e.g. `https://api.example.com`).
+    /// Like [`links`](Self::links), prefixing the app-configured `base`. Pass
+    /// the same value you give `resource_self`: origin plus mount prefix. A
+    /// prefix that the base and the request path both carry is not repeated, so
+    /// `https://h/api` with `/api/articles` gives `https://h/api/articles`.
+    /// See [`pagination_links_with_base`].
     #[must_use]
     pub fn links_with_base(&self, base: &str, total: Option<u64>) -> Links {
         pagination_links_with_base(base, &self.uri, K::strategy(self.window), total)
@@ -292,9 +324,11 @@ impl<const DEFAULT: u64, const MAX: u64> CursorParams<DEFAULT, MAX> {
         self.build(self.uri.path(), next, prev)
     }
 
-    /// Like [`links`](Self::links), prefixing the app-configured `base`.
-    /// The path already carries any `Router::nest` mount prefix, so `base`
-    /// should be the origin only (e.g. `https://api.example.com`).
+    /// Like [`links`](Self::links), prefixing the app-configured `base`. Pass
+    /// the same value you give `resource_self`: origin plus mount prefix. A
+    /// prefix that the base and the request path both carry is not repeated, so
+    /// `https://h/api` with `/api/articles` gives `https://h/api/articles`.
+    /// See [`pagination_links_with_base`].
     #[must_use]
     pub fn links_with_base(&self, base: &str, next: Option<String>, prev: Option<String>) -> Links {
         self.build(&base_path(base, &self.uri), next, prev)
@@ -450,5 +484,70 @@ mod tests {
             None,
         );
         assert!(link_str(&links, "self").starts_with("/articles?page[offset]=0"));
+    }
+
+    fn next_with_base(base: &str, uri: &str) -> String {
+        let uri: Uri = uri.parse().unwrap();
+        let links = pagination_links_with_base(
+            base,
+            &uri,
+            PageStrategy::PageNumber { number: 1, size: 1 },
+            Some(3),
+        );
+        link_str(&links, "next")
+    }
+
+    #[test]
+    fn base_with_mount_prefix_is_not_doubled() {
+        let next = next_with_base("https://h/api", "/api/articles?page[number]=1&page[size]=2");
+        assert!(next.starts_with("https://h/api/articles?"), "{next}");
+        assert!(!next.contains("/api/api"), "{next}");
+    }
+
+    #[test]
+    fn base_with_trailing_slash_and_prefix() {
+        let next = next_with_base(
+            "https://h/api/",
+            "/api/articles?page[number]=1&page[size]=2",
+        );
+        assert!(next.starts_with("https://h/api/articles?"), "{next}");
+        assert!(!next.contains("/api/api"), "{next}");
+    }
+
+    #[test]
+    fn base_prefix_matches_whole_segments_only() {
+        let next = next_with_base("https://h/ap", "/api/x?page[number]=1&page[size]=1");
+        assert!(next.starts_with("https://h/ap/api/x?"), "{next}");
+    }
+
+    #[test]
+    fn base_path_for_proxy_stripped_prefix() {
+        let next = next_with_base("https://h/v1", "/articles?page[number]=1&page[size]=1");
+        assert!(next.starts_with("https://h/v1/articles?"), "{next}");
+    }
+
+    #[test]
+    fn origin_only_base_unchanged() {
+        let next = next_with_base("https://h", "/api/articles?page[number]=1&page[size]=1");
+        assert!(next.starts_with("https://h/api/articles?"), "{next}");
+    }
+
+    #[test]
+    fn base_equal_to_path() {
+        let next = next_with_base("https://h/api", "/api?page[number]=1&page[size]=1");
+        assert!(next.starts_with("https://h/api?"), "{next}");
+    }
+
+    #[test]
+    fn cursor_links_with_base_do_not_double_prefix() {
+        let params = CursorParams::<20, 100> {
+            page: CursorPage::default(),
+            size: 5,
+            uri: "/api/articles?page[size]=5".parse().unwrap(),
+        };
+        let links = params.links_with_base("https://h/api", Some("abc".into()), None);
+        let next = link_str(&links, "next");
+        assert!(next.starts_with("https://h/api/articles?"), "{next}");
+        assert!(!next.contains("/api/api"), "{next}");
     }
 }

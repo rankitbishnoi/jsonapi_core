@@ -2,7 +2,8 @@
 //! and a resource route, and it probes the protocol-level behaviours every
 //! JSON:API server should get right (content negotiation, query validation,
 //! error documents, `Vary`). Checks whose inputs you did not supply are
-//! skipped, never failed.
+//! skipped, never failed. If the app serves JSON:API under a prefix, set the
+//! unknown-route probe path with [`ConformanceCheck::unknown_route`].
 //!
 //! ```no_run
 //! use axum::Router;
@@ -49,7 +50,9 @@ pub enum Check {
     MalformedBody,
     /// `PATCH` whose `data.id` differs from the URL id is `409`.
     PatchIdMismatch,
-    /// An unknown route is a `404` JSON:API errors document.
+    /// An unknown route is a `404` JSON:API errors document. Probes
+    /// `/__conformance_no_such_route__` unless
+    /// [`ConformanceCheck::unknown_route`] sets another path.
     UnknownRoute,
     /// A successful `GET` carries a JSON:API `Content-Type`.
     SuccessContentType,
@@ -78,6 +81,7 @@ pub struct ConformanceCheck {
     resource: Option<(String, String)>,
     create_body: Option<Value>,
     patch_body: Option<Value>,
+    unknown_route: String,
     skipped: HashSet<Check>,
 }
 
@@ -90,6 +94,7 @@ impl ConformanceCheck {
             resource: None,
             create_body: None,
             patch_body: None,
+            unknown_route: UNKNOWN_ROUTE.to_owned(),
             skipped: HashSet::new(),
         }
     }
@@ -119,6 +124,30 @@ impl ConformanceCheck {
     /// A valid patch document; the kit overwrites `data.id` itself.
     pub fn patch_body(mut self, body: Value) -> Self {
         self.patch_body = Some(body);
+        self
+    }
+
+    /// The path the [`Check::UnknownRoute`] probe requests. Defaults to
+    /// `/__conformance_no_such_route__`.
+    ///
+    /// Set this when the app serves JSON:API under a prefix and only that
+    /// prefix has the JSON:API fallback, so the default root path would get
+    /// the framework's plain `404`.
+    ///
+    /// ```no_run
+    /// # use axum::Router;
+    /// # use jsonapi_axum::testing::ConformanceCheck;
+    /// # async fn run(app: Router) {
+    /// ConformanceCheck::new(app)
+    ///     .collection("/api/articles")
+    ///     .unknown_route("/api/__conformance_no_such_route__")
+    ///     .run()
+    ///     .await
+    ///     .assert_passed();
+    /// # }
+    /// ```
+    pub fn unknown_route(mut self, path: &str) -> Self {
+        self.unknown_route = path.to_owned();
         self
     }
 
@@ -175,7 +204,7 @@ impl ConformanceCheck {
                 (None, _) => return Probe::Missing("no resource route configured".to_owned()),
                 (_, None) => return Probe::Missing("no patch body configured".to_owned()),
             },
-            Check::UnknownRoute => self.unknown_route().await,
+            Check::UnknownRoute => self.check_unknown_route().await,
             Check::SuccessContentType => match need_collection() {
                 Ok(path) => self.success_content_type(path).await,
                 Err(reason) => return Probe::Missing(reason),
@@ -249,8 +278,8 @@ impl ConformanceCheck {
         expect_status(&response, 409, "PATCH with a mismatched data.id")
     }
 
-    async fn unknown_route(&self) -> Result<(), String> {
-        let response = self.send(TestRequest::get(UNKNOWN_ROUTE)).await;
+    async fn check_unknown_route(&self) -> Result<(), String> {
+        let response = self.send(TestRequest::get(&self.unknown_route)).await;
         expect_status(&response, 404, "GET of an unknown route")?;
         expect_json_api_content_type(&response)?;
         if first_error(&response).is_some() {

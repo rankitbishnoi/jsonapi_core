@@ -133,12 +133,11 @@ path never reaches it. `routes.rs` adds a fallback that returns
 `jsonapi_axum::not_found`, and `unknown_api_route_is_json_api_404` checks it.
 
 `NormalizeErrorsLayer` rewrites non-JSON:API error responses from inside the
-group, such as a `Throttle` 429, into JSON:API documents. From its code
-(`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the
-folded body), a 429 would lose its `Retry-After` and `X-RateLimit-*` headers and
-carry Laravel's JSON body in `detail`. This has not been observed with Laravel's
-`Throttle`, which is not in the `api` group (see
-[Known gaps](#known-gaps-and-upstream-issues)).
+group, such as a `Throttle` 429, into JSON:API documents. The layer keeps the
+inner response's headers, so a 429 keeps its `Retry-After` and `X-RateLimit-*`,
+and it uses the string `message` of Laravel's JSON body as `detail`. This comes
+from the layer's unit tests, not from a run with Laravel's `Throttle`, which is
+not in the `api` group (see [Known gaps](#known-gaps-and-upstream-issues)).
 
 A 405 and a 413 are different. Laravel renders them outside the `api` group,
 through an error type that is private, so neither the layer nor an error
@@ -155,8 +154,8 @@ Laravel owns the state type, so there is no place for the `FromRef` impls that
 [Apps without state](./axum-extractors-responders.md#apps-without-state) section
 describes the two patterns. The example applies them like this.
 
-The base URL comes from `APP_URL` and is added as an extension on the `api`
-group (the last layer in the snippet above). Handlers read it with
+The base URL is `APP_URL` plus `/api`, the prefix of the `api` routes. It is
+added as an extension on the `api` group (the last layer in the snippet above). Handlers read it with
 `Extension<BaseUrl>`. `pagination_links_use_app_url` checks that pagination links
 start with `APP_URL`.
 
@@ -175,19 +174,18 @@ The type registry is a Laravel service, registered once:
 Source: `examples/laravel/src/app.rs`. Handlers take it as `Inject<TypeRegistry>`
 and pass it to `JsonApiQueryValidated::from_query`, as in the `index` snippet
 above. An unknown include path then answers `400`; `unknown_include_is_400`
-checks that the detail names the bad path. The crates do not set
-`source.parameter` for it yet, and the test asserts it is `null`.
+checks that the detail names the bad path and that `source.parameter` is
+`"include"`.
 
-`links_with_base` wants the origin alone, but `resource_self_links` needs the
-`/api` prefix as well, so the example has a small helper:
+That one value serves `resource_self_links` and `links_with_base`. The request
+path already starts with `/api`, and the pagination builders do not repeat a
+prefix that the base carries too. The value is built in `src/app.rs`:
 
 ```rust,ignore
-pub fn api_base(base: &str) -> String {
-    format!("{base}/api")
-}
+let base = BaseUrl(format!("{}/api", config.app.url.trim_end_matches('/')));
 ```
 
-Source: `examples/laravel/src/respond.rs`.
+Source: `examples/laravel/src/app.rs`.
 
 ## Models versus resources
 
@@ -245,7 +243,8 @@ optional because a create request leaves it out; `author` is optional because a
 `PATCH` may leave it out, and `store` rejects a create without one. A `PATCH`
 that carries `author` gets a `403` with the pointer `/data/relationships/author`,
 because the example doesn't change an article's author
-(`update_with_author_is_403`).
+(`update_with_author_is_403`). For what an absent, `null` and present
+`author` each mean, see [Optional relationships](./relationships.md#optional-relationships).
 
 Generating the resources from the models is not possible yet; see
 [Known gaps](#known-gaps-and-upstream-issues).
@@ -343,27 +342,16 @@ prototype of something a `jsonapi_laravel` adapter would own.
 ## Testing with the conformance kit
 
 `jsonapi_axum::testing::ConformanceCheck` drives an axum `Router`. The test
-turns the Laravel application into a router, moves every request under `/api`,
-where the routes and middleware live, and runs the kit:
+turns the Laravel application into a router and points the kit at the `/api`
+paths, including the unknown-route probe:
 
 ```rust,ignore
-let laravel = app.clone().into_router();
-let router = axum::Router::new().fallback_service(tower::util::MapRequest::new(
-    laravel,
-    |mut request: axum::http::Request<Body>| {
-        let path = request
-            .uri()
-            .path_and_query()
-            .map_or("/", |p| p.as_str())
-            .to_owned();
-        *request.uri_mut() = format!("/api{path}").parse().expect("a valid URI");
-        request
-    },
-));
+let router = app.clone().into_router();
 
 ConformanceCheck::new(router)
-    .collection("/articles")
-    .resource("/articles/{id}", "1")
+    .collection("/api/articles")
+    .resource("/api/articles/{id}", "1")
+    .unknown_route("/api/__conformance_no_such_route__")
     .create_body(new_article("Notes", "1"))
     .patch_body(serde_json::json!({
         "data": { "type": "articles", "id": "1", "attributes": { "title": "Renamed" } }
@@ -373,10 +361,9 @@ ConformanceCheck::new(router)
     .assert_passed();
 ```
 
-Source: `examples/laravel/tests/api.rs`, `conformance_kit_passes`. The kit's
-unknown-route probe uses a root path, which is why the rewrite is needed. Each
-test gets a fresh in-memory SQLite database. See
-[Testing axum Handlers](./axum-testing.md) for the kit itself.
+Source: `examples/laravel/tests/api.rs`, `conformance_kit_passes`. Each test gets a
+fresh in-memory SQLite database. See [Testing axum Handlers](./axum-testing.md)
+for the kit itself.
 
 ## Known gaps and upstream issues
 
@@ -385,7 +372,6 @@ These match the Known gaps in the example's README.
 | Gap | Detail |
 |-----|--------|
 | 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) |
-| 429 from `Throttle` may lose headers | Read from `NormalizeErrorsLayer`'s code (`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the folded body), not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| Unsupported `ext` in `Accept` | `jsonapi_core` drops an `Accept` `ext` it does not support and answers with the plain media type; JSON:API 1.1 asks for `406`. Not yet decided in this repository. |
+| 429 from `Throttle` is not observed | `NormalizeErrorsLayer` keeps `Retry-After` and `X-RateLimit-*` and uses Laravel's `message` as `detail` (covered by its unit tests), but this was not observed with Laravel's `Throttle`, which is not in the `api` group. |
 | Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) |
 | No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) |

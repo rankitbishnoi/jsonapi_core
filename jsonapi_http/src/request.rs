@@ -38,13 +38,57 @@ pub fn check_content_type(headers: &HeaderMap) -> Result<JsonApiMediaType, Error
     validate_content_type(text)
 }
 
+/// Like [`check_content_type`], and also rejects a `Content-Type` whose `ext`
+/// parameter names an extension URI that is not in `server_ext`.
+///
+/// JSON:API 1.1 requires `415 Unsupported Media Type` when the request media
+/// type is modified by an `ext` the server does not support, so an unadvertised
+/// URI yields an [`Error::MediaTypeMismatch`] whose `got` names the offending
+/// header value (which [`status_for`](crate::status_for) maps to `415`).
+/// `profile` parameters in `Content-Type` are ignored.
+///
+/// The body extractors do not know the server's advertised extensions, so this
+/// rule is enforced by [`ContentTypeLayer::ext`](crate::layer::ContentTypeLayer::ext)
+/// and [`JsonApiLayer::ext`](crate::layer::JsonApiLayer::ext), not by them.
+pub fn check_content_type_with_ext(
+    headers: &HeaderMap,
+    server_ext: &[&str],
+) -> Result<JsonApiMediaType, Error> {
+    let media = check_content_type(headers)?;
+    if media
+        .ext
+        .iter()
+        .all(|uri| server_ext.contains(&uri.as_str()))
+    {
+        return Ok(media);
+    }
+    let got = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let expected = if server_ext.is_empty() {
+        format!("{JSON_API_MEDIA_TYPE} with no ext")
+    } else {
+        format!(
+            "{JSON_API_MEDIA_TYPE} with only supported ext URIs [{}]",
+            server_ext.join(" ")
+        )
+    };
+    Err(Error::MediaTypeMismatch { expected, got })
+}
+
 /// Negotiate a response media type from the request `Accept` header
-/// (reusing [`jsonapi_core::negotiate_accept`]), intersecting the client's
-/// request with the server's advertised `server_ext` / `server_profile`.
+/// (reusing [`jsonapi_core::negotiate_accept`]) against the server's
+/// advertised `server_ext` / `server_profile`: every requested `ext` must be
+/// advertised, while requested `profile` URIs are intersected.
 ///
 /// A missing `Accept` header means the client accepts anything, so a plain
 /// `application/vnd.api+json` media type is returned. A present-but-unacceptable
-/// header yields an [`Error`] that maps to `406 Not Acceptable`.
+/// header yields an [`Error`] that maps to `406 Not Acceptable`. That includes a
+/// JSON:API entry that asks for an `ext` the server does not advertise, unless
+/// another entry or a wildcard in the same header is acceptable. Requested
+/// `profile` URIs the server does not advertise are dropped.
 pub fn negotiate(
     headers: &HeaderMap,
     server_ext: &[&str],
@@ -115,6 +159,41 @@ mod tests {
         assert!(matches!(err, Error::MediaTypeMismatch { got, .. } if got == "(missing)"));
     }
 
+    const ATOMIC: &str = "https://jsonapi.org/ext/atomic";
+
+    #[test]
+    fn check_content_type_with_ext_rejects_unadvertised_ext() {
+        let headers = headers_with(
+            header::CONTENT_TYPE,
+            &format!("{JSON_API_MEDIA_TYPE}; ext=\"{ATOMIC}\""),
+        );
+        let err = check_content_type_with_ext(&headers, &[]).unwrap_err();
+        assert!(
+            matches!(&err, Error::MediaTypeMismatch { got, .. } if got.contains(ATOMIC)),
+            "got: {err:?}"
+        );
+        // A partly supported list is still rejected.
+        let headers = headers_with(
+            header::CONTENT_TYPE,
+            &format!("{JSON_API_MEDIA_TYPE}; ext=\"{ATOMIC} https://other/ext\""),
+        );
+        let err = check_content_type_with_ext(&headers, &[ATOMIC]).unwrap_err();
+        assert!(matches!(err, Error::MediaTypeMismatch { .. }));
+    }
+
+    #[test]
+    fn check_content_type_with_ext_accepts_advertised_ext() {
+        let headers = headers_with(
+            header::CONTENT_TYPE,
+            &format!("{JSON_API_MEDIA_TYPE}; ext=\"{ATOMIC}\""),
+        );
+        let media = check_content_type_with_ext(&headers, &[ATOMIC]).unwrap();
+        assert_eq!(media.ext, vec![ATOMIC.to_string()]);
+        // No ext at all is fine with an empty server list.
+        let plain = headers_with(header::CONTENT_TYPE, JSON_API_MEDIA_TYPE);
+        assert!(check_content_type_with_ext(&plain, &[]).is_ok());
+    }
+
     #[test]
     fn negotiate_absent_accept_yields_plain() {
         let media = negotiate(&HeaderMap::new(), &[], &[]).unwrap();
@@ -135,13 +214,22 @@ mod tests {
     }
 
     #[test]
-    fn negotiate_intersects_requested_ext_with_server_capabilities() {
-        // Client requests two extensions; the server advertises only one, so the
-        // negotiated media type carries just the supported one (the other is
-        // dropped, not an error).
+    fn negotiate_rejects_ext_the_server_does_not_advertise() {
+        // The client requires an extension the server lacks: 406, not a silent
+        // downgrade to a response the client did not ask for.
         let headers = headers_with(
             header::ACCEPT,
             "application/vnd.api+json; ext=\"https://srv/ext https://other/ext\"",
+        );
+        let err = negotiate(&headers, &["https://srv/ext"], &[]).unwrap_err();
+        assert!(matches!(err, Error::AllMediaTypesUnsupportedParams));
+    }
+
+    #[test]
+    fn negotiate_keeps_requested_ext_the_server_advertises() {
+        let headers = headers_with(
+            header::ACCEPT,
+            "application/vnd.api+json; ext=\"https://srv/ext\"",
         );
         let media = negotiate(&headers, &["https://srv/ext"], &[]).unwrap();
         assert_eq!(media.ext, vec!["https://srv/ext"]);

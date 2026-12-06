@@ -116,13 +116,21 @@ let app = router.layer(
 );
 ```
 
+The same list feeds the `Content-Type` check: a request whose `Content-Type`
+carries an `ext` URI that is not listed is rejected with `415`, as JSON:API 1.1
+requires. A router that serves Atomic Operations must therefore advertise the
+atomic URI (`.ext([ATOMIC_EXT_URI])`, as above); `JsonApiLayer::new()` alone
+answers `415` to an atomic request. `ContentTypeLayer::ext(..)` does the same for
+the content-type guard on its own.
+
 The negotiated [`JsonApiMediaType`] is placed in the request extensions. A
 responder cannot see the request, so to echo the negotiated `ext` / `profile`
 back on the response `Content-Type` a handler reads it (via the
 [`NegotiatedMediaType`](./axum-extractors-responders.md) extractor, or
 `axum::Extension<JsonApiMediaType>`) and passes it to
-`JsonApiResponse::media_type`. Requested URIs the server did not advertise are
-dropped rather than rejected.
+`JsonApiResponse::media_type`. Requested `ext` URIs the server did not advertise
+make that `Accept` entry unacceptable (`406` unless another entry or a wildcard
+is acceptable); unadvertised `profile` URIs are dropped.
 
 ## Normalizing non-JSON:API errors
 
@@ -134,8 +142,11 @@ helpers make those spec-shaped too:
   document for any unmatched route.
 - **`NormalizeErrorsLayer`** — rewrites any `>= 400` response whose
   `Content-Type` is not `application/vnd.api+json` into a JSON:API error
-  document with the same status, folding the original body into `detail`.
-  Responses that are already JSON:API pass through untouched.
+  document with the same status. It keeps the inner response's headers
+  (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`) except `Content-*`,
+  `Transfer-Encoding`, `ETag` and `Last-Modified`, and uses a JSON body's string
+  `message` as `detail` (any other body becomes its trimmed text). Responses that
+  are already JSON:API pass through untouched.
 
 ```rust,ignore
 use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, not_found};
