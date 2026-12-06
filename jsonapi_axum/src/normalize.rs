@@ -38,7 +38,9 @@
 //! The layer has no timer: a slow inner body holds the request until it ends or
 //! hits the size cap. Add `tower_http::timeout::TimeoutLayer` outside (after,
 //! in `.layer` order) `NormalizeErrorsLayer`, so the timeout covers the body
-//! read; or use `ResponseBodyTimeoutLayer`.
+//! read; or use `ResponseBodyTimeoutLayer`. The timeout's own `408` has an
+//! empty, non-JSON:API body; add a second `NormalizeErrorsLayer` outside the
+//! timeout to shape it too.
 //!
 //! The reusable status→document synthesis lives in
 //! [`jsonapi_http::error_response_for_status`]; this module only wires it into

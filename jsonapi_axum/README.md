@@ -306,6 +306,8 @@ status, and `not_found` is a `Router::fallback` that answers `404` as one.
   is on.
 - It has no timer. Add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
   `NormalizeErrorsLayer`, so the timeout covers the body read; or use `ResponseBodyTimeoutLayer`.
+  The timeout's own `408` has an empty, non-JSON:API body; add a second `NormalizeErrorsLayer`
+  outside the timeout to shape it too.
 
 ### Correlation / request ids
 
