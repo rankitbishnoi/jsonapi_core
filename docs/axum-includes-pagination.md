@@ -156,7 +156,7 @@ async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
 
 `OffsetParams` (`page[offset]` / `page[limit]`) has the same `window` / `links` /
 `links_with_base` methods. `CursorParams` exposes `page()` (the parsed
-`CursorPage`) and `size()`, and builds links from the cursors you computed:
+`CursorPage`, whose `size` is already clamped to `1..=MAX`) and `size()`, and builds links from the cursors you computed:
 `links(next, prev)` / `links_with_base(base, next, prev)`. It is stateless and
 does not set the cursor-profile media type; your handler does.
 

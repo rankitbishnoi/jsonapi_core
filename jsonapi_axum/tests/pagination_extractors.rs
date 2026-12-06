@@ -198,3 +198,18 @@ async fn cursor_links_keep_the_nest_prefix() {
     assert!(next.starts_with("/api/articles/cursor?"), "{next}");
     assert!(next.contains("page[size]=10"), "{next}");
 }
+
+#[tokio::test]
+async fn offset_u64_max_is_not_a_panic() {
+    let (status, json) =
+        fetch("/things/offset?page[offset]=18446744073709551615&page[limit]=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["limit"], 1);
+}
+
+#[tokio::test]
+async fn page_number_u64_max_has_no_next() {
+    let (status, json) = fetch("/things?page[number]=18446744073709551615").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(json["links"].get("next").is_none(), "{json}");
+}

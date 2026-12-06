@@ -48,8 +48,8 @@ impl CursorPage {
         })
     }
 
-    /// Clamp `size` into `1..=max_size`, substituting `default_size` when
-    /// absent, and return a copy with `size` set. Cursors are carried through.
+    /// The page size to use: `size` (or `default_size` when absent) clamped
+    /// into `1..=max_size`. Cursors stay on `self`.
     ///
     /// Uses the same clamping as [`OffsetPage::resolve`] and
     /// [`PageNumberPage::resolve`], closing the unbounded-`page[size]` footgun.
@@ -57,16 +57,13 @@ impl CursorPage {
     /// ```
     /// # use jsonapi_core::CursorPage;
     /// let mut page = CursorPage::default();
+    /// assert_eq!(page.resolve_size(20, 100), 20);
     /// page.size = Some(1_000);
-    /// assert_eq!(page.resolve(20, 100).size, Some(100));
+    /// assert_eq!(page.resolve_size(20, 100), 100);
     /// ```
     #[must_use]
-    pub fn resolve(&self, default_size: u64, max_size: u64) -> CursorPage {
-        CursorPage {
-            size: Some(clamp_limit(self.size.unwrap_or(default_size), max_size)),
-            after: self.after.clone(),
-            before: self.before.clone(),
-        }
+    pub fn resolve_size(&self, default_size: u64, max_size: u64) -> u64 {
+        clamp_limit(self.size.unwrap_or(default_size), max_size)
     }
 }
 
@@ -242,7 +239,7 @@ impl OffsetPage {
     pub fn resolve(&self, default_limit: u64, max_limit: u64) -> PageWindow {
         let limit = clamp_limit(self.limit.unwrap_or(default_limit), max_limit);
         PageWindow {
-            number: self.offset / limit + 1,
+            number: (self.offset / limit).saturating_add(1),
             offset: self.offset,
             limit,
         }
@@ -503,8 +500,8 @@ impl<'a> PaginationLinks<'a> {
             Some(last) => number < last,
             None => true,
         };
-        if has_next {
-            links.insert("next", Some(Link::String(self.url(&page(number + 1)))));
+        if has_next && let Some(next) = number.checked_add(1) {
+            links.insert("next", Some(Link::String(self.url(&page(next)))));
         }
 
         if let Some(last) = last_number {
@@ -535,6 +532,54 @@ impl<'a> PaginationLinks<'a> {
 mod tests {
     use super::*;
     use crate::Query;
+
+    #[test]
+    fn cursor_resolve_size_clamps_and_defaults() {
+        let mut p = CursorPage::default();
+        assert_eq!(p.resolve_size(20, 100), 20);
+        p.size = Some(1_000);
+        assert_eq!(p.resolve_size(20, 100), 100);
+        p.size = Some(0);
+        assert_eq!(p.resolve_size(20, 100), 1);
+        assert_eq!(CursorPage::default().resolve_size(20, 0), 1);
+    }
+
+    #[test]
+    fn offset_resolve_at_u64_max_does_not_overflow() {
+        let w = OffsetPage {
+            offset: u64::MAX,
+            limit: Some(1),
+        }
+        .resolve(20, 100);
+        assert_eq!((w.offset, w.limit, w.number), (u64::MAX, 1, u64::MAX));
+    }
+
+    #[test]
+    fn links_at_u64_max_do_not_overflow() {
+        let links = PaginationLinks::new(
+            "/a",
+            PageStrategy::PageNumber {
+                number: u64::MAX,
+                size: 1,
+            },
+        )
+        .build();
+        assert!(!links.contains("next"));
+        assert!(links.contains("prev"));
+        let links = PaginationLinks::new("/a", PageStrategy::PageNumber { number: 1, size: 1 })
+            .total(u64::MAX)
+            .build();
+        assert!(links.contains("last"));
+        let links = PaginationLinks::new(
+            "/a",
+            PageStrategy::Offset {
+                offset: u64::MAX,
+                limit: 5,
+            },
+        )
+        .build();
+        assert!(links.contains("self"));
+    }
 
     #[test]
     fn profile_constant_is_the_ethanresnick_uri() {
@@ -700,18 +745,16 @@ mod tests {
     }
 
     #[test]
-    fn cursor_resolve_clamps_size() {
+    fn cursor_resolve_size_ignores_cursors() {
         let page = |size| CursorPage {
             size,
             after: Some("a".into()),
             before: None,
         };
-        assert_eq!(page(Some(0)).resolve(20, 100).size, Some(1));
-        assert_eq!(page(None).resolve(20, 100).size, Some(20));
-        assert_eq!(page(Some(500)).resolve(20, 100).size, Some(100));
-        assert_eq!(page(Some(7)).resolve(20, 100).size, Some(7));
-        // Cursors are carried through unchanged.
-        assert_eq!(page(None).resolve(20, 100).after.as_deref(), Some("a"));
+        assert_eq!(page(Some(0)).resolve_size(20, 100), 1);
+        assert_eq!(page(None).resolve_size(20, 100), 20);
+        assert_eq!(page(Some(500)).resolve_size(20, 100), 100);
+        assert_eq!(page(Some(7)).resolve_size(20, 100), 7);
     }
 
     #[test]

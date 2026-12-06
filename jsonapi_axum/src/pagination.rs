@@ -362,10 +362,10 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let query = parsed_query(parts)?;
-        let page = CursorPage::from_query(&query)
-            .map_err(|err| JsonApiError::from_core(&err))?
-            .resolve(DEFAULT, MAX);
-        let size = page.size.unwrap_or(DEFAULT.clamp(1, MAX.max(1)));
+        let mut page =
+            CursorPage::from_query(&query).map_err(|err| JsonApiError::from_core(&err))?;
+        let size = page.resolve_size(DEFAULT, MAX);
+        page.size = Some(size);
         Ok(Self {
             page,
             size,

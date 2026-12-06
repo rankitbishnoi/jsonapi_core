@@ -55,8 +55,22 @@ Changes for core `1.1.0`.
   name to its wire member name (after `rename` / `case`) and say whether it is
   an attribute or a relationship. `jsonapi_axum`'s `JsonApiValidated<T>` uses
   them to build its error pointers.
-- `jsonapi_core`: `CursorPage::resolve(default_size, max_size)` clamps
-  `page[size]` like `OffsetPage::resolve` / `PageNumberPage::resolve`.
+- `jsonapi_core`: `CursorPage::resolve_size(default_size, max_size) -> u64`
+  clamps `page[size]` into `1..=max_size` like `OffsetPage::resolve` /
+  `PageNumberPage::resolve`.
+
+### Fixed
+
+- `jsonapi_core`: `OffsetPage::resolve` and page-number `next` links saturate
+  instead of overflowing on `u64::MAX` page values (debug builds panicked,
+  release builds wrapped).
+
+### Upgrading from core 1.0
+
+- `OffsetPage::resolve` and `PaginationLinks` no longer panic (debug) or wrap
+  (release) on `u64::MAX` values: `PageWindow::number` saturates at
+  `u64::MAX`, and a page-number `next` link is omitted when `number + 1` would
+  not fit.
 
 ## [http-Unreleased]
 
@@ -248,6 +262,10 @@ Changes for http `0.5.0`.
 
 ### Fixed
 
+- `jsonapi_axum`: `OffsetParams` and `PageNumberParams` no longer panic (debug)
+  or wrap (release) on `page[offset]` / `page[number]` of `u64::MAX`, and
+  `CursorParams::page()` now carries the clamped size
+  (`page().size == Some(size())`).
 - `jsonapi_axum`: `JsonApiTestResponse::assert_json_api_content_type` (feature
   `testing`) compares the media-type essence exactly (case-insensitively,
   parameters ignored) instead of a prefix match, so `application/vnd.api+jsonx`
