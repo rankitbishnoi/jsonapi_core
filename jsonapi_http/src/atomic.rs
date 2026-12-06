@@ -32,7 +32,9 @@ fn is_scoped(pointer: &str) -> bool {
 /// - `""` becomes [`operation_pointer`]`(idx)`.
 /// - A pointer starting with `/` gets [`operation_pointer`]`(idx)` prepended.
 /// - A pointer already at or under `/atomic:operations` is left alone.
-/// - A member with no `source`, or a `source` without `pointer`, gets
+/// - A `source` that already has `parameter` or `header` is left alone: it
+///   names a query parameter or header, not a place in the body.
+/// - Any other member, with no `source` or a `source` without `pointer`, gets
 ///   `source.pointer` set to [`operation_pointer`]`(idx)`; other `source`
 ///   members are kept.
 ///
@@ -56,6 +58,9 @@ pub fn scope_error_pointers(document: &mut Value, idx: usize) -> bool {
         let Some(source) = source.as_object_mut() else {
             continue;
         };
+        if source.contains_key("parameter") || source.contains_key("header") {
+            continue;
+        }
         let scoped = match source.get("pointer").and_then(Value::as_str) {
             None => Some(op.clone()),
             Some("") => Some(op.clone()),
@@ -185,12 +190,30 @@ fn bad_envelope() -> Box<ApiError> {
 /// Maps client-local `lid`s to the server ids assigned while executing an
 /// Atomic Operations request.
 ///
+/// A `lid` is scoped by resource type, as in
+/// [`AtomicRequest::validate_lid_refs`]: `("articles", "a")` and
+/// `("people", "a")` are different entries.
+///
 /// Record each created resource with [`insert`](Self::insert); later
 /// operations then resolve `lid` references with [`resolve`](Self::resolve) or
 /// [`resolve_ref`](Self::resolve_ref).
+///
+/// ```
+/// use jsonapi_core::Identity;
+/// use jsonapi_core::atomic::OperationRef;
+/// use jsonapi_http::atomic::LidMap;
+///
+/// let mut lids = LidMap::new();
+/// lids.insert("articles", "a", "42");
+///
+/// let target = OperationRef::new("articles", Identity::Lid("a".into()));
+/// assert_eq!(lids.resolve_ref(&target).unwrap(), "42");
+/// let other = OperationRef::new("people", Identity::Lid("a".into()));
+/// assert!(lids.resolve_ref(&other).is_err());
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct LidMap {
-    ids: HashMap<String, String>,
+    ids: HashMap<(String, String), String>,
 }
 
 impl LidMap {
@@ -200,16 +223,23 @@ impl LidMap {
         Self::default()
     }
 
-    /// Record that `lid` was assigned `id`. A later insert of the same `lid`
-    /// replaces the earlier one.
-    pub fn insert(&mut self, lid: impl Into<String>, id: impl Into<String>) {
-        self.ids.insert(lid.into(), id.into());
+    /// Record that the resource of `type` with `lid` was assigned `id`. A
+    /// later insert of the same `(type, lid)` replaces the earlier one.
+    pub fn insert(
+        &mut self,
+        r#type: impl Into<String>,
+        lid: impl Into<String>,
+        id: impl Into<String>,
+    ) {
+        self.ids.insert((r#type.into(), lid.into()), id.into());
     }
 
-    /// The id recorded for `lid`, if any.
+    /// The id recorded for `lid` of resource `type`, if any.
     #[must_use]
-    pub fn get(&self, lid: &str) -> Option<&str> {
-        self.ids.get(lid).map(String::as_str)
+    pub fn get(&self, r#type: &str, lid: &str) -> Option<&str> {
+        self.ids
+            .get(&(r#type.to_owned(), lid.to_owned()))
+            .map(String::as_str)
     }
 
     /// Resolve an identifier to a server id: an `id` is returned as is, a
@@ -220,7 +250,7 @@ impl LidMap {
     /// A `lid` with no recorded id is a `400` naming the lid, with no
     /// `source.pointer` (the caller knows where the identifier sat).
     pub fn resolve(&self, identifier: &ResourceIdentifier) -> Result<String, Box<ApiError>> {
-        self.resolve_identity(&identifier.identity, None)
+        self.resolve_identity(&identifier.r#type, &identifier.identity, None)
     }
 
     /// Like [`resolve`](Self::resolve) for an operation `ref`. The error's
@@ -232,11 +262,12 @@ impl LidMap {
     ///
     /// A `lid` with no recorded id is a `400` as described above.
     pub fn resolve_ref(&self, target: &OperationRef) -> Result<String, Box<ApiError>> {
-        self.resolve_identity(&target.identity, Some("/ref/lid"))
+        self.resolve_identity(&target.r#type, &target.identity, Some("/ref/lid"))
     }
 
     fn resolve_identity(
         &self,
+        r#type: &str,
         identity: &Identity,
         pointer: Option<&str>,
     ) -> Result<String, Box<ApiError>> {
@@ -244,7 +275,7 @@ impl LidMap {
             return Ok(id.to_owned());
         }
         let lid = identity.as_lid();
-        if let Some(id) = lid.and_then(|lid| self.get(lid)) {
+        if let Some(id) = lid.and_then(|lid| self.get(r#type, lid)) {
             return Ok(id.to_owned());
         }
         let detail = match lid {
@@ -291,7 +322,7 @@ mod tests {
     fn scope_sets_pointer_when_missing() {
         let mut doc = json!({"errors":[
             {"status":"422"},
-            {"source":{"parameter":"include"}}
+            {"source":{"meta":"x"}}
         ]});
         assert!(scope_error_pointers(&mut doc, 0));
         assert_eq!(
@@ -302,7 +333,35 @@ mod tests {
             doc["errors"][1]["source"]["pointer"],
             "/atomic:operations/0"
         );
-        assert_eq!(doc["errors"][1]["source"]["parameter"], "include");
+        assert_eq!(doc["errors"][1]["source"]["meta"], "x");
+    }
+
+    #[test]
+    fn scope_leaves_parameter_and_header_sources_alone() {
+        let mut doc = json!({"errors":[{"source":{"parameter":"include"}},{"source":{"header":"Accept"}},{}]});
+        assert!(scope_error_pointers(&mut doc, 2));
+        assert!(doc["errors"][0]["source"].get("pointer").is_none());
+        assert!(doc["errors"][1]["source"].get("pointer").is_none());
+        assert_eq!(
+            doc["errors"][2]["source"]["pointer"],
+            "/atomic:operations/2"
+        );
+    }
+
+    #[test]
+    fn lid_map_type_mismatch_is_unknown_lid() {
+        let mut m = LidMap::new();
+        m.insert("articles", "a", "7");
+        assert_eq!(
+            m.resolve(&ResourceIdentifier::with_lid("articles", "a"))
+                .unwrap(),
+            "7"
+        );
+        let err = m
+            .resolve(&ResourceIdentifier::with_lid("people", "a"))
+            .unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("400"));
+        assert_eq!(m.get("people", "a"), None);
     }
 
     #[test]
@@ -457,8 +516,8 @@ mod tests {
     #[test]
     fn lid_map_resolves_known_lid() {
         let mut map = LidMap::new();
-        map.insert("a", "42");
-        assert_eq!(map.get("a"), Some("42"));
+        map.insert("people", "a", "42");
+        assert_eq!(map.get("people", "a"), Some("42"));
         let ident = jsonapi_core::ResourceIdentifier::with_lid("people", "a");
         assert_eq!(map.resolve(&ident).unwrap(), "42");
     }
@@ -495,8 +554,8 @@ mod tests {
     #[test]
     fn lid_map_later_insert_replaces() {
         let mut map = LidMap::new();
-        map.insert("a", "1");
-        map.insert("a", "2");
-        assert_eq!(map.get("a"), Some("2"));
+        map.insert("people", "a", "1");
+        map.insert("people", "a", "2");
+        assert_eq!(map.get("people", "a"), Some("2"));
     }
 }

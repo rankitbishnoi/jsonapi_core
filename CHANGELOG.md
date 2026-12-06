@@ -199,13 +199,15 @@ Changes for http `0.5.0`.
   `/atomic:operations` with detail `at most 100 operations per request`.
   `deserialize_atomic_body_with_limit(body, max_operations)` takes its own cap;
   `scope_error_pointers` / `scope_error_pointers_in_bytes` re-point an error
-  document at one operation; `operation_pointer` and
+  document at one operation (an error whose `source` has `parameter` or
+  `header` is left alone); `operation_pointer` and
   `ATOMIC_OPERATIONS_POINTER`.
 - `jsonapi_http`: `atomic::LidMap` (feature `atomic-ops`) records the server
-  id assigned to each client `lid` while executing an Atomic Operations
-  request. `resolve` and `resolve_ref` return the id for an `id` or a known
-  `lid`, and a `400` naming the lid otherwise (`resolve_ref` points at
-  `/ref/lid`).
+  id assigned to each client `lid`, keyed by resource type and `lid`
+  (`insert(type, lid, id)`, `get(type, lid)`). `resolve` and `resolve_ref`
+  return the id for an `id` or a known `(type, lid)`, and a `400` naming the
+  lid otherwise, including when the `lid` was recorded under another type
+  (`resolve_ref` points at `/ref/lid`).
 - `jsonapi_axum`: `JsonApiAtomic` (feature `atomic-ops`), a request-body
   extractor for Atomic Operations. It requires the atomic `Content-Type`
   (`415` otherwise, including when any other `ext` URI is present; a `profile`

@@ -31,7 +31,7 @@ pub(super) async fn add_author(
 
     // Record lid -> real id so later ops can reference it.
     if let Some(lid) = &resource.lid {
-        lid_map.insert(lid.clone(), author.id.clone());
+        lid_map.insert("authors", lid.clone(), author.id.clone());
     }
 
     let mut attrs = serde_json::Map::new();
@@ -115,7 +115,7 @@ pub(super) async fn add_article(
         .fk_as_not_found()?;
 
     if let Some(lid) = &resource.lid {
-        lid_map.insert(lid.clone(), article.id.clone());
+        lid_map.insert("articles", lid.clone(), article.id.clone());
     }
 
     let mut attrs = serde_json::Map::new();

@@ -224,25 +224,27 @@ cargo run --example atomic_operations --features atomic-ops
 ## Resolving `lid`s on the server (`jsonapi_http`)
 
 With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
-tracks the server id assigned to each client `lid` while you execute the
-operations in order:
+tracks the server id assigned to each client `lid`, scoped by resource type
+(as `validate_lid_refs` is), while you execute the operations in order:
 
 ```rust,ignore
 use jsonapi_http::LidMap;
 
 let mut lids = LidMap::new();
 // after an `add` that carried `"lid": "a"` created row 42:
-lids.insert("a", "42");
+lids.insert("articles", "a", "42");
 
 // a later operation referencing the resource by id or lid:
 let id = lids.resolve(&identifier)?;      // `Id` passes through, `Lid` is looked up
 let id = lids.resolve_ref(&op_ref)?;      // same, for an operation `ref`
 ```
 
-An unknown `lid` is a `400` whose detail names it. `resolve` sets no
+An unknown `lid`, or one recorded under a different type, is a `400` whose
+detail names it. `resolve` sets no
 `source.pointer`; `resolve_ref` sets `/ref/lid`, which `scope_error_pointers`
-turns into `/atomic:operations/{i}/ref/lid`. A later `insert` of the same
-`lid` replaces the earlier id.
+turns into `/atomic:operations/{i}/ref/lid`. `scope_error_pointers` leaves an
+error alone when its `source` already has `parameter` or `header`. A later
+`insert` of the same type and `lid` replaces the earlier id.
 
 ## The axum extractor (`jsonapi_axum`)
 
