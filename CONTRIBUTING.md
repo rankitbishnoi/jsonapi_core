@@ -19,6 +19,8 @@ cargo test --workspace --all-features
 
 # The crate must also work with the derive feature off
 cargo test -p jsonapi_core --no-default-features
+# jsonapi_openapi must also work with its atomic-ops feature off
+cargo test -p jsonapi_openapi --no-default-features
 
 # Benchmarks (Criterion)
 cargo bench -p jsonapi_core --bench serde_hot_path
@@ -36,6 +38,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo test -p jsonapi_core --no-default-features
+cargo test -p jsonapi_openapi --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 
 # Every feature and pairwise combination compiles on its own
@@ -57,12 +60,13 @@ cd examples && cargo fmt --check && cargo test -p jsonapi-showcase-backend
 ```
 
 The release workflow also runs `cargo semver-checks` against the last
-published version of the line being released. Run it when you change public
-API:
+published version of the line being released (skipped for `openapi-v0.1.0`,
+which has no published baseline). Run it when you change public API:
 
 ```sh
 cargo semver-checks -p jsonapi_core -p jsonapi_core_derive   # core line
 cargo semver-checks -p jsonapi_http -p jsonapi_axum          # HTTP line
+cargo semver-checks -p jsonapi_openapi -p jsonapi_openapi_derive  # OpenAPI line
 ```
 
 New behaviour needs test coverage, and public items need rustdoc — the crate
@@ -79,18 +83,22 @@ builds with `#![deny(missing_docs)]`.
 
 ## Versioning
 
-The workspace has two release lines, each released under its own tag:
+The workspace has three release lines, each released under its own tag:
 
 - **Core (1.x)** — `jsonapi_core`, `jsonapi_core_derive` and
   `jsonapi_core_validation`, versioned together via
   `workspace.package.version` and tagged `v<version>`.
 - **HTTP (0.x)** — `jsonapi_http` and `jsonapi_axum`, versioned in their own
   `Cargo.toml` files and tagged `http-v<version>`.
+- **OpenAPI (0.x)** — `jsonapi_openapi` and `jsonapi_openapi_derive`,
+  versioned in their own `Cargo.toml` files and tagged `openapi-v<version>`.
+  `jsonapi_openapi` pins the derive crate to an exact version.
 
 See the [versioning policy](README.md#versioning-policy) for what counts as
 public API and the MSRV policy. Add a `CHANGELOG.md` entry for any
-user-visible change, under `[Unreleased]` for the core line or
-`[http-Unreleased]` for the HTTP line. Name the crate and lead with what a
+user-visible change, under `[Unreleased]` for the core line,
+`[http-Unreleased]` for the HTTP line, or `[openapi-Unreleased]` for the
+OpenAPI line. Name the crate and lead with what a
 user can now do.
 
 ## Reporting security issues

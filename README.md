@@ -172,10 +172,10 @@ The workspace publishes three independently versioned release lines:
   OpenAPI release.
 
 Pin only the crates you depend on directly (e.g. `jsonapi_core = "1"` for the
-type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"` for
-OpenAPI schemas); `jsonapi_core_derive`
-is re-exported via the `derive` feature and `jsonapi_core_validation` is an
-internal detail.
+type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"`
+for OpenAPI schemas); `jsonapi_core_derive` is re-exported via the `derive`
+feature, `jsonapi_openapi_derive` is re-exported by `jsonapi_openapi`, and
+`jsonapi_core_validation` is an internal detail.
 
 ### What is public API
 
@@ -256,8 +256,9 @@ is deliberately not sealed.
 ### MSRV policy
 
 The minimum supported Rust version is currently **1.94.1**. MSRV bumps require
-a minor-version release (`1.x.0` on the core line, `0.x.0` on the HTTP line) and
-will be called out in the [changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
+a minor-version release (`1.x.0` on the core line, `0.x.0` on the HTTP and
+OpenAPI lines) and will be called out in the
+[changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
 
 ### Stability
 
