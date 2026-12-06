@@ -190,6 +190,18 @@ built-in and only one of the two is kept; rename it with
 
 There is no `utoipa-axum` integration in 0.1; you assemble paths yourself.
 
+## Examples
+
+`examples/openapi_spec.rs` describes a small API (a paginated, sortable and
+filterable collection, a single resource, a create request body and error
+responses) and prints the OpenAPI document as JSON. With `atomic-ops` it also
+describes an Atomic Operations endpoint.
+
+```sh
+cargo run -p jsonapi_openapi --example openapi_spec
+cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
+```
+
 ## Serving the document
 
 If you serve the spec from an axum app that uses `JsonApiLayer`, mount

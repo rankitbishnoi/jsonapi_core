@@ -117,6 +117,12 @@ cargo run --example content_negotiation   -p jsonapi_core
 cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
 ```
 
+The companion crates have their own:
+
+```sh
+cargo run --example openapi_spec          -p jsonapi_openapi   # print an OpenAPI 3.1 document
+```
+
 ## Documentation
 
 - **[The jsonapi_core Guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md)** — chapter-by-chapter walkthrough

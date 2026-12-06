@@ -529,6 +529,11 @@ so core `1.1.0` must be on crates.io first.
 
 ### Added
 
+- `jsonapi_openapi`: a runnable example, `openapi_spec`, that builds an
+  OpenAPI 3.1 document for a small API with the crate's document, parameter
+  and media helpers and prints it as JSON
+  (`cargo run -p jsonapi_openapi --example openapi_spec`; add
+  `--features atomic-ops` for the Atomic Operations endpoint).
 - New crates `jsonapi_openapi` and `jsonapi_openapi_derive` (OpenAPI release
   line, `0.1.0`): OpenAPI 3.1 generation on utoipa 6. `jsonapi_core` gains no
   utoipa dependency. `jsonapi_openapi::utoipa` re-exports utoipa, so building

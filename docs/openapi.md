@@ -325,6 +325,7 @@ Router::new()
 
 `examples/backend/src/openapi.rs` in the repository describes the whole showcase
 API this way, and its tests validate real responses against the generated
-components.
+components. For a self-contained program that prints a spec, run
+`cargo run -p jsonapi_openapi --example openapi_spec`.
 
 There is no `utoipa-axum` integration in 0.1.
