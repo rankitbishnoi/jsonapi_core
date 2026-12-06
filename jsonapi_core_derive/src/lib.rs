@@ -2,11 +2,12 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 //! Derive macro implementation for [`jsonapi_core`](https://docs.rs/jsonapi_core).
 //!
-//! This crate provides the `#[derive(JsonApi)]` procedural macro that generates
-//! `ResourceObject`, `serde::Serialize`, and `serde::Deserialize` impls
-//! for user-defined JSON:API resource types. It is re-exported by `jsonapi_core`
-//! under the `derive` feature (on by default) and is not intended to be used
-//! directly.
+//! This crate exposes the `#[derive(JsonApi)]` and `#[derive(SortKey)]` macros.
+//! `#[derive(JsonApi)]` generates `ResourceObject`, `serde::Serialize`, and
+//! `serde::Deserialize` impls for user-defined JSON:API resource types;
+//! `#[derive(SortKey)]` maps `sort` tokens onto a fieldless enum. Both are
+//! re-exported by `jsonapi_core` under the `derive` feature (on by default) and
+//! are not intended to be used directly.
 
 mod codegen;
 mod parse;
@@ -108,7 +109,8 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// Derive `jsonapi_core::SortKey` for a fieldless enum.
 ///
 /// Each variant maps to a wire field name: the variant name in camelCase by
-/// default.
+/// default. This differs from `#[derive(JsonApi)]`, whose default case is
+/// `none`; use `#[sort(case = "snake_case")]` to change it.
 ///
 /// | Attribute | On | Description |
 /// |-----------|----|-------------|
@@ -116,7 +118,10 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// | `#[sort(rename = "x")]` | variant | Replace the wire name |
 /// | `#[sort(alias = "y")]` | variant | Extra name accepted by `from_field`, not listed in `fields()`; repeatable |
 ///
-/// Duplicate names (including aliases) and non-fieldless enums are compile errors.
+/// `rename` and `alias` values must be non-empty, contain no `,` and not start
+/// with `-` (the parser never produces such names); dots are allowed for
+/// relationship paths. Duplicate names (including aliases) and non-fieldless
+/// enums are compile errors.
 ///
 /// ```ignore
 /// #[derive(jsonapi_core::SortKey)]

@@ -58,3 +58,15 @@ fn raw_identifiers_are_unrawed() {
     assert_eq!(Raw::from_field("match"), Some(Raw::r#Match));
     assert_eq!(Raw::from_field("r#type"), None);
 }
+
+#[derive(Debug, PartialEq, SortKey)]
+enum Dotted {
+    #[sort(rename = "author.name")]
+    AuthorName,
+}
+
+#[test]
+fn dotted_rename_is_allowed() {
+    assert_eq!(Dotted::fields(), ["author.name"]);
+    assert_eq!(Dotted::from_field("author.name"), Some(Dotted::AuthorName));
+}

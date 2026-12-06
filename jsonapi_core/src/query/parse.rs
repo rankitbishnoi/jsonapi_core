@@ -63,7 +63,7 @@ impl Query {
     /// # Errors
     ///
     /// Returns [`Error::QueryParse`](crate::Error::QueryParse) with
-    /// `param == "sort"` for a field not in [`SortKey::fields`].
+    /// `param == "sort"` for a field [`SortKey::from_field`] does not recognise.
     pub fn sort_keys<K: SortKey>(&self) -> crate::Result<Vec<(K, SortDir)>> {
         self.sort
             .iter()

@@ -123,5 +123,12 @@ variants (see [Query Parsing](./query-parsing.md#typed-sort-keys-and-filter-allo
 | `#[sort(rename = "x")]` | variant | Replace the wire name |
 | `#[sort(alias = "y")]` | variant | Extra name accepted when parsing, not listed in `fields()`; repeatable |
 
-Duplicate names (aliases included) and enums with data-carrying variants are
+The default case is `camelCase`, unlike `#[derive(JsonApi)]`, whose default is
+`none` (variants are PascalCase identifiers, so `none` would give `CreatedAt`).
+Add `#[sort(case = "snake_case")]` on the enum to get `created_at`.
+
+`rename` and `alias` values must be non-empty, contain no `,` and not start
+with `-`, because `Query::sort_keys` can never receive such a name. Dots are
+allowed, for relationship sort paths such as `author.name`. Violations,
+duplicate names (aliases included) and enums with data-carrying variants are
 compile errors.

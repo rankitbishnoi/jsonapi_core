@@ -48,8 +48,9 @@ Changes for core `1.1.0`.
 - `jsonapi_core`: the `SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
   fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
   `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
-  `Query::filter_one` and `Query::filter_all`. Additive; parser defaults are
-  unchanged.
+  `Query::filter_one` and `Query::filter_all`. `rename` / `alias` values must
+  be non-empty, contain no `,` and not start with `-`; the default case is
+  `camelCase`. Additive; parser defaults are unchanged.
 - `jsonapi_core`: `ResourceObject::wire_member` (defaulted;
   `#[derive(JsonApi)]` implements it) and `FieldKind`, which map a Rust field
   name to its wire member name (after `rename` / `case`) and say whether it is

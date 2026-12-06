@@ -59,8 +59,11 @@ assert_eq!(keys, vec![(ArticleSort::CreatedAt, SortDir::Desc), (ArticleSort::Tit
 # Ok::<(), jsonapi_core::Error>(())
 ```
 
-The derive accepts `#[sort(case = "...")]` on the enum and `#[sort(rename = "x")]`
-or a repeatable `#[sort(alias = "y")]` on a variant (see the
+The derive names wire fields in `camelCase` by default (not `none`, the default
+of `#[derive(JsonApi)]`); `#[sort(case = "snake_case")]` changes it. It accepts
+`#[sort(case = "...")]` on the enum and `#[sort(rename = "x")]`
+or a repeatable `#[sort(alias = "y")]` on a variant. Those values must be
+non-empty, contain no `,` and not start with `-` (see the
 [Derive Macro Reference](./derive-macro-reference.md)). For `filter[...]`,
 `Query::check_filter_keys(&["status", "author"])` rejects any other key with a
 `400` naming `filter[<key>]`, and `filter_one(key)` / `filter_all(key)` read the

@@ -41,10 +41,12 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("rename") {
                     let value: LitStr = meta.value()?.parse()?;
+                    validate_sort_name(&value.value(), value.span())?;
                     rename = Some(value.value());
                     Ok(())
                 } else if meta.path.is_ident("alias") {
                     let value: LitStr = meta.value()?.parse()?;
+                    validate_sort_name(&value.value(), value.span())?;
                     aliases.push((value.value(), value.span()));
                     Ok(())
                 } else {
@@ -94,6 +96,24 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// Reject names `Query::sort_keys` could never receive: the parser splits on
+/// `,` and strips one leading `-` as the descending marker.
+fn validate_sort_name(name: &str, span: proc_macro2::Span) -> syn::Result<()> {
+    let reason = if name.is_empty() {
+        "must not be empty"
+    } else if name.contains(',') {
+        "must not contain ','"
+    } else if name.starts_with('-') {
+        "must not start with '-'"
+    } else {
+        return Ok(());
+    };
+    Err(syn::Error::new(
+        span,
+        format!("invalid sort field name \"{name}\": {reason}"),
+    ))
 }
 
 fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
