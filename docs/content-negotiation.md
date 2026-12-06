@@ -221,7 +221,9 @@ A handler skeleton:
 use jsonapi_core::{JsonApiMediaType, negotiate_accept, validate_content_type};
 
 fn handle_request(headers: &HeaderMap, body: &[u8]) -> Response {
-    // 1. Validate Content-Type → 415 on failure.
+    // 1. Validate Content-Type → 415 on failure. `validate_content_type` accepts
+    //    any `ext`; to apply the 1.1 rule, also answer 415 when the parsed
+    //    `ext` list holds a URI outside the server's list (see above).
     if validate_content_type(headers.get("content-type").unwrap_or("")).is_err() {
         return Response::status(415);
     }

@@ -191,7 +191,11 @@ A `Content-Type` that carries an `ext` URI the server does not support is also a
 enforce that rule: advertise them with `.ext([..])` on `JsonApiLayer` or
 `ContentTypeLayer`. A router with `JsonApiAtomic` needs
 `JsonApiLayer::new().ext([ATOMIC_EXT_URI])`; without it the layer answers `415`
-before the extractor runs.
+before the extractor runs. Every guard layer a request passes through must
+advertise the extension. A global `JsonApiLayer::new()` plus
+`route_layer(JsonApiLayer::new().ext([ATOMIC_EXT_URI]))` still fails, because
+the outer layer answers `415` or `406` first, the same trap as the query
+parameter names above.
 
 You can also supply the allowlist as an extension added outside the layers; every
 layer merges it with its own list, and the extractors see it even with no layer:

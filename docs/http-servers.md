@@ -128,8 +128,9 @@ responder cannot see the request, so to echo the negotiated `ext` / `profile`
 back on the response `Content-Type` a handler reads it (via the
 [`NegotiatedMediaType`](./axum-extractors-responders.md) extractor, or
 `axum::Extension<JsonApiMediaType>`) and passes it to
-`JsonApiResponse::media_type`. Requested URIs the server did not advertise are
-dropped rather than rejected.
+`JsonApiResponse::media_type`. Requested `ext` URIs the server did not advertise
+make that `Accept` entry unacceptable (`406` unless another entry or a wildcard
+is acceptable); unadvertised `profile` URIs are dropped.
 
 ## Normalizing non-JSON:API errors
 

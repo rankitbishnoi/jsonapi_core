@@ -178,3 +178,8 @@ The prefix is matched on whole path segments, so `/ap` is not treated as the
 start of `/api/x`. The third row is a proxy that strips `/v1` before the
 request reaches the app, so the path has no prefix to collapse. A trailing slash
 on `base` is ignored.
+
+One edge case follows from the collapse. If a proxy adds a prefix that also
+starts the app's own routes (base `https://h/api`, app path `/api/x`, public URL
+`/api/api/x`), the join yields `/api/x`, so set the base to match the URL clients
+actually use.

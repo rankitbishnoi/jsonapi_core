@@ -56,7 +56,7 @@ so the `?` operator works when interleaving with serde calls. It is
 | `NullRelationship` | `Registry::get` was called on a `ToOne(None)`. |
 | `RelationshipCardinalityMismatch` | `get` on to-many or `get_many` on to-one. |
 | `LidNotIndexed` | Relationship references an `lid`; the registry only indexes `id`. |
-| `MediaTypeMismatch` | Header base type isn't `application/vnd.api+json`. |
+| `MediaTypeMismatch` | Header base type isn't `application/vnd.api+json`, or `check_content_type_with_ext` saw a `Content-Type` `ext` the server did not advertise (`415`). |
 | `UnsupportedMediaTypeParam` | `validate_content_type` saw a non-`ext`/non-`profile` parameter. |
 | `MediaTypeParse` | Syntactically broken media-type header. |
 | `NoAcceptableMediaType` | `negotiate_accept` found nothing JSON:API in the Accept header. |
