@@ -5,3 +5,4 @@ target/
 examples/laravel/.env
 examples/laravel/storage/
 .git/
+examples/frontend/dist/

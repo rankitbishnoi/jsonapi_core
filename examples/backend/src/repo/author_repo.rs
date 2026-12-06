@@ -13,6 +13,7 @@ pub async fn by_ids(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Author>, sq
     if ids.is_empty() {
         return Ok(vec![]);
     }
+    // Bounded: page[size] <= 100 times 20 include paths stays under SQLite's 32766 variables.
     let placeholders = std::iter::repeat_n("?", ids.len())
         .collect::<Vec<_>>()
         .join(", ");

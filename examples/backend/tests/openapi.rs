@@ -300,9 +300,27 @@ async fn relationship_endpoint_components_match_wire() {
 
 #[tokio::test]
 async fn openapi_is_stable_across_requests() {
+    use tower::ServiceExt;
     let app = support::app().await;
-    let get = || TestRequest::get("/openapi.json").build();
-    let a = app.clone().send(get()).await;
-    let b = app.send(get()).await;
-    assert_eq!(a.json(), b.json());
+    let get = || async {
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::get("/openapi.json")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+    };
+    let first = get().await;
+    let second = get().await;
+    // Byte for byte: the cached document is served unchanged.
+    assert_eq!(first, second);
+    // And it is the document `spec()` builds now.
+    let fresh = serde_json::to_vec(&spec()).unwrap();
+    assert_eq!(&first[..], &fresh[..]);
 }

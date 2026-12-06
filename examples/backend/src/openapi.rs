@@ -2,7 +2,8 @@
 
 use std::sync::OnceLock;
 
-use axum::Json;
+use axum::body::Bytes;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::IntoResponse;
 use jsonapi_openapi::utoipa::openapi::path::{
     HttpMethod, Operation, OperationBuilder, Parameter, ParameterBuilder, ParameterIn, PathItem,
@@ -267,9 +268,11 @@ pub fn spec() -> OpenApi {
 
 /// `GET /openapi.json`. The document is built once and reused.
 pub async fn openapi_json() -> impl IntoResponse {
-    static SPEC: OnceLock<serde_json::Value> = OnceLock::new();
-    Json(
-        SPEC.get_or_init(|| serde_json::to_value(spec()).expect("spec serializes"))
-            .clone(),
-    )
+    // The serialized JSON is cached, so a request clones a refcounted `Bytes`
+    // instead of re-serializing the document.
+    static SPEC: OnceLock<Bytes> = OnceLock::new();
+    let body = SPEC
+        .get_or_init(|| Bytes::from(serde_json::to_vec(&spec()).expect("spec serializes")))
+        .clone();
+    ([(CONTENT_TYPE, "application/json")], body)
 }
