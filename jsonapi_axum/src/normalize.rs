@@ -178,10 +178,10 @@ fn is_json_api(headers: &HeaderMap) -> bool {
 
 /// Buffer a response body and return an error `detail` from it, if any.
 ///
-/// A JSON object with a string `message` member yields that string. Any other
-/// body yields its trimmed text. A failure to read the body, an empty body, or a non-UTF-8 body yields `None`
-/// rather than a misleading detail — the synthesized error still carries the
-/// correct status and title.
+/// A JSON object with a non-blank string `message` member yields that string.
+/// Any other body yields its trimmed text. A failure to read the body, an empty
+/// body, or a non-UTF-8 body yields `None` rather than a misleading detail: the
+/// synthesized error still carries the correct status and title.
 async fn collect_detail<B>(body: B) -> Option<String>
 where
     B: Body<Data = Bytes> + Send + 'static,
@@ -194,6 +194,7 @@ where
     }
     if let Ok(serde_json::Value::Object(object)) = serde_json::from_str(text)
         && let Some(serde_json::Value::String(message)) = object.get("message")
+        && !message.trim().is_empty()
     {
         return Some(message.clone());
     }
@@ -461,6 +462,21 @@ mod tests {
     fn normalize_keeps_raw_text_without_string_message() {
         pollster::block_on(async {
             for raw in [r#"[1,2]"#, r#"{"message":5}"#, r#"{"error":"x"}"#] {
+                let inner = Response::builder()
+                    .status(StatusCode::BAD_GATEWAY)
+                    .header("content-type", "application/json")
+                    .body(AxumBody::from(format!("  {raw}\n")))
+                    .unwrap();
+                let json = body_json(through_layer(inner).await).await;
+                assert_eq!(json["errors"][0]["detail"], raw, "body {raw}");
+            }
+        });
+    }
+
+    #[test]
+    fn normalize_ignores_empty_message() {
+        pollster::block_on(async {
+            for raw in [r#"{"message":""}"#, r#"{"message":"   "}"#] {
                 let inner = Response::builder()
                     .status(StatusCode::BAD_GATEWAY)
                     .header("content-type", "application/json")
