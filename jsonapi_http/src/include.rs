@@ -452,4 +452,25 @@ mod tests {
             assert_eq!(store.calls(), 1);
         });
     }
+
+    #[test]
+    fn duplicate_resolving_path_gives_the_same_included() {
+        pollster::block_on(async {
+            let mut store = FakeStore::default();
+            store.insert(resource("people", "9"));
+            let mut article = resource("articles", "1");
+            article
+                .relationships
+                .insert("author".into(), to_one("people", "9"));
+
+            let once = resolve_includes(std::slice::from_ref(&article), &["author"], &store)
+                .await
+                .unwrap();
+            let twice = resolve_includes(&[article], &["author", "author"], &store)
+                .await
+                .unwrap();
+            assert_eq!(keys(&once), [("people".to_string(), "9".to_string())]);
+            assert_eq!(once, twice);
+        });
+    }
 }

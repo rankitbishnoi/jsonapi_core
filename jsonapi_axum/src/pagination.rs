@@ -388,8 +388,6 @@ mod tests {
             prop_assume!(!rest.starts_with(&prefix));
             let uri: Uri = format!("{prefix}{rest}").parse().unwrap();
             let out = base_path(&format!("https://host.test{prefix}"), &uri);
-            let doubled = format!("{prefix}{prefix}");
-            prop_assert!(!out.contains(&doubled));
             prop_assert_eq!(out, format!("https://host.test{prefix}{rest}"));
         }
 

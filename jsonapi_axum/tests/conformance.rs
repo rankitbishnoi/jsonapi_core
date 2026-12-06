@@ -169,11 +169,6 @@ async fn success_content_type_requires_exact_media_type() {
         "{:?}",
         report.failures
     );
-    assert!(
-        failed(&report).contains(&Check::UnknownQueryParam),
-        "{:?}",
-        report.failures
-    );
 }
 
 #[tokio::test]

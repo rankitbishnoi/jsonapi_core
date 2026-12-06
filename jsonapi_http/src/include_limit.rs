@@ -362,6 +362,11 @@ mod tests {
                 check_include_limits(Some(&format!("include={a},{b}")), &l),
                 check_include_limits(Some(&format!("include={a}&include={b}")), &l)
             );
+            // An encoded comma separates paths too.
+            proptest::prop_assert_eq!(
+                check_include_limits(Some(&format!("include={a}%2C{b}")), &l),
+                check_include_limits(Some(&format!("include={a}&include={b}")), &l)
+            );
         }
     }
 }
