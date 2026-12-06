@@ -18,10 +18,10 @@ jsonapi_axum = { path = "../jsonapi_axum", features = ["testing", "anyhow", "ato
 # `tokio` + `http1` let the guide compile its `axum::serve` example (no_run).
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
 tower = { version = "0.5", features = ["util"] }
-pollster = "0.4"
+pollster = "1.0"
 anyhow = "1"
 sqlx = { version = "0.9", default-features = false }
-validator = { version = "0.20", features = ["derive"] }
+validator = { version = "0.21", features = ["derive"] }
 # The book doctest harness (src/lib.rs) compiles the guide's examples, which
 # use these crates directly. The `tests/` use `jsonapi_core` too.
 jsonapi_core = { path = "../jsonapi_core", features = ["derive", "atomic-ops"] }
@@ -29,7 +29,7 @@ jsonapi_http = { path = "../jsonapi_http", features = ["atomic-ops"] }
 jsonapi_openapi = { path = "../jsonapi_openapi", features = ["atomic-ops"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net"] }
 # The guide composes `RequestIdLayer` with tower-http's `SetRequestIdLayer`.
-tower-http = { version = "0.6", features = ["request-id"] }
+tower-http = { version = "0.7", features = ["request-id"] }
 http = "1"
 
 [lints]
