@@ -154,8 +154,8 @@ Laravel owns the state type, so there is no place for the `FromRef` impls that
 [Apps without state](./axum-extractors-responders.md#apps-without-state) section
 describes the two patterns. The example applies them like this.
 
-The base URL comes from `APP_URL` and is added as an extension on the `api`
-group (the last layer in the snippet above). Handlers read it with
+The base URL is `APP_URL` plus `/api`, the prefix of the `api` routes. It is
+added as an extension on the `api` group (the last layer in the snippet above). Handlers read it with
 `Extension<BaseUrl>`. `pagination_links_use_app_url` checks that pagination links
 start with `APP_URL`.
 
@@ -177,16 +177,15 @@ above. An unknown include path then answers `400`; `unknown_include_is_400`
 checks that the detail names the bad path and that `source.parameter` is
 `"include"`.
 
-`links_with_base` wants the origin alone, but `resource_self_links` needs the
-`/api` prefix as well, so the example has a small helper:
+That one value serves `resource_self_links` and `links_with_base`. The request
+path already starts with `/api`, and the pagination builders do not repeat a
+prefix that the base carries too. The value is built in `src/app.rs`:
 
 ```rust,ignore
-pub fn api_base(base: &str) -> String {
-    format!("{base}/api")
-}
+let base = BaseUrl(format!("{}/api", config.app.url.trim_end_matches('/')));
 ```
 
-Source: `examples/laravel/src/respond.rs`.
+Source: `examples/laravel/src/app.rs`.
 
 ## Models versus resources
 

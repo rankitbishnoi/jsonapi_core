@@ -20,7 +20,9 @@ pub fn configure() -> ApplicationBuilder {
             routing.api(routes::api);
         })
         .with_middleware(|middleware, config| {
-            let base = BaseUrl(config.app.url.trim_end_matches('/').to_owned());
+            // `APP_URL` plus the `/api` prefix of the `api` routes: one value for
+            // resource `self` links and pagination links.
+            let base = BaseUrl(format!("{}/api", config.app.url.trim_end_matches('/')));
             // Outermost first. `NormalizeErrorsLayer` turns non-JSON:API error
             // responses from inside the group, such as a `Throttle` 429, into
             // JSON:API documents. Laravel renders a 405 or 413 outside the

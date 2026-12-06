@@ -15,7 +15,7 @@ use laravel::validation::{Validate, ValidationError};
 
 use crate::models::{Article, Person};
 use crate::resources::{ArticleResource, PersonResource};
-use crate::respond::{api_base, invalid_input_to_json_api, json_api, json_api_error};
+use crate::respond::{invalid_input_to_json_api, json_api, json_api_error};
 
 /// The Laravel validation rules for an article's attributes. They run after
 /// `JsonApi<ArticleResource>` has parsed the document.
@@ -182,11 +182,11 @@ fn loaded_authors(articles: &[Article]) -> Vec<PersonResource> {
         .collect()
 }
 
-/// `base` is the origin from `APP_URL`; the routes live under `/api`.
+/// `base` is `APP_URL` plus `/api`, as set in `app.rs`.
 fn with_self_link(article: &Article, base: &str) -> ArticleResource {
     let mut resource = ArticleResource::from(article);
     resource.links = Some(resource_self_links(
-        &api_base(base),
+        base,
         "articles",
         &article.id.to_string(),
     ));
@@ -194,7 +194,7 @@ fn with_self_link(article: &Article, base: &str) -> ArticleResource {
 }
 
 fn resource_self(base: &str, article: &Article) -> String {
-    jsonapi_core::resource_self(&api_base(base), "articles", &article.id.to_string())
+    jsonapi_core::resource_self(base, "articles", &article.id.to_string())
 }
 
 /// Article ids are integers. Any other path segment can't name an article.

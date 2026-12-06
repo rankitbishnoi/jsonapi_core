@@ -225,7 +225,9 @@ async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Artic
   it never fails. Pass it to `JsonApiResponse::media_type` to echo negotiated
   `ext` / `profile` back on the response.
 - **`BaseUrl`** pulls your application's base URL from state (via `FromRef`), for
-  building `self` / `related` links and the `Location` header. Without state,
+  building `self` / `related` links and the `Location` header. Give it the origin
+  plus the mount prefix (`https://api.example.com/api`); that one value serves
+  `resource_self*` and every `links_with_base`. Without state,
   use `Extension<BaseUrl>` (see [Apps without state](#apps-without-state)).
   Unlike the state-based `BaseUrl`, `Extension<BaseUrl>` is not infallible: it
   answers `500` when no `Extension` layer supplies the value.

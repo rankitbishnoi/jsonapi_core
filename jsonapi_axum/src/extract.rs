@@ -241,6 +241,13 @@ impl<T: ResourceObject> JsonApi<T> {
 ///
 /// A request that reaches the handler without the layer is rejected by axum
 /// with a 500.
+///
+/// # One value for every link
+///
+/// Give `BaseUrl` the origin plus the mount prefix, for example
+/// `https://api.example.com/api` for routes nested under `/api`. The same value
+/// serves `resource_self*` and every `links_with_base`. The pagination
+/// builders do not repeat a prefix that the request path already starts with.
 #[derive(Debug, Clone)]
 pub struct BaseUrl(pub String);
 
