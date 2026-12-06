@@ -101,8 +101,8 @@ async fn list(q: JsonApiQueryValidated<Article>) -> JsonApiResponse<Article> {
 
 ### Apps without state
 
-A router whose state is `()`, or a framework that owns the state type (Laravel
-Rust is one), has no place for a `FromRef` impl. Two patterns cover it.
+A router whose state is `()`, or a framework that owns the state type ([Laravel
+Rust](./laravel-rust.md) is one), has no place for a `FromRef` impl. Two patterns cover it.
 
 Supply the base URL as an axum extension and read it back with
 `Extension<BaseUrl>` (`BaseUrl` is described under
