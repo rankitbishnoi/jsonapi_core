@@ -329,6 +329,8 @@ Changes for http `0.5.0`.
 - `jsonapi_axum`: the query extractors (`JsonApiQuery`,
   `JsonApiQueryValidated` and the pagination extractors) parse the query at
   most once per request and share the result.
+- `jsonapi_http`: `IncludeLimitLayer` counts include paths without copying
+  them, and `resolve_includes` walks a repeated path once.
 
 ### Upgrading from http 0.4 / core 1.0
 

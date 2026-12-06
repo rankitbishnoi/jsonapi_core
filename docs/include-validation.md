@@ -144,6 +144,9 @@ match registry.validate_include_paths("articles", &["author.posts"]) {
 `jsonapi_http::to_api_error` (and so the axum extractors) turns this error into
 a `400` whose `source.parameter` is `"include"`.
 
+Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are walked
+once.
+
 ## When the type isn't registered
 
 If you call `validate_include_paths` for a `root_type` that hasn't been

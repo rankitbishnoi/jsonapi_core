@@ -286,6 +286,9 @@ where
 /// an [`Arc<TypeRegistry>`] pulled from application state, rooted at `T`'s
 /// resource type. Opt-in: apps without a registry use [`JsonApiQuery`] instead.
 ///
+/// Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are
+/// walked once.
+///
 /// Apps without axum state, or with a registry from a DI container or request
 /// extension, call [`from_query`](Self::from_query) instead.
 #[derive(Debug, Clone)]

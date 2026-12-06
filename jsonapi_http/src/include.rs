@@ -80,7 +80,11 @@ pub trait IncludeResolver {
 /// Lid-only linkage refs (atomic-ops local ids, no server `id`) are skipped.
 /// Primary resources are never re-loaded or emitted as an included duplicate, so
 /// a cyclic linkage terminates after the finite path length. An empty / blank
-/// path is a no-op; empty `paths` makes zero resolver calls.
+/// path is a no-op; empty `paths` makes zero resolver calls. A path listed more
+/// than once is walked once, keeping first-occurrence order.
+///
+/// Mount [`IncludeLimitLayer`](crate::IncludeLimitLayer) to bound include
+/// fan-out; duplicate paths are walked once.
 ///
 /// The caller attaches the result while keeping the primary typed:
 /// `DocumentBuilder::collection(primary).include_many(included).build()`.
@@ -107,9 +111,11 @@ pub async fn resolve_includes<R: IncludeResolver>(
         }
     }
 
+    // A repeated path would re-walk (and re-load) refs that resolved to nothing.
+    let mut seen_paths: HashSet<&str> = HashSet::new();
     for path in paths {
         let path = path.trim();
-        if path.is_empty() {
+        if path.is_empty() || !seen_paths.insert(path) {
             continue;
         }
 
@@ -424,6 +430,26 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(err, LoadError("boom loading people".into()));
+        });
+    }
+
+    #[test]
+    fn duplicate_paths_walk_once() {
+        pollster::block_on(async {
+            // The author is not in the store, so every walk of `author` would
+            // call the loader again without the path dedupe.
+            let store = FakeStore::default();
+            let mut article = resource("articles", "1");
+            article
+                .relationships
+                .insert("author".into(), to_one("people", "9"));
+
+            let included = resolve_includes(&[article], &["author", "author", " author "], &store)
+                .await
+                .unwrap();
+
+            assert!(included.is_empty());
+            assert_eq!(store.calls(), 1);
         });
     }
 }

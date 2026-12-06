@@ -106,6 +106,9 @@ segments in a path. Paths are counted after percent-decoding, across repeated
 include at all. Invalid UTF-8 after percent-decoding is decoded lossily, so the
 limits always apply.
 
+Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are walked
+once by `resolve_includes`, so repeating a path costs no extra loader calls.
+
 ## Pagination links
 
 `pagination_links` builds the top-level pagination `links` object from the
