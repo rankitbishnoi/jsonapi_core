@@ -1,0 +1,5 @@
+error: invalid sort field name "a,b": must not contain ','
+ --> tests/compile_fail/sort_key_comma_alias.rs:5:20
+  |
+5 |     #[sort(alias = "a,b")]
+  |                    ^^^^^

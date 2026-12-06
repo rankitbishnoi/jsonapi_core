@@ -2,7 +2,8 @@
 
 `jsonapi_openapi` generates OpenAPI 3.1 schemas for `jsonapi_core` resources
 using [`utoipa`](https://docs.rs/utoipa) 6. It is a separate crate: `jsonapi_core`
-has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi` (a minor bump while it is 0.x).
+has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi`
+(a minor bump while it is 0.x).
 
 ```toml
 [dependencies]
@@ -12,13 +13,20 @@ jsonapi_core = "1.1"
 serde_json = "1"
 ```
 
+`jsonapi_openapi::utoipa` re-exports utoipa, which is enough to build an
+`OpenApi`. If you `#[derive(ToSchema)]` on your own attribute types (a nested
+struct or enum), also add `utoipa = "6"` (the same major): utoipa's derive
+expands to paths that start with `utoipa::`, which the re-export does not
+provide.
+
 ## Deriving a schema
 
 Add `#[derive(JsonApiSchema)]` next to `#[derive(JsonApi)]`. The derive only
 classifies fields (id, lid, attributes, relationships, meta, links, skipped
 fields). Wire names, the type string and relationship targets come at runtime
-from the code `JsonApi` generated, so `case`, `rename`, `Option` and `Field<T>`
-attributes are reflected exactly as they serialize.
+from the code `JsonApi` generated, so `case` and `rename` are reflected as they
+serialize. `to_one` / `to_many` are declared by hand, and `Option` attributes
+are nullable in the schema although core omits `None` when serializing.
 
 Relationships need one extra attribute, because cardinality cannot be read from
 `Relationship<T>`:
@@ -44,6 +52,83 @@ struct Article {
 Each of these is a compile error with a message naming the fix: a relationship
 without `to_one` / `to_many`, the attribute on a non-relationship field, both
 `to_one` and `to_many`, and an unknown key.
+
+### Attribute types
+
+An attribute's type must implement `utoipa::ToSchema`: its `PartialSchema`
+gives the schema, and `ToSchema::schemas` adds the components it references.
+The derive unwraps `Option<T>`, `Field<T>` and `Option<Field<T>>` to `T` first and marks
+the attribute as accepting `null`, so `Option<serde_json::Value>` works even
+though utoipa has no schema for `Option<Value>`. `Vec<T>` is left as is and
+becomes an array.
+
+A type with no `ToSchema` of its own, such as `uuid::Uuid` or a chrono
+type, does not compile. Name a type with the same JSON shape instead with
+`#[jsonapi_schema(value_type = ..)]`. The orphan rule stops you from
+implementing `ToSchema` for a foreign type, and this needs no impl:
+
+```rust
+# use jsonapi_core::JsonApi;
+# use jsonapi_openapi::JsonApiSchema;
+# #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+# struct Uuid(String);
+#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
+#[jsonapi(type = "orders")]
+struct Order {
+    #[jsonapi(id)]
+    id: String,
+    #[jsonapi_schema(value_type = String)]
+    tracking_id: Uuid,
+    // The wrapper still makes it nullable: the schema is `String` or `null`.
+    #[jsonapi_schema(value_type = String)]
+    refund_id: Option<Uuid>,
+}
+```
+
+`value_type` is valid on attribute fields only; the type must implement
+`utoipa::ToSchema`. Relationships keep `to_one` / `to_many`.
+
+### Component name
+
+The component name is the Rust ident (a raw ident without `r#`). Two resources with the same ident in
+different modules (`admin::User`, `public::User`) would collide, and
+`register` overwrites an existing component of the same name without warning.
+Give one of them another name:
+
+```rust
+# use jsonapi_core::JsonApi;
+# use jsonapi_openapi::JsonApiSchema;
+#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
+#[jsonapi(type = "users")]
+#[jsonapi_schema(name = "AdminUser")]
+struct User {
+    #[jsonapi(id)]
+    id: String,
+}
+```
+
+The name must be non-empty and use only ASCII letters, digits, `.`, `-` and
+`_` (the characters OpenAPI allows in a component key); anything else is a
+compile error. The document schemas follow the name: `AdminUserDocument`,
+`AdminUserCollectionDocument`, and so on.
+
+`JsonApiResource`, `JsonApiError` and `JsonApiErrorDocument` are the names of
+the built-in components. A resource with one of these names collides with the
+built-in, and `register` keeps only one of the two, so rename it.
+
+### Strict keys and generics
+
+The derive reads the field `#[jsonapi(...)]` keys it knows: `id`, `lid`,
+`relationship`, `meta`, `links`, `skip`, `rename` and `type`. Any other key is
+a compile error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`;
+upgrade jsonapi_openapi``), so a field kind added to a newer `jsonapi_core` is
+not silently treated as an attribute. Generic structs are rejected
+(`#[derive(JsonApiSchema)] does not support generic structs`).
+
+The derive reads wire names from the `ResourceObject::wire_member` that
+`#[derive(JsonApi)]` generates. On a type whose `ResourceObject` impl is
+written by hand and returns `None` for an attribute or relationship field, the
+generated `schema()` panics with a message naming the type and the field.
 
 ## Building an OpenApi document
 
@@ -126,9 +211,10 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 | Schema | Component name |
 |--------|----------------|
-| Resource `Article` | `Article` (the Rust ident) |
+| Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
 | `SingleDocument<Article>` | `ArticleDocument` |
 | `CollectionDocument<Article>` | `ArticleCollectionDocument` |
+| `NullableDocument<Article>` | `ArticleNullableDocument` |
 | `ToOneDocument<Article>` | `ArticleToOneDocument` |
 | `ToManyDocument<Article>` | `ArticleToManyDocument` |
 | Shared resource schema | `JsonApiResource` |
@@ -140,13 +226,27 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 `SingleDocument<T>` and `CollectionDocument<T>` describe `data` (an object or an
 array of `$ref`s to the resource), `included` (an array of `JsonApiResource`),
-and `links`, `meta` and `jsonapi`. `ToOneDocument<T>` has `data` as an identifier
-or `null`; `ToManyDocument<T>` has an array of identifiers. `ErrorDocument`
-describes `errors` plus the optional `meta`, `jsonapi` and `links`.
+and `links`, `meta` and `jsonapi`. `NullableDocument<T>` is the same with `data`
+as the resource or `null`, for a to-one related-resource endpoint such as
+`GET /articles/1/author` when the article may have no author. These three need
+`T` to implement `ResourceType` (normally via `#[derive(JsonApi)]`).
+`ToOneDocument<T>` has `data` as an identifier or `null`; `ToManyDocument<T>`
+has an array of identifiers. `ErrorDocument` describes `errors` plus the
+optional `meta`, `jsonapi` and `links`.
 
-Identifiers require `id` or `lid` (`anyOf`), so an identifier that carries only
-`lid` validates. `identifier_schema` and `linkage_schema`
-expose these building blocks.
+Every nullable value (an `Option` or `Field` attribute, to-one linkage,
+`NullableDocument` data) is `anyOf: [<schema>, {"type": "null"}]`. It is not
+`oneOf`, because a schema that already accepts `null`, such as utoipa's `{}` for
+`serde_json::Value`, would match both branches and `oneOf` would reject `null`.
+
+Identifiers require `id` or `lid`, so an identifier that carries only `lid`
+validates. The schema is
+`allOf: [<identifier object>, {anyOf: [{required: [id]}, {required: [lid]}]}]`
+(each `anyOf` branch also says `type: object`, so the schema survives a serde
+round-trip through utoipa).
+`identifier_schema(target_type)` and `relationship_schema(target_type,
+cardinality)` expose these building blocks; pass `None` as `target_type` to
+accept any `type`.
 
 ## Media types
 
@@ -171,10 +271,18 @@ families:
 | `params::page_offset(default, max)` | `page[offset]`, `page[limit]` |
 | `params::page_cursor(default, max)` | `page[after]`, `page[before]`, `page[size]` |
 
+Page sizes (`page[size]`, `page[limit]`) carry `default` but no `maximum`. The
+server clamps them to `1..=max` rather than rejecting them, so a client that
+validates requests against the spec must be allowed to send any non-negative
+value; the parameter description states the clamp. `page[number]` likewise
+accepts `0`, which the server treats as page 1.
+
 ## Atomic Operations
 
 With the `atomic-ops` feature, `AtomicRequestDocument` and
-`AtomicResponseDocument` describe `atomic:operations` and `atomic:results`,
+`AtomicResponseDocument` describe `atomic:operations` and `atomic:results`
+(both required; each result has optional `data`, `meta` and `links`, and the
+response has optional top-level `jsonapi`, `meta` and `links`),
 `ATOMIC_MEDIA_TYPE` is the media type with the extension,
 `atomic_request_body()` is a ready-made request body, and
 `atomic_response(description)` is a ready-made response keyed by the same media
@@ -203,14 +311,21 @@ Mount `/openapi.json` outside `JsonApiLayer`. The layer answers `406` to
 `Accept: application/json`, which Swagger UI and code generators send, so a spec
 route behind it is unreachable for them.
 
-```rust,ignore
+```rust
+# use axum::{Router, routing::get};
+# use jsonapi_axum::JsonApiLayer;
+# async fn openapi_json() -> &'static str { "{}" }
+# let api_routes_with_json_api_layer: Router = Router::new().layer(JsonApiLayer::new());
+# let _app: Router =
 Router::new()
     .route("/openapi.json", get(openapi_json))
     .merge(api_routes_with_json_api_layer)
+# ;
 ```
 
 `examples/backend/src/openapi.rs` in the repository describes the whole showcase
 API this way, and its tests validate real responses against the generated
-components.
+components. For a self-contained program that prints a spec, run
+`cargo run -p jsonapi_openapi --example openapi_spec`.
 
 There is no `utoipa-axum` integration in 0.1.

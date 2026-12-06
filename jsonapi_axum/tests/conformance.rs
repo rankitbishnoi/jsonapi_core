@@ -50,14 +50,27 @@ async fn create_unchecked(_body: Bytes) -> StatusCode {
     StatusCode::CREATED
 }
 
-fn base() -> Router {
-    router(get(list).post(create))
+/// Lists without a `JsonApiQuery` extractor, so `?foo=1` is silently ignored.
+async fn list_ignoring_query() -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
-fn router(collection: axum::routing::MethodRouter<Store>) -> Router {
+/// Accepts the PATCH body without comparing its `id` to the path.
+async fn update_unchecked(_doc: JsonApi<Article>) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+fn base() -> Router {
+    router(get(list).post(create), patch(update))
+}
+
+fn router(
+    collection: axum::routing::MethodRouter<Store>,
+    member: axum::routing::MethodRouter<Store>,
+) -> Router {
     Router::new()
         .route("/articles", collection)
-        .route("/articles/{id}", patch(update))
+        .route("/articles/{id}", member)
         .with_state(Store::default())
         .fallback(not_found)
 }
@@ -69,7 +82,11 @@ fn compliant() -> Router {
 }
 
 fn non_compliant() -> Router {
-    router(get(list).post(create_unchecked)).layer(NormalizeErrorsLayer::new())
+    router(
+        get(list_ignoring_query).post(create_unchecked),
+        patch(update_unchecked),
+    )
+    .layer(NormalizeErrorsLayer::new())
 }
 
 fn check(router: Router) -> ConformanceCheck {
@@ -95,13 +112,16 @@ async fn compliant_router_passes() {
 async fn non_compliant_router_reports() {
     let report = check(non_compliant()).run().await;
     let failures = failed(&report);
-    assert!(failures.contains(&Check::BadContentType), "{failures:?}");
-    assert!(failures.contains(&Check::VaryAccept), "{failures:?}");
-    assert!(
-        failures.contains(&Check::UnacceptableAccept),
-        "{failures:?}"
-    );
-    assert!(failures.contains(&Check::MalformedBody), "{failures:?}");
+    for c in [
+        Check::BadContentType,
+        Check::VaryAccept,
+        Check::UnacceptableAccept,
+        Check::MalformedBody,
+        Check::UnknownQueryParam,
+        Check::PatchIdMismatch,
+    ] {
+        assert!(failures.contains(&c), "{c:?} missing from {failures:?}");
+    }
     assert!(!report.is_ok());
 }
 

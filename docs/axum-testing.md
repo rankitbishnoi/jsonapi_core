@@ -15,7 +15,7 @@ only for tests.
 ## The three pieces
 
 - **`TestRequest`** — a request builder with JSON:API defaults. Body-bearing
-  methods (`post` / `patch` / `put`) get a `Content-Type: application/vnd.api+json`
+  methods (`post` / `patch`) get a `Content-Type: application/vnd.api+json`
   automatically at `build()` unless you override it.
 - **`RouterTestExt`** — adds `Router::send(request)`, which drives the router
   in-process and collects the response.
@@ -23,11 +23,27 @@ only for tests.
   methods (each panics with a clear message and returns `self` for chaining) and
   raw accessors.
 
-```rust,ignore
+```rust
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 use http::StatusCode;
 use serde_json::json;
+# #[derive(jsonapi_core::JsonApi, validator::Validate, Clone, Debug)]
+# #[jsonapi(type = "articles")]
+# struct NewArticle {
+#     #[jsonapi(id)]
+#     id: Option<String>,
+#     #[validate(length(min = 1))]
+#     title: String,
+# }
+# async fn create(_: jsonapi_axum::JsonApiValidated<NewArticle>) -> StatusCode {
+#     StatusCode::CREATED
+# }
+# fn app() -> axum::Router {
+#     axum::Router::new().route("/articles", axum::routing::post(create))
+# }
 
+# macro_rules! tokio_test { (#[tokio::test] $($item:tt)*) => { $($item)* }; }
+# tokio_test! {
 #[tokio::test]
 async fn create_rejects_blank_title() {
     let body = json!({"data": {"type": "articles", "attributes": {"title": ""}}});
@@ -38,11 +54,25 @@ async fn create_rejects_blank_title() {
         .assert_error(422)
         .assert_error_pointer("/data/attributes/title");
 }
+# }
+# fn main() {
+#     tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(create_rejects_blank_title());
+# }
 ```
 
 ## Building requests
 
-```rust,ignore
+```rust
+# use jsonapi_axum::{DocumentBuilder, testing::TestRequest};
+# #[derive(jsonapi_core::JsonApi, Clone, Debug)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+# }
+# let document = DocumentBuilder::single(Article { id: "1".into(), title: "Hello".into() }).build();
+# let value = serde_json::json!({"data": {"type": "articles", "attributes": {"title": "Hello"}}});
 TestRequest::get("/articles?sort=-created").accept_json_api().build();
 TestRequest::post("/articles").body_document(&document).build();  // serialize a typed Document
 TestRequest::post("/articles").body_json(&value).build();         // a serde_json::Value body
@@ -57,7 +87,11 @@ rejections.
 
 The `assert_*` set covers the common JSON:API checks and chains:
 
-```rust,ignore
+```rust
+# use jsonapi_axum::testing::RouterTestExt;
+# use http::StatusCode;
+# fn app() -> axum::Router { axum::Router::new() }
+# async fn demo(request: http::Request<axum::body::Body>) {
 app().send(request).await
     .assert_status(StatusCode::OK)
     .assert_json_api_content_type()
@@ -65,11 +99,17 @@ app().send(request).await
     .assert_error_pointer("/data/id")  // errors[0].source.pointer
     .assert_error_parameter("sort")    // errors[0].source.parameter
     .assert_error_count(2);
+# }
+# fn main() {}
 ```
 
 Success-side assertions check resources, links and headers:
 
-```rust,ignore
+```rust
+# use jsonapi_axum::testing::RouterTestExt;
+# use http::StatusCode;
+# fn app() -> axum::Router { axum::Router::new() }
+# async fn demo(request: http::Request<axum::body::Body>) {
 app().send(request).await
     .assert_status(StatusCode::OK)
     .assert_collection_len(2)                 // data is an array of 2
@@ -79,6 +119,8 @@ app().send(request).await
     .assert_link_eq("self", "/articles?page%5Bnumber%5D=1")
     .assert_header("vary", "Accept");
 // a single-resource response: .assert_resource("articles", "1")
+# }
+# fn main() {}
 ```
 
 For anything the assertions don't cover, drop to the raw accessors —
@@ -86,10 +128,16 @@ For anything the assertions don't cover, drop to the raw accessors —
 `status` / `headers` / `body` fields (`body` is `None` for an empty or non-JSON
 response, e.g. a `204`):
 
-```rust,ignore
+```rust
+# use jsonapi_axum::testing::RouterTestExt;
+# use http::StatusCode;
+# fn app() -> axum::Router { axum::Router::new() }
+# async fn demo(request: http::Request<axum::body::Body>) {
 let response = app().send(request).await;
 assert_eq!(response.data()["attributes"]["title"], "Hello");
 assert_eq!(response.header("location"), Some("/articles/1"));
+# }
+# fn main() {}
 ```
 
 The helpers are async — bring your own runtime (`#[tokio::test]` here).
@@ -103,10 +151,13 @@ The helpers are async — bring your own runtime (`#[tokio::test]` here).
 `Vary: Accept`. Point it at a collection and a resource, give it valid create and
 patch bodies, and call `assert_passed` (or inspect the `ConformanceReport`):
 
-```rust,ignore
+```rust,no_run
 use jsonapi_axum::testing::{Check, ConformanceCheck};
 use serde_json::json;
+# fn app() -> axum::Router { axum::Router::new() }
 
+# macro_rules! tokio_test { (#[tokio::test] $($item:tt)*) => { $($item)* }; }
+# tokio_test! {
 #[tokio::test]
 async fn api_is_conformant() {
     ConformanceCheck::new(app())
@@ -119,6 +170,10 @@ async fn api_is_conformant() {
         .await
         .assert_passed();
 }
+# }
+# fn main() {
+#     tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(api_is_conformant());
+# }
 ```
 
 The unknown-route probe requests `/__conformance_no_such_route__`. If your app

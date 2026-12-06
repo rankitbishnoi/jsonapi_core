@@ -1,0 +1,5 @@
+error: #[derive(JsonApiSchema)] only supports structs
+ --> tests/compile_fail/enum_input.rs:4:6
+  |
+4 | enum Kind {
+  |      ^^^^

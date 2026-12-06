@@ -19,7 +19,10 @@ async fn number(p: PageNumberParams<5, 50>) -> axum::Json<Value> {
 
 async fn offset(p: OffsetParams<5, 50>) -> axum::Json<Value> {
     let w = p.window();
-    axum::Json(json!({ "limit": w.limit, "offset": w.offset }))
+    axum::Json(json!({
+        "limit": w.limit, "offset": w.offset,
+        "links": p.links(Some(35)),
+    }))
 }
 
 async fn cursor(p: CursorParams<5, 50>) -> axum::Json<Value> {
@@ -197,4 +200,37 @@ async fn cursor_links_keep_the_nest_prefix() {
     let next = href(&json, "links", "next");
     assert!(next.starts_with("/api/articles/cursor?"), "{next}");
     assert!(next.contains("page[size]=10"), "{next}");
+}
+
+#[tokio::test]
+async fn offset_u64_max_is_not_a_panic() {
+    let (status, json) =
+        fetch("/things/offset?page[offset]=18446744073709551615&page[limit]=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["limit"], 1);
+}
+
+#[tokio::test]
+async fn page_number_u64_max_has_no_next() {
+    let (status, json) = fetch("/things?page[number]=18446744073709551615").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(json["links"].get("next").is_none(), "{json}");
+}
+
+#[tokio::test]
+async fn offset_links_keep_nest_prefix() {
+    let request = Request::builder()
+        .uri("/api/articles?page[offset]=5&page[limit]=5")
+        .body(Body::empty())
+        .unwrap();
+    let response = Router::new()
+        .nest("/api", Router::new().route("/articles", get(offset)))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    let next = href(&json, "links", "next");
+    assert!(next.starts_with("/api/articles?"), "{next}");
 }

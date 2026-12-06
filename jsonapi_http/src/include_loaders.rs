@@ -49,6 +49,9 @@
 //! A type with no registered loader yields no resources and no error, so a
 //! linkage to an unregistered type is simply dropped from `included`. A second
 //! [`on`](IncludeLoaders::on) for the same type replaces the first.
+//!
+//! Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are
+//! walked once.
 
 use std::collections::HashMap;
 use std::fmt;

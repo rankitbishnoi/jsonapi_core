@@ -18,7 +18,7 @@ use tower::{Layer, Service};
 use crate::error::{ApiErrorExt, error_response, with_status};
 use crate::layer::{BoxError, ResponseBody, box_bytes, box_inner};
 
-/// Default maximum depth (`.`-separated segments) of one `include` path.
+/// Default maximum depth (non-empty `.`-separated segments) of one `include` path.
 const DEFAULT_MAX_DEPTH: usize = 3;
 /// Default maximum number of `include` paths in one request.
 const DEFAULT_MAX_PATHS: usize = 20;
@@ -27,9 +27,35 @@ const DEFAULT_MAX_PATHS: usize = 20;
 /// `400` JSON:API error (`source.parameter` = `include`).
 ///
 /// Defaults: depth `3`, `20` paths. Paths are counted across every `include`
-/// parameter after percent-decoding, duplicates included, and empty segments
-/// are ignored. A limit of `0` allows no include at all. Invalid UTF-8 after
+/// parameter after percent-decoding, duplicates included, and empty
+/// comma-separated entries are ignored. A path's depth is its number of
+/// non-empty `.`-separated segments (`a..b` is depth 2), and at least 1. A
+/// limit of `0` allows no include at all. Invalid UTF-8 after
 /// percent-decoding is decoded lossily, so the limits always apply.
+///
+/// Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are
+/// walked once by [`resolve_includes`](crate::resolve_includes).
+///
+/// ```
+/// use bytes::Bytes;
+/// use http::{Request, Response, StatusCode};
+/// use http_body_util::Full;
+/// use jsonapi_http::IncludeLimitLayer;
+/// use tower::{Layer, ServiceExt};
+///
+/// # pollster::block_on(async {
+/// let inner = tower::service_fn(|_req: Request<Full<Bytes>>| async {
+///     Ok::<_, std::convert::Infallible>(Response::new(Full::new(Bytes::from_static(b"ok"))))
+/// });
+/// let service = IncludeLimitLayer::new().max_depth(3).layer(inner);
+/// let req = Request::builder()
+///     .uri("/articles?include=a.b.c.d")
+///     .body(Full::new(Bytes::new()))
+///     .unwrap();
+/// let res = service.oneshot(req).await.unwrap();
+/// assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+/// # });
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct IncludeLimitLayer {
     max_depth: usize,
@@ -46,7 +72,7 @@ impl IncludeLimitLayer {
         }
     }
 
-    /// Set the maximum number of `.`-separated segments in one path.
+    /// Set the maximum number of non-empty `.`-separated segments in one path.
     #[must_use]
     pub fn max_depth(mut self, n: usize) -> Self {
         self.max_depth = n;
@@ -124,36 +150,39 @@ fn check_include_limits(query: Option<&str>, limits: &IncludeLimitLayer) -> Opti
     // Mirror the core query parser, which strips one leading `?`.
     let query = query?;
     let query = query.strip_prefix('?').unwrap_or(query);
-    let mut paths: Vec<String> = Vec::new();
+    let mut count = 0usize;
+    // The first path that is too deep; reported only when the count is fine.
+    let mut too_deep: Option<(String, usize)> = None;
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
         if percent_decode_str(raw_key).decode_utf8_lossy() != "include" {
             continue;
         }
         let value = percent_decode_str(raw_value).decode_utf8_lossy();
-        paths.extend(
-            value
-                .split(',')
-                .filter(|segment| !segment.is_empty())
-                .map(str::to_owned),
-        );
+        for path in value.split(',').filter(|segment| !segment.is_empty()) {
+            count += 1;
+            if too_deep.is_none() {
+                // Empty `.` segments (`a..b`) do not add depth; a path still
+                // counts as at least one level.
+                let depth = path.split('.').filter(|s| !s.is_empty()).count().max(1);
+                if depth > limits.max_depth {
+                    too_deep = Some((path.to_owned(), depth));
+                }
+            }
+        }
     }
 
-    if paths.len() > limits.max_paths {
+    if count > limits.max_paths {
         return Some(format!(
-            "include lists {} paths; at most {} allowed",
-            paths.len(),
+            "include lists {count} paths; at most {} allowed",
             limits.max_paths
         ));
     }
-    paths.iter().find_map(|path| {
-        let depth = path.split('.').count();
-        (depth > limits.max_depth).then(|| {
-            format!(
-                "include path `{path}` is {depth} levels deep; at most {} allowed",
-                limits.max_depth
-            )
-        })
+    too_deep.map(|(path, depth)| {
+        format!(
+            "include path `{path}` is {depth} levels deep; at most {} allowed",
+            limits.max_depth
+        )
     })
 }
 
@@ -314,5 +343,53 @@ mod tests {
             assert_eq!(status, StatusCode::OK);
             assert!(called);
         });
+    }
+
+    #[test]
+    fn depth_ignores_empty_dot_segments() {
+        let l = IncludeLimitLayer::new().max_depth(2);
+        for path in ["a..b", ".a.b", "a.b.", "a...b"] {
+            assert_eq!(
+                check_include_limits(Some(&format!("include={path}")), &l),
+                None,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            check_include_limits(Some("include=a..b.c"), &l).as_deref(),
+            Some("include path `a..b.c` is 3 levels deep; at most 2 allowed")
+        );
+        // A path of only dots still counts as one level.
+        let zero = IncludeLimitLayer::new().max_depth(0);
+        assert!(check_include_limits(Some("include=."), &zero).is_some());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn verdict_invariant_under_encoding(p in "[a-z]{1,4}(\\.[a-z]{1,4}){0,4}") {
+            let l = IncludeLimitLayer::new().max_depth(3).max_paths(20);
+            let enc = p.replace('.', "%2E");
+            proptest::prop_assert_eq!(
+                check_include_limits(Some(&format!("include={p}")), &l),
+                check_include_limits(Some(&format!("include={enc}")), &l)
+            );
+        }
+
+        #[test]
+        fn split_values_equal_comma_list(
+            a in "[a-z]{1,4}",
+            b in "[a-z]{1,4}(\\.[a-z]{1,4}){0,4}",
+        ) {
+            let l = IncludeLimitLayer::new().max_depth(3).max_paths(1);
+            proptest::prop_assert_eq!(
+                check_include_limits(Some(&format!("include={a},{b}")), &l),
+                check_include_limits(Some(&format!("include={a}&include={b}")), &l)
+            );
+            // An encoded comma separates paths too.
+            proptest::prop_assert_eq!(
+                check_include_limits(Some(&format!("include={a}%2C{b}")), &l),
+                check_include_limits(Some(&format!("include={a}&include={b}")), &l)
+            );
+        }
     }
 }

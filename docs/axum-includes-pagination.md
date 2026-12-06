@@ -13,14 +13,21 @@ transitive paths like `comments.author`), dedups by `(type, id)`, and calls your
 loader **once per type per level** (no N+1). It never touches a datastore and
 never applies sort / filter / page — fetching and those concerns stay yours.
 
-```rust,ignore
+```rust
 use std::future::Future;
 use jsonapi_axum::{resolve_includes, IncludeResolver, DocumentBuilder,
                    JsonApiQuery, JsonApiResponse, JsonApiError, ResultExt};
 use jsonapi_core::Resource;
 use axum::extract::State;
 use axum::response::IntoResponse;
+# struct MyError;
+# impl jsonapi_axum::IntoJsonApiError for MyError {
+#     fn into_json_api_error(self) -> JsonApiError {
+#         JsonApiError::internal("include loading failed")
+#     }
+# }
 
+# #[derive(Clone)]
 struct Store { /* your data */ }
 
 impl IncludeResolver for Store {
@@ -38,12 +45,17 @@ impl IncludeResolver for Store {
 async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
     -> Result<impl IntoResponse, JsonApiError>
 {
-    let primary: Vec<Resource> = /* your primaries as dynamic resources */;
+    let primary: Vec<Resource> = vec![/* your primaries as dynamic resources */];
     let paths: Vec<&str> = query.include.iter().map(String::as_str).collect();
     let included = resolve_includes(&primary, &paths, &store).await.or_json_api()?;
     let doc = DocumentBuilder::collection(primary).include_many(included).build();
     Ok(JsonApiResponse::new(doc))
 }
+# fn main() {
+#     let _: axum::Router = axum::Router::new()
+#         .route("/articles", axum::routing::get(list))
+#         .with_state(Store {});
+# }
 ```
 
 ## Building a resolver from closures
@@ -52,8 +64,27 @@ async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
 resource type and it dispatches by type, converting each typed row with
 `Resource::from_typed`.
 
-```rust,ignore
+```rust
 use jsonapi_axum::IncludeLoaders;
+# #[derive(Debug)]
+# struct AppError;
+# impl From<jsonapi_core::Error> for AppError {
+#     fn from(_: jsonapi_core::Error) -> Self { AppError }
+# }
+# #[derive(jsonapi_core::JsonApi, Clone, Debug)]
+# #[jsonapi(type = "people")]
+# struct AuthorResource {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(jsonapi_core::JsonApi, Clone, Debug)]
+# #[jsonapi(type = "tags")]
+# struct TagResource {
+#     #[jsonapi(id)]
+#     id: String,
+#     label: String,
+# }
 
 let loaders = IncludeLoaders::<AppError>::new()
     .on::<AuthorResource, _, _>(move |ids| async move { /* fetch authors by ids */ todo!() })
@@ -92,12 +123,15 @@ See `examples/compound_document.rs` for a runnable server.
 answers `400` with `source.parameter` `include` when a request names too many
 paths or a path that is too deep.
 
-```rust,ignore
+```rust
 use jsonapi_axum::IncludeLimitLayer;
+# use axum::{Router, routing::get};
+# async fn list() {}
 
 let app = Router::new()
     .route("/articles", get(list))
     .layer(IncludeLimitLayer::new().max_depth(2).max_paths(10));
+# let _: Router = app;
 ```
 
 Defaults are depth `3` and `20` paths. Depth is the number of `.`-separated
@@ -106,21 +140,35 @@ segments in a path. Paths are counted after percent-decoding, across repeated
 include at all. Invalid UTF-8 after percent-decoding is decoded lossily, so the
 limits always apply.
 
+Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are walked
+once by `resolve_includes`, so repeating a path costs no extra loader calls.
+
 ## Pagination links
 
 `pagination_links` builds the top-level pagination `links` object from the
 request URI. You pass the `PageStrategy` you actually applied (from
 `jsonapi_core`) and the optional total count:
 
-```rust,ignore
+```rust
 use jsonapi_axum::pagination_links;
 use jsonapi_core::PageStrategy;
+# use jsonapi_axum::DocumentBuilder;
+# #[derive(jsonapi_core::JsonApi, Clone, Debug)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+# }
+# let uri: http::Uri = "/articles?page[number]=2&sort=-title".parse().unwrap();
+# let page: Vec<Article> = Vec::new();
 
 let links = pagination_links(
     &uri,
     PageStrategy::PageNumber { number: 2, size: 10 },
     Some(35),  // total item count, if known — enables the `last` link
 );
+# assert!(links.contains("next") && links.contains("last"));
 let doc = DocumentBuilder::collection(page).links(links).build();
 ```
 
@@ -140,8 +188,22 @@ generics (`<DEFAULT, MAX>`, default `<20, 100>`), and build the links. A size of
 the parameter. Like the other extractors they reject unknown lowercase query
 parameters.
 
-```rust,ignore
+```rust
 use jsonapi_axum::PageNumberParams;
+# use jsonapi_axum::{DocumentBuilder, JsonApiResponse};
+# #[derive(jsonapi_core::JsonApi, Clone, Debug)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+# }
+# struct Store;
+# impl Store {
+#     async fn page(&self, _offset: u64, _limit: u64) -> (Vec<Article>, u64) { (Vec::new(), 0) }
+# }
+# #[allow(non_upper_case_globals)]
+# static store: Store = Store;
 
 // Default 25 per page, never more than 50.
 async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
@@ -152,13 +214,17 @@ async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
         .build();
     JsonApiResponse::new(doc)
 }
+# fn main() {
+#     let _: axum::Router = axum::Router::new().route("/articles", axum::routing::get(list));
+# }
 ```
 
-`OffsetParams` (`page[offset]` / `page[limit]`) has the same `window` / `links` /
-`links_with_base` methods. `CursorParams` exposes `page()` (the parsed
-`CursorPage`) and `size()`, and builds links from the cursors you computed:
-`links(next, prev)` / `links_with_base(base, next, prev)`. It is stateless and
-does not set the cursor-profile media type; your handler does.
+`OffsetParams` (`page[offset]` / `page[limit]`) has the same `window` /
+`links` / `links_with_base` methods. `CursorParams` exposes `page()` (the
+parsed `CursorPage`, whose `size` is already clamped to `1..=MAX`) and
+`size()`, and builds links from the cursors you computed: `links(next, prev)`
+/ `links_with_base(base, next, prev)`. It is stateless and does not set the
+cursor-profile media type; your handler does.
 
 ### One base URL
 

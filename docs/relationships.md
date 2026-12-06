@@ -34,6 +34,7 @@ create-time cross-references (see [Atomic Operations](./atomic-operations.md)).
 ## `ResourceIdentifier`
 
 ```rust
+# use jsonapi_core::{Identity, Meta};
 pub struct ResourceIdentifier {
     pub r#type: String,
     pub identity: Identity,
@@ -47,6 +48,7 @@ wire this is `"type"`. The custom `Serialize` impl handles the rename.
 ## `RelationshipData`
 
 ```rust
+# use jsonapi_core::ResourceIdentifier;
 pub enum RelationshipData {
     ToOne(Option<ResourceIdentifier>),  // null or one
     ToMany(Vec<ResourceIdentifier>),    // possibly empty array
@@ -61,11 +63,13 @@ a to-many's data is always an array (which may be empty).
 This is what derived structs use for their relationship fields:
 
 ```rust
+# use jsonapi_core::{Links, Meta, RelationshipData};
 pub struct Relationship<T> {
     pub data: RelationshipData,
     pub links: Option<Links>,
     pub meta: Option<Meta>,
-    /* phantom target type */
+    // plus a private `PhantomData<T>` marker for the target type
+#   _target: std::marker::PhantomData<T>,
 }
 ```
 
@@ -74,6 +78,13 @@ without having to repeat the type at the call site. Construct one with
 `Relationship::new(...)`:
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
 use jsonapi_core::{Relationship, RelationshipData, ResourceIdentifier};
 
 let author: Relationship<Person> = Relationship::new(
@@ -101,6 +112,12 @@ to-one — and the wire payload populates it as `data: ToMany(vec)`.
 ### Worked example: spec-standard to-many
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+# }
 use jsonapi_core::{JsonApi, Relationship, RelationshipData};
 
 #[derive(JsonApi)]
@@ -147,7 +164,15 @@ to serve both `POST` and `PATCH`. A create sends the relationship; a `PATCH`
 usually leaves it out. With a bare `Relationship<T>`, the missing member fails
 the parse, so a `PATCH` body without it can't use that struct.
 
-```rust,ignore
+```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
 #[derive(JsonApi)]
 #[jsonapi(type = "articles")]
 struct Article {
@@ -190,6 +215,25 @@ Once you have a deserialized document, the [`Registry`] resolves identifiers
 into typed values:
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
 use jsonapi_core::{Document, PrimaryData, RelationshipData, Resource};
 
 let doc: Document<Resource> = serde_json::from_str(json)?;
@@ -208,6 +252,8 @@ if let Document::Data { data: PrimaryData::Single(article), .. } = &doc {
         let author: Person = registry.get_by_id(&rid.r#type, id)?;
     }
 }
+# Ok(())
+# }
 ```
 
 In the **typed** path (where the article is a `Document<Article>`), the article's
@@ -215,7 +261,55 @@ In the **typed** path (where the article is a `Document<Article>`), the article'
 works directly:
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
 let person: Person = registry.get(&article.author)?;
+# Ok(())
+# }
 ```
 
 See [The Registry and Resolver](./registry-and-resolver.md) for the full set

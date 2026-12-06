@@ -30,6 +30,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -78,6 +82,13 @@ jobs:
           workspaces: examples -> examples/target
       - name: Test backend
         run: cargo test -p jsonapi-showcase-backend
+      # The lockfile is untracked; the build above generated the one CI uses.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit showcase dependencies for known advisories
+        # RUSTSEC-2024-0436: `paste` is unmaintained, not vulnerable. It reaches
+        # only the frontend, through leptos, and needs an upstream fix.
+        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436
 
   frontend:
     name: frontend build (examples)
@@ -125,3 +136,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # The lockfile is untracked; the build above generated the one CI uses.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit Laravel example dependencies for known advisories
+        run: cargo audit --deny warnings

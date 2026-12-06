@@ -74,12 +74,19 @@ fn page_number_params() {
     assert_eq!(names(&ps), ["page[number]", "page[size]"]);
     let n = j(&ps[0]);
     assert_eq!(n["schema"]["type"], "integer");
-    assert_eq!(n["schema"]["minimum"], 1);
+    // The server treats 0 as page 1, so a client may send it.
+    assert_eq!(n["schema"]["minimum"], 0);
+    assert_eq!(n["description"], "1-based page number; 0 is treated as 1.");
     let s = j(&ps[1]);
-    assert_eq!(s["schema"]["minimum"], 1);
-    assert_eq!(s["schema"]["maximum"], 50);
+    // The server clamps out-of-range sizes instead of rejecting them, so the
+    // schema has no bounds beyond the u64 floor.
+    assert_eq!(s["schema"]["minimum"], 0);
+    assert!(s["schema"].get("maximum").is_none(), "{s}");
     assert_eq!(s["schema"]["default"], 5);
-    assert_eq!(s["description"], "Values above 50 are clamped to 50.");
+    assert_eq!(
+        s["description"],
+        "The server clamps the value to the range 1 to 50: 0 is treated as 1 and values above 50 as 50."
+    );
 }
 
 #[test]
@@ -88,10 +95,13 @@ fn page_offset_params() {
     assert_eq!(names(&ps), ["page[offset]", "page[limit]"]);
     assert_eq!(j(&ps[0])["schema"]["minimum"], 0);
     let l = j(&ps[1]);
-    assert_eq!(l["schema"]["minimum"], 1);
-    assert_eq!(l["schema"]["maximum"], 100);
+    assert_eq!(l["schema"]["minimum"], 0);
+    assert!(l["schema"].get("maximum").is_none(), "{l}");
     assert_eq!(l["schema"]["default"], 10);
-    assert_eq!(l["description"], "Values above 100 are clamped to 100.");
+    assert_eq!(
+        l["description"],
+        "The server clamps the value to the range 1 to 100: 0 is treated as 1 and values above 100 as 100."
+    );
 }
 
 #[test]
@@ -100,7 +110,11 @@ fn page_cursor_params() {
     assert_eq!(names(&ps), ["page[after]", "page[before]", "page[size]"]);
     assert_eq!(j(&ps[0])["schema"]["type"], "string");
     assert_eq!(j(&ps[1])["schema"]["type"], "string");
-    assert_eq!(j(&ps[2])["schema"]["maximum"], 50);
+    assert!(j(&ps[2])["schema"].get("maximum").is_none());
+    assert_eq!(
+        j(&ps[2])["description"],
+        "The server clamps the value to the range 1 to 50: 0 is treated as 1 and values above 50 as 50."
+    );
 }
 
 #[test]
@@ -124,15 +138,15 @@ fn all_params_optional_query() {
 #[test]
 fn zero_max_is_clamped_to_one() {
     let s = j(&params::page_number(0, 0)[1]);
-    assert_eq!(s["schema"]["minimum"], 1);
-    assert_eq!(s["schema"]["maximum"], 1);
     assert_eq!(s["schema"]["default"], 1);
-    assert_eq!(s["description"], "Values above 1 are clamped to 1.");
+    assert_eq!(
+        s["description"],
+        "The server clamps the value to the range 1 to 1: 0 is treated as 1 and values above 1 as 1."
+    );
 }
 
 #[test]
 fn default_above_max_is_clamped_to_max() {
     let s = j(&params::page_number(80, 50)[1]);
-    assert_eq!(s["schema"]["maximum"], 50);
     assert_eq!(s["schema"]["default"], 50);
 }

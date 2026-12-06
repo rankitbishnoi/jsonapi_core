@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::http::header;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 use serde_json::json;
+use support::ErrorAssertExt;
 
 const ATOMIC_CT: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
 
@@ -106,7 +107,7 @@ async fn atomic_rolls_back_on_failure() {
                 .build(),
         )
         .await;
-    get.assert_error(StatusCode::NOT_FOUND);
+    get.assert_api_error(StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -353,7 +354,7 @@ async fn atomic_add_article_with_unknown_author_is_404() {
     )
     .await
     .assert_status(StatusCode::NOT_FOUND)
-    .assert_error(404);
+    .assert_api_error(404);
 }
 
 #[tokio::test]
@@ -466,5 +467,150 @@ async fn atomic_remove_with_invalid_ref_type_points_at_ref_type() {
     assert_eq!(
         res.errors()[0]["source"]["pointer"],
         "/atomic:operations/0/ref/type"
+    );
+}
+
+#[tokio::test]
+async fn atomic_add_empty_title_is_422_at_operation() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "articles",
+                        "attributes": { "title": "", "body": "b" },
+                        "relationships": { "author": { "data": { "type": "authors", "id": "a1" } } } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let errors = res.errors();
+    assert_eq!(
+        errors[0]["source"]["pointer"],
+        "/atomic:operations/0/data/attributes/title"
+    );
+    assert!(
+        !errors[0]["detail"]
+            .as_str()
+            .expect("detail")
+            .starts_with("operation "),
+        "{errors}"
+    );
+}
+
+#[tokio::test]
+async fn atomic_error_detail_does_not_repeat_the_index() {
+    let app = support::app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "not a valid type!",
+                        "attributes": { "name": "X", "email": "x@example.com" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let errors = res.errors();
+    assert_eq!(
+        errors[0]["source"]["pointer"],
+        "/atomic:operations/0/data/type"
+    );
+    let detail = errors[0]["detail"].as_str().expect("detail");
+    assert!(!detail.starts_with("operation "), "{detail}");
+}
+
+#[tokio::test]
+async fn atomic_update_article_empty_body_is_422_at_operation() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "art-01" },
+                      "data": { "type": "articles", "id": "art-01", "attributes": { "body": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        res.errors()[0]["source"]["pointer"],
+        "/atomic:operations/0/data/attributes/body"
+    );
+}
+
+#[tokio::test]
+async fn atomic_update_missing_article_with_bad_fields_is_404() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "nope" },
+                      "data": { "type": "articles", "id": "nope", "attributes": { "body": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn atomic_update_422_carries_a_code() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "art-01" },
+                      "data": { "type": "articles", "id": "art-01", "attributes": { "title": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.errors()[0]["code"], "length");
+}
+
+// As `POST /articles`: an `author` linkage of the wrong type is a 409, not an
+// article whose author is whatever the id happens to name.
+#[tokio::test]
+async fn atomic_add_article_with_wrong_author_type_is_409() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "articles",
+                        "attributes": { "title": "Typed", "body": "wrong linkage type" },
+                        "relationships": { "author": { "data": { "type": "tags", "id": "a1" } } } } }
+                ] }))
+                .build(),
+        )
+        .await
+        .assert_api_error(StatusCode::CONFLICT);
+    assert_eq!(
+        res.errors()[0]["source"]["pointer"],
+        "/atomic:operations/0/data/relationships/author/data/type"
     );
 }

@@ -19,7 +19,8 @@ use jsonapi_core::{Document, FieldsetConfig, JsonApiMediaType, ResourceObject, s
 ///
 /// Reuses [`JsonApiMediaType::to_header_value`] for correct formatting and
 /// quote-escaping. `JsonApiMediaType` only admits header-safe `ext`/`profile`
-/// URIs (unrepresentable ones are dropped at construction and negotiation), so
+/// URIs (an unrepresentable `ext` disqualifies the `Accept` entry;
+/// unrepresentable profiles are dropped), so
 /// the formatted value is always a valid header. As defense-in-depth, if an
 /// unrepresentable value ever reaches this function it falls back to the plain
 /// `application/vnd.api+json` media type rather than panicking.

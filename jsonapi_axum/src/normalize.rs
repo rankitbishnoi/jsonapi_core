@@ -11,20 +11,34 @@
 //! - [`NormalizeErrorsLayer`] is a safety-net tower layer that rewrites *any*
 //!   response with a `>= 400` status whose `Content-Type` is not
 //!   `application/vnd.api+json` into a JSON:API error document carrying the same
-//!   status. Responses that are already JSON:API pass through untouched, so our
-//!   own error docs are never double-wrapped.
+//!   status. Responses that are already JSON:API (that media type exactly,
+//!   optionally followed by parameters) pass through untouched, so our own error
+//!   docs are never double-wrapped.
 //!
 //! When the layer rewrites a response it keeps the inner response's headers
-//! (for example `Retry-After`, `Allow`, `WWW-Authenticate` and
-//! `X-RateLimit-*`), so a client can still act on them. It drops the headers
-//! that describe the old body: every `Content-*` header, `Transfer-Encoding`,
-//! `ETag` and `Last-Modified`. The synthesized `Content-Type` wins.
+//! (for example `Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+//! `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, and the
+//! `Content-Range: bytes */<length>` a `416` carries), so a client can still
+//! act on them. It drops the headers that describe the old
+//! body: every other `Content-*` header, `Transfer-Encoding`, `ETag` and
+//! `Last-Modified`. The synthesized `Content-Type` wins.
 //!
-//! The error `detail` comes from the inner body. If the body is a JSON object
-//! with a string `message` member (the shape Laravel and many frameworks use),
-//! that string is the `detail`. Any other body, including JSON without a string
-//! `message`, becomes the trimmed body text, and an empty or non-UTF-8 body
-//! gives no `detail`.
+//! For a `4xx`, the error `detail` comes from the first 16 KiB of the inner
+//! body. If the body is a JSON object with a non-blank string `message` member
+//! (the shape Laravel and many frameworks use), that string is the `detail`.
+//! Any other body, including JSON with no non-blank string `message`, becomes
+//! the trimmed body text. A body over 16 KiB, a body that fails while streaming,
+//! and an empty or non-UTF-8 body give no `detail`.
+//!
+//! For a `5xx`, the inner body is not read and the document has no `detail`, so
+//! internal text such as a SQL error never reaches the client. Enable the
+//! `debug-errors` feature to fold 5xx body text into `detail` the same way as a
+//! 4xx, for local debugging only.
+//!
+//! The layer has no timer: a slow inner body holds the request until it ends or
+//! hits the size cap. Add `tower_http::timeout::TimeoutLayer` outside (after,
+//! in `.layer` order) `NormalizeErrorsLayer`, so the timeout covers the body
+//! read; or use `ResponseBodyTimeoutLayer`.
 //!
 //! The reusable status→document synthesis lives in
 //! [`jsonapi_http::error_response_for_status`]; this module only wires it into
@@ -38,7 +52,7 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, Request, Response, StatusCode, header};
 use http_body::Body;
-use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
+use http_body_util::{BodyExt, Full, Limited, combinators::UnsyncBoxBody};
 use tower::{Layer, Service};
 
 use jsonapi_http::{JSON_API_MEDIA_TYPE, error_response_for_status};
@@ -51,6 +65,9 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The unified response body type produced by a [`NormalizeErrorsService`].
 type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
+
+/// The most bytes of an inner error body read for a `detail` (16 KiB).
+const DETAIL_BODY_LIMIT: usize = 16 * 1024;
 
 /// A [`Router::fallback`](axum::Router::fallback) handler responding `404 Not
 /// Found` as a JSON:API error document for any unmatched route.
@@ -142,10 +159,16 @@ where
         return response.map(box_inner);
     }
 
-    // Keep the inner headers (`Retry-After`, `Allow`, ...) and read the body for
-    // a `detail` so the cause is not lost.
+    // Keep the inner headers (`Retry-After`, `Allow`, ...) and, for a 4xx, read
+    // the body for a `detail` so the cause is not lost. A 5xx body can carry
+    // internal text (SQL errors, stack traces), so it is not read unless the
+    // `debug-errors` feature is on, matching `JsonApiError::internal`.
     let (parts, body) = response.into_parts();
-    let detail = collect_detail(body).await;
+    let detail = if status.is_server_error() && !cfg!(feature = "debug-errors") {
+        None
+    } else {
+        collect_detail(body).await
+    };
     let mut rewritten = error_response_for_status(status, detail);
     // Names the synthesized response already sets win over the inner ones.
     let own: Vec<HeaderName> = rewritten.headers().keys().cloned().collect();
@@ -159,35 +182,53 @@ where
 
 /// Headers that describe the inner response's own body, which the rewrite
 /// replaces: `Content-*`, `Transfer-Encoding`, `ETag` and `Last-Modified`.
+/// `Content-Security-Policy` and `Content-Security-Policy-Report-Only` describe
+/// the response's security policy, not its body, so they are kept.
+/// `Content-Range` is kept too: on a `416` it gives the length of the selected
+/// resource (RFC 9110 section 15.5.17), not of the error body.
 fn is_representation_header(name: &HeaderName) -> bool {
     let name = name.as_str();
-    name.starts_with("content-")
+    (name.starts_with("content-")
+        && name != "content-security-policy"
+        && name != "content-security-policy-report-only"
+        && name != "content-range")
         || name == "transfer-encoding"
         || name == "etag"
         || name == "last-modified"
 }
 
-/// Whether a response is already a JSON:API document (its `Content-Type` starts
-/// with `application/vnd.api+json`, tolerating any `ext`/`profile` parameters).
-fn is_json_api(headers: &HeaderMap) -> bool {
+/// Whether a response is already a JSON:API document: the essence of its
+/// `Content-Type` (the part before any `;`, trimmed) is
+/// `application/vnd.api+json`, compared ASCII case-insensitively. `ext` and
+/// `profile` parameters are tolerated; a lookalike such as
+/// `application/vnd.api+jsonx` is not. Shared with
+/// [`RequestIdLayer`](crate::RequestIdLayer).
+pub(crate) fn is_json_api(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|content_type| content_type.starts_with(JSON_API_MEDIA_TYPE))
+        .and_then(|content_type| content_type.split(';').next())
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case(JSON_API_MEDIA_TYPE))
 }
 
-/// Buffer a response body and return an error `detail` from it, if any.
+/// Buffer at most [`DETAIL_BODY_LIMIT`] bytes of a response body and return an
+/// error `detail` from it, if any.
 ///
 /// A JSON object with a non-blank string `message` member yields that string.
-/// Any other body yields its trimmed text. A failure to read the body, an empty
-/// body, or a non-UTF-8 body yields `None` rather than a misleading detail: the
-/// synthesized error still carries the correct status and title.
+/// Any other body yields its trimmed text. A body over the limit, a failure to
+/// read the body, an empty body, or a non-UTF-8 body yields `None` rather than
+/// a misleading or truncated detail: the synthesized error still carries the
+/// correct status and title.
 async fn collect_detail<B>(body: B) -> Option<String>
 where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<BoxError>,
 {
-    let bytes = body.collect().await.ok()?.to_bytes();
+    let bytes = Limited::new(body, DETAIL_BODY_LIMIT)
+        .collect()
+        .await
+        .ok()?
+        .to_bytes();
     let text = std::str::from_utf8(&bytes).ok()?.trim();
     if text.is_empty() {
         return None;
@@ -299,13 +340,16 @@ mod tests {
     }
 
     #[test]
-    fn plain_text_500_is_normalized_and_folds_body_into_detail() {
+    fn plain_text_500_is_normalized_without_echoing_body() {
         pollster::block_on(async {
             let response = app().oneshot(get_request("/boom")).await.unwrap();
             let (status, content_type, json) = read(response).await;
             assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
             assert_eq!(content_type, JSON_API_MEDIA_TYPE);
             assert_eq!(json["errors"][0]["status"], "500");
+            #[cfg(not(feature = "debug-errors"))]
+            assert!(json["errors"][0].get("detail").is_none());
+            #[cfg(feature = "debug-errors")]
             assert_eq!(json["errors"][0]["detail"], "kaboom");
         });
     }
@@ -459,11 +503,35 @@ mod tests {
     }
 
     #[test]
+    fn normalize_keeps_content_range_on_416() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header("content-type", "text/plain")
+                .header("content-range", "bytes */1234")
+                .header("content-length", "5")
+                .body(AxumBody::from("range"))
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+            assert_eq!(response.headers()["content-range"], "bytes */1234");
+            assert!(
+                response.headers()["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(JSON_API_MEDIA_TYPE)
+            );
+            let json = body_json(response).await;
+            assert_eq!(json["errors"][0]["status"], "416");
+        });
+    }
+
+    #[test]
     fn normalize_keeps_raw_text_without_string_message() {
         pollster::block_on(async {
             for raw in [r#"[1,2]"#, r#"{"message":5}"#, r#"{"error":"x"}"#] {
                 let inner = Response::builder()
-                    .status(StatusCode::BAD_GATEWAY)
+                    .status(StatusCode::BAD_REQUEST)
                     .header("content-type", "application/json")
                     .body(AxumBody::from(format!("  {raw}\n")))
                     .unwrap();
@@ -478,7 +546,7 @@ mod tests {
         pollster::block_on(async {
             for raw in [r#"{"message":""}"#, r#"{"message":"   "}"#] {
                 let inner = Response::builder()
-                    .status(StatusCode::BAD_GATEWAY)
+                    .status(StatusCode::BAD_REQUEST)
                     .header("content-type", "application/json")
                     .body(AxumBody::from(format!("  {raw}\n")))
                     .unwrap();
@@ -498,6 +566,233 @@ mod tests {
                 .unwrap();
             let json = body_json(through_layer(inner).await).await;
             assert_eq!(json["errors"][0]["detail"], "nope");
+        });
+    }
+
+    /// An inner response with `status`, an optional `Content-Type` and `body`.
+    fn inner(status: StatusCode, content_type: Option<&str>, body: AxumBody) -> Response<AxumBody> {
+        let mut builder = Response::builder().status(status);
+        if let Some(content_type) = content_type {
+            builder = builder.header(header::CONTENT_TYPE, content_type);
+        }
+        builder.body(body).unwrap()
+    }
+
+    /// The status and `errors[0].detail` of the layer's rewrite of `inner`.
+    async fn status_and_detail(inner: Response<AxumBody>) -> (StatusCode, Option<String>) {
+        let response = through_layer(inner).await;
+        let status = response.status();
+        let json = body_json(response).await;
+        let detail = json["errors"][0]
+            .get("detail")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        (status, detail)
+    }
+
+    /// A body that yields one chunk and then fails.
+    struct FailsAfterOneChunk {
+        sent: bool,
+    }
+
+    impl Body for FailsAfterOneChunk {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            if self.sent {
+                Poll::Ready(Some(Err(std::io::Error::other("stream broke"))))
+            } else {
+                self.sent = true;
+                Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
+                    b"partial",
+                )))))
+            }
+        }
+    }
+
+    #[test]
+    fn server_error_body_is_not_copied_into_detail() {
+        pollster::block_on(async {
+            let body = "SQLSTATE[23505] users_email_key";
+            for content_type in [Some("text/plain"), None] {
+                let (status, detail) = status_and_detail(inner(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    content_type,
+                    AxumBody::from(body),
+                ))
+                .await;
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                #[cfg(not(feature = "debug-errors"))]
+                assert_eq!(detail, None);
+                #[cfg(feature = "debug-errors")]
+                assert_eq!(detail.as_deref(), Some(body));
+            }
+            // A JSON `message` on a 5xx is held back the same way.
+            let (status, detail) = status_and_detail(inner(
+                StatusCode::BAD_GATEWAY,
+                Some("application/json"),
+                AxumBody::from(r#"{"message":"upstream db-7 refused"}"#),
+            ))
+            .await;
+            assert_eq!(status, StatusCode::BAD_GATEWAY);
+            #[cfg(not(feature = "debug-errors"))]
+            assert_eq!(detail, None);
+            #[cfg(feature = "debug-errors")]
+            assert_eq!(detail.as_deref(), Some("upstream db-7 refused"));
+        });
+    }
+
+    /// A body that panics if it is ever polled.
+    #[cfg(not(feature = "debug-errors"))]
+    struct PanicsWhenPolled;
+
+    #[cfg(not(feature = "debug-errors"))]
+    impl Body for PanicsWhenPolled {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            panic!("a 5xx body must not be read without debug-errors");
+        }
+    }
+
+    #[cfg(not(feature = "debug-errors"))]
+    #[test]
+    fn server_error_body_is_never_polled() {
+        pollster::block_on(async {
+            let response = through_layer(inner(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Some("text/plain"),
+                AxumBody::new(PanicsWhenPolled),
+            ))
+            .await;
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let json = body_json(response).await;
+            assert!(json["errors"][0].get("detail").is_none());
+        });
+    }
+
+    #[test]
+    fn detail_cap_boundary_and_stream_error() {
+        pollster::block_on(async {
+            let at = "x".repeat(16 * 1024);
+            let (status, detail) = status_and_detail(inner(
+                StatusCode::BAD_REQUEST,
+                Some("text/plain"),
+                AxumBody::from(at.clone()),
+            ))
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(detail.map(|d| d.len()), Some(at.len()));
+
+            let (status, detail) = status_and_detail(inner(
+                StatusCode::BAD_REQUEST,
+                Some("text/plain"),
+                AxumBody::from("x".repeat(16 * 1024 + 1)),
+            ))
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(detail.is_none(), "over-cap body must give no detail");
+
+            let (status, detail) = status_and_detail(inner(
+                StatusCode::BAD_REQUEST,
+                Some("text/plain"),
+                AxumBody::new(FailsAfterOneChunk { sent: false }),
+            ))
+            .await;
+            assert_eq!((status, detail), (StatusCode::BAD_REQUEST, None));
+        });
+    }
+
+    #[test]
+    fn csp_headers_survive_rewrite() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header("content-type", "text/html")
+                .header("content-language", "en")
+                .header("content-security-policy", "default-src 'none'")
+                .header("content-security-policy-report-only", "img-src 'self'")
+                .body(AxumBody::from("<p>no</p>"))
+                .unwrap();
+            let response = through_layer(inner).await;
+            let headers = response.headers();
+            assert_eq!(headers["content-security-policy"], "default-src 'none'");
+            assert_eq!(
+                headers["content-security-policy-report-only"],
+                "img-src 'self'"
+            );
+            assert!(headers.get("content-language").is_none());
+            assert_eq!(headers[header::CONTENT_TYPE], JSON_API_MEDIA_TYPE);
+        });
+    }
+
+    #[test]
+    fn lookalike_media_type_is_rewritten() {
+        pollster::block_on(async {
+            for lookalike in ["application/vnd.api+jsonx", "application/vnd.api+json-seq"] {
+                let response = through_layer(inner(
+                    StatusCode::BAD_REQUEST,
+                    Some(lookalike),
+                    AxumBody::from("bad"),
+                ))
+                .await;
+                assert_eq!(
+                    response.headers()[header::CONTENT_TYPE],
+                    JSON_API_MEDIA_TYPE,
+                    "{lookalike}"
+                );
+                let json = body_json(response).await;
+                assert_eq!(json["errors"][0]["detail"], "bad", "{lookalike}");
+            }
+        });
+    }
+
+    #[test]
+    fn upper_case_json_api_media_type_passes_through() {
+        pollster::block_on(async {
+            for content_type in [
+                "APPLICATION/VND.API+JSON",
+                "Application/Vnd.Api+Json; ext=x",
+            ] {
+                let response = through_layer(inner(
+                    StatusCode::CONFLICT,
+                    Some(content_type),
+                    AxumBody::from(r#"{"errors":[{"status":"409"}]}"#),
+                ))
+                .await;
+                assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
+                let json = body_json(response).await;
+                assert_eq!(json, serde_json::json!({"errors":[{"status":"409"}]}));
+            }
+        });
+    }
+
+    #[test]
+    fn json_api_media_type_with_parameters_passes_through() {
+        pollster::block_on(async {
+            for content_type in [
+                "application/vnd.api+json;ext=\"https://jsonapi.org/ext/atomic\"",
+                "application/vnd.api+json ; profile=\"https://example.com/p\"",
+                "application/vnd.api+json\t;ext=x",
+            ] {
+                let response = through_layer(inner(
+                    StatusCode::CONFLICT,
+                    Some(content_type),
+                    AxumBody::from(r#"{"errors":[{"status":"409"}]}"#),
+                ))
+                .await;
+                assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
+                let json = body_json(response).await;
+                assert_eq!(json, serde_json::json!({"errors":[{"status":"409"}]}));
+            }
         });
     }
 }

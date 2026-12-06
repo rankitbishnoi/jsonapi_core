@@ -11,8 +11,13 @@
 ///
 /// Marked `#[non_exhaustive]`: construct via [`TypeInfo::new`] so that
 /// additional metadata fields can be added without a breaking change.
+///
+/// Equality compares the public fields only, so a derived `TypeInfo` equals
+/// one built by hand with [`TypeInfo::new`] and
+/// [`with_required_attributes`](Self::with_required_attributes) from the
+/// same values, as in core 1.0.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct TypeInfo {
     /// The JSON:API type string (e.g. "articles").
     pub type_name: &'static str,
@@ -20,15 +25,36 @@ pub struct TypeInfo {
     pub field_names: &'static [&'static str],
     /// Relationship name to target type string pairs.
     pub relationships: &'static [(&'static str, &'static str)],
-    /// Wire names of attributes the consumer's struct declared as required
-    /// (non-`Option`, non-`Vec`). Used by
+    /// Wire names of attributes the consumer's struct declared as required:
+    /// attributes that are not `Option`, `Vec` or `Field<T>`. Used by
     /// [`Document::parse`](crate::Document::parse) and friends to
     /// surface [`Error::MissingAttribute`](crate::Error::MissingAttribute).
     /// Empty for the dynamic [`Resource`](crate::Resource) and for any
     /// manual `TypeInfo::new(...)` caller that does not opt in via
     /// [`with_required_attributes`](Self::with_required_attributes).
     pub required_attribute_names: &'static [&'static str],
+    /// For each entry of `required_attribute_names`, at the same index, every
+    /// key the derived deserializer accepts for it (its fuzzy aliases). An
+    /// entry that is missing or empty means the exact wire name only, which
+    /// is what manual impls get. Set by `#[derive(JsonApi)]`; not public API.
+    #[doc(hidden)]
+    pub required_attribute_aliases: &'static [&'static [&'static str]],
 }
+
+// Hand-written so that the hidden `required_attribute_aliases`, which only
+// the derive sets, does not take part: comparing it would make a derived
+// `TypeInfo` unequal to a hand-built one with the same public fields, which
+// core 1.0 treated as equal.
+impl PartialEq for TypeInfo {
+    fn eq(&self, other: &Self) -> bool {
+        self.type_name == other.type_name
+            && self.field_names == other.field_names
+            && self.relationships == other.relationships
+            && self.required_attribute_names == other.required_attribute_names
+    }
+}
+
+impl Eq for TypeInfo {}
 
 impl TypeInfo {
     /// Build a [`TypeInfo`]. Intended for use by `#[derive(JsonApi)]`-generated
@@ -49,15 +75,34 @@ impl TypeInfo {
             field_names,
             relationships,
             required_attribute_names: &[],
+            required_attribute_aliases: &[],
         }
     }
 
     /// Attach the set of attribute wire names the consumer's struct declared
-    /// as required (non-`Option`, non-`Vec`). Returns the same [`TypeInfo`]
+    /// as required (attributes that are not `Option`, `Vec` or `Field<T>`).
+    /// Returns the same [`TypeInfo`]
     /// with the field set; intended to be chained on top of [`new`](Self::new).
+    ///
+    /// It replaces any earlier list, so the `Document` pre-pass then checks
+    /// each new name by its exact wire key.
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
         self.required_attribute_names = names;
+        // An alias list matches the old names by index; drop it.
+        self.required_attribute_aliases = &[];
+        self
+    }
+
+    /// Attach, per required attribute, the keys the derived deserializer
+    /// accepts. Used by `#[derive(JsonApi)]`-generated code; not public API.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn with_required_attribute_aliases(
+        mut self,
+        aliases: &'static [&'static [&'static str]],
+    ) -> Self {
+        self.required_attribute_aliases = aliases;
         self
     }
 }

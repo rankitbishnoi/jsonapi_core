@@ -1,8 +1,9 @@
 use jsonapi_core::ApiError;
 use jsonapi_core::{ErrorLinks, ErrorSource, Link};
 use jsonapi_openapi::{
-    CollectionDocument, ErrorDocument, JSON_API_MEDIA_TYPE, SingleDocument, ToManyDocument,
-    ToOneDocument, error_response, json_api_request_body, json_api_response, register, schema_ref,
+    CollectionDocument, ErrorDocument, JSON_API_MEDIA_TYPE, NullableDocument, SingleDocument,
+    ToManyDocument, ToOneDocument, error_response, json_api_request_body, json_api_response,
+    register, schema_ref,
 };
 use serde_json::{Value, json};
 use utoipa::openapi::ComponentsBuilder;
@@ -58,6 +59,21 @@ fn collection_document_shape() {
 }
 
 #[test]
+fn nullable_document_shape() {
+    assert_eq!(NullableDocument::<Person>::name(), "PersonNullableDocument");
+    let s = schema_of::<NullableDocument<Person>>();
+    assert_eq!(s["required"], json!(["data"]));
+    assert_eq!(
+        s["properties"]["data"],
+        json!({"anyOf": [{"$ref": "#/components/schemas/Person"}, {"type": "null"}]})
+    );
+    let schemas = components_for::<NullableDocument<Person>>();
+    for k in ["PersonNullableDocument", "Person", "JsonApiResource"] {
+        assert!(schemas.get(k).is_some(), "missing {k}");
+    }
+}
+
+#[test]
 fn schemas_collects_referenced_components() {
     let schemas = components_for::<SingleDocument<Person>>();
     for k in ["PersonDocument", "Person", "JsonApiResource"] {
@@ -80,8 +96,12 @@ fn relationship_documents() {
     let one = schema_of::<ToOneDocument<Person>>();
     assert_eq!(one["required"], json!(["data"]));
     assert_eq!(
-        one["properties"]["data"]["oneOf"][0]["properties"]["type"]["enum"],
+        one["properties"]["data"]["anyOf"][0]["allOf"][0]["properties"]["type"]["enum"],
         json!(["people"])
+    );
+    assert_eq!(
+        one["properties"]["data"]["anyOf"][1],
+        json!({"type": "null"})
     );
     let many = schema_of::<ToManyDocument<Person>>();
     assert_eq!(many["properties"]["data"]["type"], "array");
@@ -156,10 +176,74 @@ fn atomic_documents() {
     assert_eq!(ops["items"]["required"], json!(["op"]));
     assert_eq!(ops["items"]["properties"]["data"], json!({}));
     let res = schema_of::<AtomicResponseDocument>();
+    assert_eq!(res["required"], json!(["atomic:results"]));
     assert_eq!(res["properties"]["atomic:results"]["type"], "array");
     assert_eq!(
         res["properties"]["atomic:results"]["items"]["properties"]["data"],
         json!({})
+    );
+}
+
+/// Every member `jsonapi_core` serializes on an `AtomicResponse` and on each
+/// `AtomicResult` is a declared property of the response schema.
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_response_schema_declares_every_core_member() {
+    use jsonapi_openapi::AtomicResponseDocument;
+    let wire = atomic_response_fixture();
+    let wire = wire.as_object().unwrap();
+    assert_eq!(wire.len(), 4, "fixture must fill every top-level member");
+    let item = wire["atomic:results"][0].as_object().unwrap();
+    assert_eq!(item.len(), 3, "fixture must fill every result member");
+
+    let res = schema_of::<AtomicResponseDocument>();
+    let props = res["properties"].as_object().unwrap();
+    for k in wire.keys() {
+        assert!(props.contains_key(k), "unknown top-level member {k}");
+    }
+    let item_props = props["atomic:results"]["items"]["properties"]
+        .as_object()
+        .unwrap();
+    for k in item.keys() {
+        assert!(item_props.contains_key(k), "unknown result member {k}");
+    }
+}
+
+/// A core `AtomicResponse` with every optional member set, serialized.
+#[cfg(feature = "atomic-ops")]
+fn atomic_response_fixture() -> Value {
+    use jsonapi_core::atomic::{AtomicResponse, AtomicResult};
+    use jsonapi_core::{JsonApiObject, Links, Meta, PrimaryData, Resource};
+
+    let mut meta = Meta::new();
+    meta.insert("k".into(), json!(1));
+    let mut links = Links::new();
+    links.insert("self", Some(Link::String("https://e.x/ops".into())));
+    let mut jsonapi = JsonApiObject::default();
+    jsonapi.version = Some("1.1".into());
+    let result = AtomicResult::default()
+        .with_data(PrimaryData::Single(Box::new(
+            Resource::new("people").with_id("1"),
+        )))
+        .with_meta(meta.clone())
+        .with_links(links.clone());
+    let response = AtomicResponse::new(vec![result])
+        .with_jsonapi(jsonapi)
+        .with_meta(meta)
+        .with_links(links);
+    serde_json::to_value(&response).unwrap()
+}
+
+/// `ATOMIC_MEDIA_TYPE` is the Content-Type core builds for the atomic
+/// extension, which `jsonapi_axum`'s atomic response sends.
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_media_type_matches_core_header_value() {
+    use jsonapi_core::JsonApiMediaType;
+    use jsonapi_core::atomic::ATOMIC_EXT_URI;
+    assert_eq!(
+        jsonapi_openapi::ATOMIC_MEDIA_TYPE,
+        JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value()
     );
 }
 

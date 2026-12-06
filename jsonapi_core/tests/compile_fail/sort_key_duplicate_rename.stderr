@@ -1,0 +1,5 @@
+error: duplicate `rename`; give it once per variant
+ --> tests/compile_fail/sort_key_duplicate_rename.rs:6:21
+  |
+6 |     #[sort(rename = "second")]
+  |                     ^^^^^^^^

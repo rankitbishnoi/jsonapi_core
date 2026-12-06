@@ -32,8 +32,74 @@ Changes for core `1.1.0`.
 - `jsonapi_core`: **`negotiate_accept` now answers `AllMediaTypesUnsupportedParams`
   (406) when every JSON:API entry in `Accept` asks for an extension the server
   does not advertise**, as JSON:API 1.1 requires; it used to drop the extension
-  and answer with the plain media type. A wildcard entry still yields the plain
-  media type. **Upgrading:** advertise every `ext` your clients request on
+  and answer with the plain media type. A `*/*` or `application/*` entry still
+  yields the plain media type. That is a deliberate leniency kept from 1.0:
+  JSON:API 1.1 makes no wildcard exception.
+- `jsonapi_core_derive`: **`#[derive(JsonApi)]` serializes a raw-identifier
+  field under its name without `r#`**: `r#match` is now `"match"`, where 1.0
+  wrote `"r#match"`, which is not a legal member name. With `case = ".."` the
+  conversion runs on the unprefixed name (`r#match_day` → `matchDay`, was
+  `rMatchDay`). Deserialization still accepts the 1.0 spellings, including
+  through the `Document` required-attribute check, so a body that omits such a
+  field is still `MissingAttribute` (422). An attribute or relationship named
+  `r#type` or `r#id` without `rename` now gets a deprecation warning, because
+  it would serialize as a forbidden member name.
+- `jsonapi_core`: **`AtomicRequest::validate_lid_refs` matches a `ref.lid` on
+  both `type` and `lid`**. A `ref` whose `type` differs from the `add` that
+  introduced the `lid` is now `Error::InvalidAtomicOperation` (400); 1.0
+  accepted it. A `lid` is scoped by type: the same `lid` may be introduced once
+  per type, and introducing the same `(type, lid)` twice is rejected (1.0
+  rejected any repeated `lid`).
+
+### Added
+
+- `jsonapi_core`: the `SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
+  fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
+  `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
+  `Query::filter_one` and `Query::filter_all`. `rename` / `alias` values must
+  be non-empty, contain no `,` and not start with `-`, and `rename` (per
+  variant) and `case` (per enum) may be given only once; the default case is
+  `camelCase`. Additive; parser defaults are unchanged.
+- `jsonapi_core`: `ResourceObject::wire_member` (defaulted;
+  `#[derive(JsonApi)]` implements it) and `FieldKind`, which map a Rust field
+  name to its wire member name (after `rename` / `case`) and say whether it is
+  an attribute or a relationship. `jsonapi_axum`'s `JsonApiValidated<T>` uses
+  them to build its error pointers.
+- `jsonapi_core`: `CursorPage::resolve_size(default_size, max_size) -> u64`
+  clamps `page[size]` into `1..=max_size` like `OffsetPage::resolve` /
+  `PageNumberPage::resolve`.
+
+### Fixed
+
+- `jsonapi_core`: `Document::from_slice` / `from_value` accept a required
+  attribute under any of its fuzzy aliases (`created_at` or `created-at` for a
+  `createdAt` field); the required-attribute pre-pass answered
+  `MissingAttribute` (422) although the derived deserializer accepts them. The
+  pre-pass now accepts exactly the keys the deserializer does, so any other
+  spelling is still `MissingAttribute`.
+- `jsonapi_core`: `OffsetPage::resolve` and `PaginationLinks` no longer
+  overflow on `u64::MAX` page values (debug builds panicked, release builds
+  wrapped). `PageWindow::number` saturates at `u64::MAX`, and a page-number
+  `next` link is omitted when `number + 1` would not fit, or an offset `next`
+  link when `offset + limit` would not fit.
+- `jsonapi_core`: `AtomicRequest::validate_lid_refs` no longer rejects adding a
+  resource created earlier in the request to a relationship by its `lid`; it
+  used to count the linkage `lid` as a second introduction. Linkage `lid`s in
+  relationship `add` / `update` operations, and the `lid` in an `update`'s
+  resource, are now checked as references to an earlier `add` of the same
+  type.
+- `jsonapi_core`: `validate_content_type`, `JsonApiMediaType::parse` and
+  `negotiate_accept` match media-type parameter names case-insensitively, as
+  RFC 9110 requires: `Ext=` is no longer `415`, and `Q=0.5` is a weight, not
+  an unknown parameter.
+- `jsonapi_core`: `TypeInfo` equality ignores the hidden alias lists, so a
+  derived `TypeInfo` equals a hand-built one with the same public fields, as
+  in 1.0.
+
+### Upgrading from core 1.0
+
+- `negotiate_accept` answers 406 when every JSON:API `Accept` entry asks for an
+  unadvertised `ext`. Advertise every `ext` your clients request on
   `AcceptLayer` / `JsonApiLayer`, atomic included. An atomic server behind
   `JsonApiLayer::new()` or `AcceptLayer::new()` without
   `.ext([ATOMIC_EXT_URI])` now answers `406` to
@@ -42,25 +108,28 @@ Changes for core `1.1.0`.
   `jsonapi_axum` 0.4 apps after a plain `cargo update`, because they depend on
   `jsonapi_core = "1"`; the fix there is the same `.ext([ATOMIC_EXT_URI])` on
   `AcceptLayer` / `JsonApiLayer`.
-
-### Added
-
-- `jsonapi_core`: the `SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
-  fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
-  `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
-  `Query::filter_one` and `Query::filter_all`. Additive; parser defaults are
-  unchanged.
-- `jsonapi_core`: `ResourceObject::wire_member` (defaulted;
-  `#[derive(JsonApi)]` implements it) and `FieldKind`, which map a Rust field
-  name to its wire member name (after `rename` / `case`) and say whether it is
-  an attribute or a relationship. `jsonapi_axum`'s `JsonApiValidated<T>` uses
-  them to build its error pointers.
-- `jsonapi_core`: `CursorPage::resolve(default_size, max_size)` clamps
-  `page[size]` like `OffsetPage::resolve` / `PageNumberPage::resolve`.
+- Raw-identifier fields now serialize without `r#` (`"match"`, not
+  `"r#match"`; under `case = ".."`, `matchDay`, not `rMatchDay`). Clients that
+  read the old key must switch to the new one. Bodies that still send the old
+  key deserialize as before, including through `Document::from_slice` and the
+  `jsonapi_http` / `jsonapi_axum` extractors. Do not name an attribute
+  `r#type` or `r#id`: it would serialize as an attribute called `type` or `id`,
+  which JSON:API forbids (1.0's `r#type` was invalid too). The derive now warns
+  about it; use `rename`.
+- `validate_lid_refs` rejects a `ref` whose `type` does not match the `add`
+  that introduced its `lid`. It also checks `lid`s in relationship linkage and
+  in an `update`'s `data`: each must name an earlier `add` of the same type.
+  Send the same `type` in the `ref` and the linkage as in the `add`.
+- Media-type parameter names are now case-insensitive: a client that sends
+  `Ext=` or `Q=` gets the same answer as for `ext=` / `q=`.
+- `OffsetPage::resolve` and `PaginationLinks` no longer panic (debug) or wrap
+  (release) on `u64::MAX` values: `PageWindow::number` saturates at
+  `u64::MAX`, and a page-number `next` link is omitted when `number + 1` would
+  not fit, or an offset `next` link when `offset + limit` would not fit.
 
 ## [http-Unreleased]
 
-Changes for http `0.5.0`.
+Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
 
 ### Changed
 
@@ -73,33 +142,55 @@ Changes for http `0.5.0`.
   well as `JsonApiQuery`, `JsonApiQueryValidated` and the pagination
   extractors) answers `400` with `source.parameter` for an unknown
   all-lowercase query parameter; the body and relationship extractors check
-  `Content-Type` first, so a wrong media type is still `415`. A `POST` or
-  `PATCH` with `?foo=1` now fails. Names containing any character other than
-  `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
-  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
-  spec's rule for implementation-specific parameters. A misused family is
-  rejected the same way: a bare `filter`, `page` or `fields` (no `[...]`), or a
-  `sort` or `include` with a `[...]` suffix. Allow custom lowercase names with
-  `allow_query_params` on any of the three `jsonapi_http` guard layers (the
-  extractors check against the merged list, so a route-level layer works too),
-  or call `jsonapi_http::check_query_param_names` in handlers that use no
-  extractor. The guard layers themselves reject unknown parameters only when
-  opted in with `reject_unknown_query_params()`, so routes without a JSON:API
-  extractor are unaffected by default.
+  `Content-Type` first, so a wrong media type is still `415` when no query or
+  pagination extractor precedes them in the handler (mount `JsonApiLayer` for
+  a consistent `415`). A `POST` or
+  `PATCH` with `?foo=1` now fails. The standard `sort`, `include`,
+  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected. A name
+  containing any character other than `a`-`z` (`camelCase`, `foo_bar`) is
+  implementation-specific and passes when it is a valid JSON:API member name;
+  any other (`_`, `-x`, `a$b`, an empty name such as `[x]` or `?=1`) is
+  rejected with reason `invalid query parameter name`, as JSON:API 1.1
+  requires. The `[...]` suffix is checked too: one or more bracket groups,
+  each empty or a legal member name, with nothing after the last `]`, so
+  `filter[a$b]`, `filter[a.b]`, `filter[x` and `page[x]y` are rejected the same
+  way while `filter[author][name]` passes. A
+  misused family is rejected the same way: a
+  bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or `include` with
+  a `[...]` suffix. Allow such names with `allow_query_params` on any of the
+  three `jsonapi_http` guard layers (the extractors check against the merged
+  list, so a route-level layer works too); listing a family name such as
+  `page` accepts its bare form. In a handler with no extractor, call
+  `jsonapi_http::check_query_param_names`. The guard layers themselves reject
+  unknown parameters only when opted in with `reject_unknown_query_params()`,
+  so routes without a JSON:API extractor are unaffected by default.
+- **`jsonapi_axum` feature `sqlx` now targets sqlx 0.9.** The optional `sqlx`
+  dependency moves from 0.8 to 0.9, so `From<sqlx::Error>` and
+  `SqlxResultExt` take sqlx 0.9 types. sqlx 0.8's SQLite driver pulls in
+  `libsqlite3-sys` 0.30, which carries RUSTSEC-2026-0459; sqlx 0.9 fixes that.
+  sqlx 0.9's new `ErrorKind::ExclusionViolation` (a Postgres exclusion
+  constraint) is `409`, like a unique violation; under 0.8 it was `Other`
+  (`500`).
 - **`jsonapi_axum`: `From<sqlx::Error> for JsonApiError` maps constraint
-  violations** (feature `sqlx`). Unique and foreign-key violations are `409`,
-  and not-null and check violations are `422`. Details are generic (constraint
+  violations** (feature `sqlx`). Unique, exclusion and foreign-key violations
+  are `409`, and not-null and check violations are `422`. Details are generic (constraint
   and column names are never echoed unless `debug-errors` is on). A
   foreign-key violation no longer surfaces as `500`. Where a foreign-key
   violation can only mean a missing related resource (create and update
   handlers), use the new `SqlxResultExt::fk_as_not_found` to answer `404`
   instead.
+- **`jsonapi_axum`: sqlx pool exhausted or closed is `503`, not `500`**
+  (feature `sqlx`). `sqlx::Error::PoolTimedOut` and `PoolClosed` now map to
+  `503 Service Unavailable` with the generic `detail` "database unavailable"
+  (plus the sqlx message under `debug-errors`), so clients and load balancers
+  can tell "overloaded, retry" from a server bug.
 - **`jsonapi_axum`: `from_validation_errors` keeps nested and schema-level
   errors** (feature `validator`). `from_validation_errors` and
   `JsonApiError::from_validation_errors` now expand nested
   `#[validate(nested)]` errors to `/data/attributes/<field>/<nested>` (list
   items add `/<index>`) instead of dropping them, and point a schema-level
-  (`__all__`) error at `/data` instead of `/data/attributes/__all__`.
+  (`__all__`) error at `/data` instead of `/data/attributes/__all__`. A
+  raw-identifier field (`r#match`) now points at `match`, its name on the wire.
 - **`jsonapi_http`: `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`.**
   They now append `Vary: Accept` to every response, including their own `406`
   and `415` rejections. An existing `Vary` is kept, and `Accept` is not added
@@ -115,55 +206,94 @@ Changes for http `0.5.0`.
   to the atomic `Accept`. The new `check_content_type_with_ext(headers,
   server_ext)` is the check, `ContentTypeLayer::ext(..)` advertises the URIs,
   and `JsonApiLayer::ext(..)` now feeds both the `Accept` negotiation and the
-  `Content-Type` check. `check_content_type` is unchanged, and the body
-  extractors (`JsonApi<T>`, `JsonApiAtomic`) keep using it: the layer is where
-  the rule is enforced. **Upgrading:** a router that serves Atomic Operations
-  behind `JsonApiLayer::new()` (or `ContentTypeLayer::new()`) must advertise
-  the extension with `.ext([ATOMIC_EXT_URI])`
-  (`jsonapi_core::atomic::ATOMIC_EXT_URI`).
+  `Content-Type` check, including DELETE with a JSON:API body.
+  `check_content_type` is unchanged, and the body extractors (`JsonApi<T>`,
+  `JsonApiAtomic`) keep using it: the layer is where the rule is enforced. See
+  Upgrading for atomic servers.
+- **`jsonapi_http`: a `DELETE` with a JSON:API `Content-Type` gets the full
+  `Content-Type` check.** When its `Content-Type` essence is
+  `application/vnd.api+json` (in any case), `ContentTypeLayer` and
+  `JsonApiLayer` check it as they check a `POST`, so a parameter other than
+  `ext` / `profile` (`; charset=utf-8`) is `415`, as JSON:API 1.1 requires for
+  every request. A `DELETE` with no `Content-Type` or a non-JSON:API one is
+  still not checked.
 - **`jsonapi_http`: an unknown include path names the `include` parameter.** It
   still answers `400`, now with `source.parameter: "include"` (it had no
   `source`), matching `IncludeLimitLayer`.
-- **`jsonapi_axum`: `NormalizeErrorsLayer` keeps the inner response's headers
-  and uses a JSON `message` as `detail`.** Headers such as `Retry-After`,
-  `Allow`, `WWW-Authenticate` and `X-RateLimit-*` are kept; the
-  representation headers (`Content-*`, `Transfer-Encoding`, `ETag`,
-  `Last-Modified`) are not. A JSON body's non-blank string `message` becomes
-  `detail` instead of the raw JSON text; a blank one falls back to the body
-  text.
+- **`jsonapi_axum`: `NormalizeErrorsLayer` keeps the inner response's headers,
+  uses a JSON `message` as `detail`, and no longer echoes 5xx bodies.** Headers
+  such as `Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+  `Content-Security-Policy`, `Content-Security-Policy-Report-Only` and
+  `Content-Range` (which a `416` must carry) are kept;
+  the representation headers (other `Content-*`, `Transfer-Encoding`, `ETag`,
+  `Last-Modified`) are not. On a 4xx the layer reads at most 16 KiB of the
+  body: a JSON body's non-blank string `message` becomes `detail` instead of
+  the raw JSON text, a blank one falls back to the body text, and a body over
+  the cap or one that fails while streaming gives no `detail`. On a 5xx the
+  body is not read and there is no `detail` unless the `debug-errors` feature
+  is on. Only a `Content-Type` whose essence is `application/vnd.api+json` (in
+  any case, optionally with parameters) counts as already JSON:API, so a
+  lookalike such as `application/vnd.api+jsonx` is now rewritten and an
+  upper-case `APPLICATION/VND.API+JSON` now passes through. The layer has no
+  timer: add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer`
+  order) `NormalizeErrorsLayer`, so the timeout covers the body read; or use
+  `ResponseBodyTimeoutLayer`.
 
 ### Added
 
+- `jsonapi_http`: a runnable example, `tower_service`, that serves JSON:API
+  from a plain `tower::Service` behind `JsonApiLayer` and `IncludeLimitLayer`,
+  with no web framework (`cargo run -p jsonapi_http --example tower_service`).
 - `jsonapi_axum`: `JsonApiQueryValidated::from_query` validates include paths
   against a registry you pass in, for apps without axum state or with a DI
   container. The guide and the `BaseUrl` rustdoc show how to supply `BaseUrl`
   without state through `axum::Extension<BaseUrl>`.
+- `jsonapi_axum`: `JsonApiError` keeps the error it was converted from
+  (`From<sqlx::Error>`, `From<anyhow::Error>`, `From<jsonapi_core::Error>`,
+  `SqlxResultExt::fk_as_not_found`) and returns it from
+  `std::error::Error::source()`, so middleware can log the database or anyhow
+  cause. The response body is unchanged and never renders the source; `Debug`
+  includes it.
 - `jsonapi_axum`: `JsonApiError` implements `std::error::Error` and `Display`,
   and has `status()`, so it can travel through another framework's error type
-  (such as `anyhow::Error` or `laravel::Error`) and be recovered by
-  downcasting. With the `anyhow` feature, `From<anyhow::Error>` returns a
+  (such as `anyhow::Error` or a third-party framework's error type) and be
+  recovered by downcasting. With the `anyhow` feature, `From<anyhow::Error>` returns a
   wrapped `JsonApiError` unchanged, including under `.context()`; any other
   `anyhow::Error` is still a `500`.
 - `jsonapi_http`: feature `atomic-ops` (also enabled by `jsonapi_axum`'s
   `atomic-ops`) and module `jsonapi_http::atomic`. `deserialize_atomic_body`
-  parses an Atomic Operations body into an `AtomicRequest`, answering `400`
-  with `source.pointer` `/atomic:operations` or `/atomic:operations/{i}`;
+  parses an Atomic Operations body into an `AtomicRequest`, deserializing each
+  operation once and answering `400` with `source.pointer`
+  `/atomic:operations` or `/atomic:operations/{i}`. It accepts at most
+  `DEFAULT_MAX_ATOMIC_OPERATIONS` (100) operations; a longer array is `413` at
+  `/atomic:operations` with detail `at most 100 operations per request`.
+  `deserialize_atomic_body_with_limit(body, max_operations)` takes its own cap;
   `scope_error_pointers` / `scope_error_pointers_in_bytes` re-point an error
-  document at one operation; `operation_pointer` and
+  document at one operation (an error whose `source` has `parameter` or
+  `header` is left alone); `operation_pointer` and
   `ATOMIC_OPERATIONS_POINTER`.
 - `jsonapi_http`: `atomic::LidMap` (feature `atomic-ops`) records the server
-  id assigned to each client `lid` while executing an Atomic Operations
-  request. `resolve` and `resolve_ref` return the id for an `id` or a known
-  `lid`, and a `400` naming the lid otherwise (`resolve_ref` points at
-  `/ref/lid`).
+  id assigned to each client `lid`, keyed by resource type and `lid`
+  (`insert(type, lid, id)`, `get(type, lid)`). `resolve` and `resolve_ref`
+  return the id for an `id` or a known `(type, lid)`, and a `400` naming the
+  lid otherwise, including when the `lid` was recorded under another type
+  (`resolve_ref` points at `/ref/lid`).
 - `jsonapi_axum`: `JsonApiAtomic` (feature `atomic-ops`), a request-body
   extractor for Atomic Operations. It requires the atomic `Content-Type`
   (`415` otherwise, including when any other `ext` URI is present; a `profile`
   may accompany it), checks query parameter names, honours the body limit
-  (`413`) and parses the body with `deserialize_atomic_body`.
+  (`413`) and parses the body with `deserialize_atomic_body_with_limit`. Its
+  const parameter caps the operations per request:
+  `JsonApiAtomic<const MAX_OPERATIONS: usize = 100>`, so `JsonApiAtomic<500>`
+  raises the cap on one route and a longer array is `413`. Every `415` it
+  answers, including to a plain `application/json` or
+  `application/vnd.api+json` `Content-Type`, names the atomic media type in
+  its `detail`. A malformed or non-UTF-8 `Content-Type` is `400`, as from
+  `JsonApi<T>`.
   `JsonApiError::at_operation(idx)` re-points an error at
   `/atomic:operations/{idx}/...` without touching status or headers.
-  `LidMap`, `deserialize_atomic_body` and `operation_pointer` are re-exported.
+  `LidMap`, `deserialize_atomic_body`, `deserialize_atomic_body_with_limit`,
+  `DEFAULT_MAX_ATOMIC_OPERATIONS` and `operation_pointer` are re-exported.
 - `jsonapi_http`: `AcceptLayer::stamp_negotiated_profiles` and
   `JsonApiLayer::stamp_negotiated_profiles` (opt in) rewrite a JSON:API
   response `Content-Type` to carry the negotiated `profile` (never `ext`).
@@ -177,10 +307,15 @@ Changes for http `0.5.0`.
 - `jsonapi_axum`: `JsonApiToMany::ids_of(expected_type)` and
   `JsonApiToOne::id_of(expected_type)`, and in `jsonapi_http`
   `linkage_ids` / `linkage_id`, read relationship-endpoint linkage ids,
-  answering `409` when a member's `type` differs.
+  answering `409` when a member's `type` differs and `400` (with the member's
+  pointer) for a `lid`-only member.
 - `jsonapi_http`: `check_query_param_names` and `AllowedQueryParams` (both
   re-exported by `jsonapi_axum`), plus `allow_query_params` on `JsonApiLayer`,
-  `ContentTypeLayer` and `AcceptLayer` (see Changed). Each layer merges its
+  `ContentTypeLayer` and `AcceptLayer` (see Changed). The check strips one
+  leading `?`, percent-decodes names (lossily, so an undecodable name is still
+  checked by its base name), and answers `400` with reason `unknown query
+  parameter`, `missing [...] suffix`, `unexpected [...] suffix` or `invalid
+  query parameter name`. Each layer merges its
   list into any `AllowedQueryParams` already on the request (union, from an
   outer layer or an `Extension(AllowedQueryParams(..))`), and the extractors
   check against the merged list.
@@ -205,9 +340,15 @@ Changes for http `0.5.0`.
   variants `from_validation_errors_for::<T>` and
   `JsonApiError::from_validation_errors_for::<T>` do the same outside the
   extractor. Nested `#[validate(nested)]` errors map to
-  `/data/attributes/<field>/<nested>` (list items add `/<index>`), a
-  schema-level (`__all__`) error points at the resource (`/data` or
-  `/data/<i>`), and the extractor never returns `Ok` when `validate()` failed.
+  `/data/attributes/<field>/<nested>` (list items add `/<index>`). The
+  extractor resolves each nested segment against the submitted body, so it
+  is the key the client sent (`homeAddress/zipCode`), falling back to the
+  Rust field name for a member the client left out; outside the extractor,
+  `from_validation_errors_for_body::<T>(&errors, &body)` and
+  `JsonApiError::from_validation_errors_for_body::<T>` do the same. A raw
+  identifier (`r#match`) points at `match`. A schema-level (`__all__`) error
+  points at the resource (`/data` or `/data/<i>`), and the extractor never
+  returns `Ok` when `validate()` failed.
 - `jsonapi_axum`: `SqlxResultExt::fk_as_not_found` (feature `sqlx`). On a
   `Result<T, sqlx::Error>`, it maps a foreign-key violation to `404` ("related
   resource not found") and every other error through the default
@@ -218,7 +359,9 @@ Changes for http `0.5.0`.
   accessors. Links use the original request URI (`axum::extract::OriginalUri`)
   when present, so under `Router::nest` they keep the mount prefix; pass
   `links_with_base` the same base as `resource_self` (see Fixed).
-  `jsonapi_axum` now enables axum's `original-uri` feature.
+  `page[offset]` / `page[number]` of `u64::MAX` saturate, and
+  `page().size == Some(size())`. `jsonapi_axum` now enables axum's
+  `original-uri` feature.
 - `jsonapi_axum`: `JsonApiTestResponse` assertions (feature `testing`):
   `assert_resource`, `assert_collection_len`, `assert_contains_resource`,
   `assert_included`, `assert_link`, `assert_link_eq`, `assert_header`.
@@ -228,26 +371,36 @@ Changes for http `0.5.0`.
   compares the media-type essence exactly (so `application/vnd.api+jsonx`
   fails), and a `resource` path without `{id}` skips the resource-based
   checks with a reason instead of failing them.
+  `ConformanceCheck::unknown_route(path)` sets the path the unknown-route
+  check probes, for apps that serve JSON:API under a prefix.
 - `jsonapi_http`: `IncludeLimitLayer` (re-exported by `jsonapi_axum`), a
   tower layer that answers `400` (`source.parameter` `include`) when `include`
   has more than `max_paths` paths (default 20) or a path deeper than
   `max_depth` (default 3). It decodes percent-encoding, counts paths across
-  repeated `include` parameters, ignores empty segments and decodes invalid
-  UTF-8 lossily so the limits always apply.
+  repeated `include` parameters, ignores empty paths and empty `.` segments
+  (`a..b` is depth 2) and decodes invalid UTF-8 lossily so the limits always
+  apply.
 - `jsonapi_http`: `IncludeLoaders<E>` (re-exported by `jsonapi_axum`), a typed
   `IncludeResolver` built with `IncludeLoaders::new().on::<T, _, _>(|ids| ...)`,
   one closure per resource type. Each `T` is converted with
   `Resource::from_typed` (failure becomes `E` through
   `From<jsonapi_core::Error>`), a type with no loader yields no resources, and
   the value is `Send + Sync` so it can sit in axum state behind an `Arc`.
-- `jsonapi_axum` (feature `testing`): `ConformanceCheck::unknown_route(path)`
-  sets the path the unknown-route check probes, for apps that serve JSON:API
-  under a prefix.
 - `jsonapi_http`: `check_content_type_with_ext(headers, server_ext)` and
   `ContentTypeLayer::ext(..)` (see Changed).
 
 ### Fixed
 
+- `jsonapi_http`: `negotiate`, and so `AcceptLayer` and `JsonApiLayer`,
+  combine repeated `Accept` header lines before negotiating.
+  `Accept: text/html` followed by `Accept: application/vnd.api+json` used to
+  get `406`.
+- `jsonapi_axum`: `RequestIdLayer` and the `RequestId` extractor accept a
+  client-supplied request id only if, once trimmed, it is 1 to 128 characters
+  of visible ASCII (no spaces or control characters). Any other value is
+  ignored as if absent, and the layer falls back to a `RequestId` extension, a
+  generated UUID (`generate()`) or no id. It used to echo any value into the
+  response header and `errors[].id`.
 - `jsonapi_axum`: `JsonApiTestResponse::assert_json_api_content_type` (feature
   `testing`) compares the media-type essence exactly (case-insensitively,
   parameters ignored) instead of a prefix match, so `application/vnd.api+jsonx`
@@ -258,11 +411,21 @@ Changes for http `0.5.0`.
   `https://h/api/api/articles`). One `BaseUrl` value now serves self links and
   pagination links.
 
+- `jsonapi_axum`: `RequestIdLayer` stamps an error document only when the
+  `Content-Type` essence is `application/vnd.api+json` (in any case; it was a
+  prefix match, so `application/vnd.api+jsonx` was stamped). It reads at most
+  16 KiB of the error body: a longer body, or one that fails while streaming,
+  passes through unstamped, where it was buffered without a limit and a stream
+  failure sent an empty body. After stamping it drops the inner
+  `Content-Length`, which no longer matched the longer body.
+
 ### Performance
 
 - `jsonapi_axum`: the query extractors (`JsonApiQuery`,
   `JsonApiQueryValidated` and the pagination extractors) parse the query at
   most once per request and share the result.
+- `jsonapi_http`: `IncludeLimitLayer` counts include paths without copying
+  them, and `resolve_includes` walks a repeated path once.
 
 ### Upgrading from http 0.4 / core 1.0
 
@@ -270,22 +433,50 @@ Changes for http `0.5.0`.
   `jsonapi_http = "0.5"`) and `jsonapi_core = "1.1"`. A `"0.4"` requirement
   does not match `0.5.0`, so `cargo update` alone will not move you. An
   existing `jsonapi_core = "1"` requirement already accepts core `1.1.0`, so a
-  `cargo update` brings in its `406` change (below) even on http 0.4.
+  `cargo update` brings in its `406` and raw-identifier changes (see
+  Upgrading from core 1.0) even on http 0.4.
 - Replace a bare `ContentTypeLayer` value with `ContentTypeLayer::new()` (or
   `ContentTypeLayer::default()`).
+- With feature `sqlx`, bump your own `sqlx` requirement to `0.9`. A `0.8`
+  `sqlx::Error` no longer converts into `JsonApiError`. sqlx 0.9 also wants
+  `sqlx::AssertSqlSafe(..)` around a query string built at runtime (see the
+  [sqlx changelog](https://github.com/launchbadge/sqlx/blob/main/CHANGELOG.md)).
 - Requests with an unknown all-lowercase query parameter (for example
   `?q=` or `?foo=1`) now get `400` from every JSON:API extractor, including
   on `POST` and `PATCH`. List the names your API accepts with
   `.allow_query_params([..])` on `JsonApiLayer`, `ContentTypeLayer` or
   `AcceptLayer`, or with an `Extension(AllowedQueryParams(..))`.
+- A bare `page`, `filter` or `fields`, or a `sort` / `include` with brackets,
+  is now 400 from every extractor. List the family name in
+  `allow_query_params` to accept it; core does not parse bare `page` /
+  `filter`, so read the value from the request `Uri`. A name with a non-`a-z`
+  character must be a valid JSON:API member name or be allowlisted (for
+  example jQuery's `_` or Google's `_gl`).
+- Each `[...]` group in a query parameter name must be empty or a legal
+  member name, so a dotted key such as `filter[author.name]` is now `400`.
+  Send `filter[author][name]` instead, or list `filter` in
+  `allow_query_params` to accept any bracket content.
+- `RequestIdLayer` ignores a client request id longer than 128 characters or
+  containing spaces or control characters. Clients that send such ids no
+  longer see them echoed or stamped into `errors[].id`; send a shorter
+  visible-ASCII id, or set the id with `tower-http`'s `SetRequestIdLayer`
+  outside `RequestIdLayer`.
 - With feature `sqlx`, unique and foreign-key violations are now `409` and
   not-null and check violations `422`, where they were `500`. Update clients
   and tests that expected `500`; on create and update queries where a
   foreign-key violation means a missing related resource, call
   `.fk_as_not_found()` (from `SqlxResultExt`) to answer `404`.
+- With feature `sqlx`, a Postgres exclusion-constraint violation
+  (`ErrorKind::ExclusionViolation` in sqlx 0.9, `Other` in 0.8) is now `409`,
+  like a unique violation, where it was `500`. Update clients and tests that
+  expected `500`.
+- With feature `sqlx`, `sqlx::Error::PoolTimedOut` and `PoolClosed` are now
+  `503`, where they were `500`. Update clients, alerts and tests that matched
+  `500` for pool exhaustion.
 - With feature `validator`, `from_validation_errors` now returns errors for
   nested `#[validate(nested)]` fields that it used to drop, and a schema-level
-  error's `source.pointer` is `/data`, not `/data/attributes/__all__`. Update
+  error's `source.pointer` is `/data`, not `/data/attributes/__all__`, and a
+  raw-identifier field's pointer drops `r#` (`/data/attributes/match`). Update
   clients and tests that match on those pointers.
 - Responses through `AcceptLayer` and `JsonApiLayer` now carry
   `Vary: Accept`. Tests that compare the full header set need updating; an
@@ -293,6 +484,14 @@ Changes for http `0.5.0`.
 - With feature `testing`, `assert_json_api_content_type` no longer accepts a
   `Content-Type` that merely starts with `application/vnd.api+json` (such as
   `application/vnd.api+jsonx`).
+- Any `ext` URI in a request `Content-Type` that the layer does not advertise
+  is now `415`, on `POST` / `PUT` / `PATCH` and on a `DELETE` with a JSON:API
+  `Content-Type`. List every extension you accept with `.ext([..])` on
+  `JsonApiLayer` or `ContentTypeLayer`.
+- A `DELETE` whose `Content-Type` is `application/vnd.api+json` with a
+  parameter other than `ext` / `profile` (for example `; charset=utf-8`) is now
+  `415`; 0.4 passed it. Send the bare media type, or no `Content-Type` on a
+  `DELETE` without a body.
 - Atomic Operations servers: advertise the extension with
   `.ext([ATOMIC_EXT_URI])` on `JsonApiLayer` (or on both `AcceptLayer` and
   `ContentTypeLayer`). Without it, core `1.1` answers `406` to
@@ -300,12 +499,24 @@ Changes for http `0.5.0`.
   and http `0.5` answers `415` to the atomic `Content-Type`. The `406` also
   applies to http 0.4 apps once `cargo update` pulls in core `1.1.0`; the same
   `.ext([ATOMIC_EXT_URI])` on `AcceptLayer` / `JsonApiLayer` fixes it there.
+  This note repeats the core one on purpose, for http users.
 - An unknown include path's `400` now carries `source.parameter: "include"`.
   Update clients and tests that expected no `source`.
 - `NormalizeErrorsLayer` now keeps the inner response's non-representation
-  headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*` and so
-  on), and a JSON body's string `message` becomes `detail` in place of the raw
-  JSON text. Update tests that matched the old header set or `detail`.
+  headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`, CSP
+  and so on), and a JSON body's string `message` becomes `detail` in place of
+  the raw JSON text. A 4xx body over 16 KiB gives no `detail`. Update tests
+  that matched the old header set or `detail`.
+- `NormalizeErrorsLayer` now treats only `application/vnd.api+json` (any
+  case, optionally with parameters) as already JSON:API; a lookalike such as
+  `application/vnd.api+jsonx` is rewritten, and an upper-case
+  `APPLICATION/VND.API+JSON` error now passes through where 0.4 rewrote it.
+  Set the exact media type on responses you want passed through.
+  `RequestIdLayer` uses the same rule to decide which error bodies it stamps,
+  and leaves an error body over 16 KiB unstamped.
+- 5xx responses rewritten by `NormalizeErrorsLayer` no longer carry the inner
+  body text as `detail`. Enable `debug-errors` to get it back while debugging,
+  and log the inner error in your app instead.
 - `links_with_base` and `pagination_links_with_base` no longer double a mount
   prefix: when the path part of `base` is a whole-segment prefix of the request
   path, it is not repeated, so `https://h/api` with `/api/articles` gives
@@ -321,9 +532,16 @@ so core `1.1.0` must be on crates.io first.
 
 ### Added
 
+- `jsonapi_openapi`: a runnable example, `openapi_spec`, that builds an
+  OpenAPI 3.1 document for a small API with the crate's document, parameter
+  and media helpers and prints it as JSON
+  (`cargo run -p jsonapi_openapi --example openapi_spec`; add
+  `--features atomic-ops` for the Atomic Operations endpoint).
 - New crates `jsonapi_openapi` and `jsonapi_openapi_derive` (OpenAPI release
   line, `0.1.0`): OpenAPI 3.1 generation on utoipa 6. `jsonapi_core` gains no
-  utoipa dependency.
+  utoipa dependency. `jsonapi_openapi::utoipa` re-exports utoipa, so building
+  an `OpenApi` needs no separate utoipa dependency; add `utoipa = "6"` only to
+  `#[derive(ToSchema)]` on your own attribute types.
 - `jsonapi_openapi`: `#[derive(JsonApiSchema)]` (implemented in
   `jsonapi_openapi_derive`, re-exported by `jsonapi_openapi`), with the required
   `#[jsonapi_schema(to_one | to_many)]` attribute on relationship fields.
@@ -339,6 +557,50 @@ so core `1.1.0` must be on crates.io first.
   `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` behind
   `atomic-ops`. The atomic response is keyed by `ATOMIC_MEDIA_TYPE`, which is
   what `jsonapi_axum`'s `AtomicJsonApiResponse` sends.
+- `jsonapi_openapi_derive`: `Option<T>`, `Field<T>` and `Option<Field<T>>`
+  attributes are unwrapped to `T` before its schema is taken, and the wrapper
+  makes the attribute nullable, so `Option<serde_json::Value>` compiles.
+- `jsonapi_openapi_derive`: `#[jsonapi_schema(value_type = Ty)]` on an
+  attribute field uses `Ty`'s schema instead of the declared type's, for
+  foreign types such as `Uuid` that have no utoipa schema.
+- `jsonapi_openapi_derive`: `#[jsonapi_schema(name = "...")]` on the struct
+  overrides the component name (and the document names built from it). The
+  name must be non-empty ASCII letters, digits, `.`, `-` and `_`.
+  `register` overwrites a component of the same name, so use it when two
+  resources share a Rust ident. The default name of a raw-identifier struct
+  drops `r#`. Avoid the built-in names `JsonApiResource`, `JsonApiError` and
+  `JsonApiErrorDocument`: only one component of each name is kept.
+- `jsonapi_openapi_derive`: unknown field `#[jsonapi(..)]` keys and generic
+  structs are compile errors (``jsonapi_openapi does not recognise
+  `#[jsonapi(<key>)]`; upgrade jsonapi_openapi``), and so are enums, tuple
+  structs, a duplicate `value_type` or `name`, `value_type` on a relationship
+  and `to_one` / `to_many` on an attribute. A derived `schema()` on a type
+  whose hand-written `ResourceObject::wire_member` returns `None` for a field
+  panics with a message naming the type and field (see the derive's
+  `# Panics`).
+- `jsonapi_openapi`: `NullableDocument<T>` (component `<T>NullableDocument`),
+  a resource document whose `data` is the resource or `null`.
+- `jsonapi_openapi`: `SingleDocument<T>`, `CollectionDocument<T>` and
+  `NullableDocument<T>` require `T: ToSchema + ResourceType`, so a document of
+  a type that is not a JSON:API resource is a compile error.
+- `jsonapi_openapi`: every nullable value (an `Option` or `Field` attribute,
+  to-one linkage, to-one relationship document data) is
+  `anyOf: [<schema>, {"type": "null"}]`, so `null` validates for
+  `Option<serde_json::Value>` and `Field<serde_json::Value>`.
+- `jsonapi_openapi`: `identifier_schema(target_type: Option<&str>)` and
+  `relationship_schema(target_type: Option<&str>, cardinality)`; `None` accepts
+  any `type`. The identifier's "`id` or `lid`" rule is an `allOf`/`anyOf`
+  schema.
+- `jsonapi_openapi`: `AtomicResponseDocument` requires `atomic:results`, and
+  describes the optional `links` on each result and the optional top-level
+  `jsonapi`, `meta` and `links` that `jsonapi_core::AtomicResponse`
+  serializes.
+- `jsonapi_openapi`: the page-size parameters (`page[size]`, `page[limit]`)
+  have a `default` and no `maximum`, and their description says the server
+  clamps the value to `1..=max`; `page[number]` accepts `0` (treated as `1`).
+  This matches the runtime, which clamps instead of rejecting.
+- `jsonapi_openapi`: tests validate documents that `jsonapi_core` serializes
+  against the generated schemas with a JSON Schema validator.
 - Showcase example (not a published crate): the backend serves its OpenAPI
   document, built with `jsonapi_openapi`, at `GET /openapi.json`, outside
   `JsonApiLayer`.
@@ -894,6 +1156,9 @@ Initial release.
 [Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
 [http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...HEAD
 [openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...v1.1.0
+[http-0.5.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...http-v0.5.0
+[openapi-0.1.0]: https://github.com/rankitbishnoi/jsonapi_core/tree/openapi-v0.1.0
 [http-0.4.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...http-v0.4.0
 [1.0.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...v1.0.0
 [1.0.0-rc.2]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.1...v1.0.0-rc.2

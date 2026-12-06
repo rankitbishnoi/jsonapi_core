@@ -1,0 +1,11 @@
+error: `name` must be a non-empty OpenAPI component name (ASCII letters, digits, `.`, `-` and `_`)
+ --> tests/compile_fail/struct_name_invalid.rs:6:25
+  |
+6 | #[jsonapi_schema(name = "Blog Article")]
+  |                         ^^^^^^^^^^^^^^
+
+error: `name` must be a non-empty OpenAPI component name (ASCII letters, digits, `.`, `-` and `_`)
+  --> tests/compile_fail/struct_name_invalid.rs:14:25
+   |
+14 | #[jsonapi_schema(name = "")]
+   |                         ^^

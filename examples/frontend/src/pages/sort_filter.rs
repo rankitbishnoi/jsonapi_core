@@ -7,7 +7,7 @@ use crate::components::JsonView;
 pub fn SortFilterPage() -> impl IntoView {
     let client = use_context::<ApiClient>().expect("ApiClient in context");
     let body = RwSignal::new(String::new());
-    let sort = RwSignal::new("-created_at".to_string());
+    let sort = RwSignal::new("-createdAt".to_string());
     let author = RwSignal::new(String::new());
 
     let fetch = Action::new_local(move |path: &String| {
@@ -35,7 +35,7 @@ pub fn SortFilterPage() -> impl IntoView {
         <h1>"Sort & filter"</h1>
         <p>"Whitelisted sort keys and a "<code>"filter[author]"</code>" equality filter."</p>
         <label>
-            "sort (e.g. -created_at,title)"
+            "sort (e.g. -createdAt,title)"
             <input prop:value=move || sort.get() on:input=move |e| sort.set(event_target_value(&e))/>
         </label>
         <label>

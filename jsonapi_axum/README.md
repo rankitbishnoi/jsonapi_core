@@ -13,7 +13,7 @@ can back adapters for other frameworks.
 
 | Type | Role |
 |------|------|
-| `JsonApi<T>` | Extract and deserialize a typed request document (`415` / `400` / `409` / `422` on failure, with `source.pointer`). |
+| `JsonApi<T>` | Extract and deserialize a typed request document (`415` / `400` / `409` / `422` on failure, with `source.pointer`). The `415` for an `ext` the server does not support needs `JsonApiLayer` or `ContentTypeLayer`; see [Content negotiation](#content-negotiation). |
 | `JsonApiQuery` | Parse `sort` / `page` / `filter` / `fields` / `include` into a typed `Query`. Needs no application state. |
 | `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` from state, or one you pass to `from_query`. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
@@ -23,7 +23,7 @@ can back adapters for other frameworks.
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
-| `JsonApiAtomic` | Extract an Atomic Operations request (`415` unless the atomic `ext` is the only `ext` present, `400` at `/atomic:operations/{i}`); pair with `JsonApiError::at_operation` and `LidMap` (feature `atomic-ops`). |
+| `JsonApiAtomic` | Extract an Atomic Operations request (`415` unless the atomic `ext` is the only `ext` present, `400` at `/atomic:operations/{i}`, `413` past 100 operations; `JsonApiAtomic<N>` sets the cap per route); pair with `JsonApiError::at_operation` and `LidMap` (feature `atomic-ops`). |
 | `testing::ConformanceCheck` | One-call JSON:API conformance probes against a `Router` (feature `testing`). |
 
 ## Install
@@ -77,7 +77,7 @@ async fn main() {
 ```
 
 A complete, runnable CRUD server (list / get / create / update / delete with an in-memory
-store) lives in [`examples/crud_server.rs`](examples/crud_server.rs):
+store) lives in [`examples/crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/jsonapi_axum/examples/crud_server.rs):
 
 ```sh
 cargo run -p jsonapi_axum --example crud_server
@@ -85,9 +85,11 @@ cargo run -p jsonapi_axum --example crud_server
 
 ## Content negotiation
 
-`ContentTypeLayer` / `JsonApiLayer` only enforce `Content-Type` on body-bearing methods
-(`POST` / `PUT` / `PATCH`) — a `GET` or `DELETE` without a body is never rejected with a
-`415`. `AcceptLayer` / `JsonApiLayer` negotiate the `Accept` header (returning `406` when
+`ContentTypeLayer` / `JsonApiLayer` enforce `Content-Type` on `POST` / `PUT` / `PATCH`, and on
+a `DELETE` whose `Content-Type` is `application/vnd.api+json` (with any parameters). Such a
+`DELETE` gets the full check, so an unadvertised `ext` or a parameter other than `ext` /
+`profile` is a `415`. A `GET`, or a `DELETE` with no `Content-Type` or a non-JSON:API one, is
+never rejected with a `415`. `AcceptLayer` / `JsonApiLayer` negotiate the `Accept` header (returning `406` when
 nothing is acceptable) and store the negotiated `JsonApiMediaType` in the request
 extensions. A handler that wants the response `Content-Type` to carry negotiated
 `ext`/`profile` reads it (e.g. `axum::Extension<JsonApiMediaType>`) and passes it to
@@ -96,12 +98,24 @@ cannot apply it automatically.
 
 `ContentTypeLayer` / `JsonApiLayer` also answer `415` to a `Content-Type` whose `ext` URI the
 server did not advertise with `.ext([..])`; a router with `JsonApiAtomic` needs
-`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`. The extractors keep the plain content-type check.
+`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`. The extractors keep the plain
+content-type check: `JsonApi<T>`, `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`
+accept any `ext`, because they do not know which extensions the server supports. Without
+one of these layers a request naming an unsupported `ext` is not rejected, so mount
+`JsonApiLayer` (or `ContentTypeLayer`) for the `415` JSON:API 1.1 requires.
 
-`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response (`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the negotiated
-`profile` onto the response `Content-Type` is opt in (`.stamp_negotiated_profiles()`);
-enable it only when every route under the layer applies the profiles it advertises,
-because non-explicit responses (including error documents) are stamped too.
+The extractors check `Content-Type` before query parameter names, so `application/json`
+with an unknown query parameter is a `415`, but only when no `JsonApiQuery`,
+`JsonApiQueryValidated` or pagination extractor runs earlier in the same handler. axum runs
+those first and they answer `400`. The guard layers give the `415` whatever the handler
+extracts.
+
+`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response
+(`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the
+negotiated `profile` onto the response `Content-Type` is opt in
+(`.stamp_negotiated_profiles()`); enable it only when every route under the layer
+applies the profiles it advertises, because non-explicit responses (including
+error documents) are stamped too.
 
 ## Query parameters
 
@@ -110,7 +124,10 @@ Every JSON:API extractor rejects an unknown all-lowercase query parameter with a
 `allow_query_params(["q"])` on any of the three guard layers (`JsonApiLayer`,
 `ContentTypeLayer`, `AcceptLayer`); in a handler without an extractor, call
 `jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
-than `a`-`z` (`fooBar`, `foo_bar`) pass through.
+than `a`-`z` (`fooBar`, `foo_bar`) pass when they are valid JSON:API member names; others
+(`_`, `-x`) are a `400` unless allowlisted. A bare `page`, `filter` or `fields`, or a `sort`
+/ `include` with brackets, is a `400` too; list the bare name to accept it, and read its
+value from the request `Uri` (core does not parse a bare `page` / `filter`).
 
 Each layer merges its list into any allowlist already on the request, so an outer
 `axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` or a route-level
@@ -270,12 +287,32 @@ errors.push(with_status(unprocessable).pointer("/data/attributes/body").detail("
 let response: JsonApiError = errors.into(); // one 422 document, two members
 ```
 
+### Framework-generated errors
+
+`NormalizeErrorsLayer` rewrites any `>= 400` response whose `Content-Type` is not exactly
+`application/vnd.api+json` (parameters allowed) into a JSON:API error document with the same
+status, and `not_found` is a `Router::fallback` that answers `404` as one.
+
+- It keeps the inner headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+  `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, and `Content-Range` on a
+  `416`) and drops the ones that
+  describe the old body: other `Content-*` headers, `Transfer-Encoding`, `ETag`, `Last-Modified`.
+- On a 4xx it reads at most 16 KiB of the body. A JSON object's non-blank string `message`
+  becomes `detail`; any other body becomes its trimmed text. A body over 16 KiB, a stream
+  error, or an empty or non-UTF-8 body gives no `detail`.
+- On a 5xx it does not read the body and sets no `detail`, unless the `debug-errors` feature
+  is on.
+- It has no timer. Add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
+  `NormalizeErrorsLayer`, so the timeout covers the body read; or use `ResponseBodyTimeoutLayer`.
+
 ### Correlation / request ids
 
 `RequestIdLayer` makes every error response traceable: it resolves a correlation id, echoes it
 as an `x-request-id` response header, and stamps it onto each `errors[].id` of a JSON:API error
-document (never overwriting an id a handler already set). Only error responses (`>= 400`) are
-buffered; success responses pass through untouched.
+document (never overwriting an id a handler already set). Only JSON:API error responses
+(`>= 400` with an `application/vnd.api+json` `Content-Type`) are buffered and stamped, and
+only up to 16 KiB; a larger or failing error body passes through unstamped. Success responses
+pass through untouched.
 
 Don't reinvent id generation — compose with `tower-http`'s `SetRequestIdLayer` (which mints /
 propagates `x-request-id`). Install `RequestIdLayer` **outermost** relative to
@@ -296,18 +333,20 @@ let app = router
 The id is resolved from (1) the configured header (default `x-request-id`), (2) a `RequestId`
 request extension, then (3) a generated UUID — the last **only** with the `uuid` feature and
 `RequestIdLayer::new().generate()`. With no source and generation off, the layer is a no-op.
+A header id is used only if, once trimmed, it is 1 to 128 characters of visible ASCII (no
+spaces or control characters); any other value is ignored as if absent.
 A handler can read the resolved id with the `RequestId` extractor.
 
 ### Optional integrations (off by default)
 
 | Feature | Effect |
 |---|---|
-| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`; also `JsonApiValidated<T>`. |
-| `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
-| `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
+| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>` (`from_validation_errors_for::<T>` uses wire names and relationship pointers; `JsonApiValidated` also maps nested members to the keys the client sent); also `JsonApiValidated<T>`. |
+| `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500` (the `anyhow::Error` is kept as `source()` for logging, never in the body). |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique / exclusion -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), pool timeout / closed -> `503`, else `500`. The `sqlx::Error` is kept as `source()` for logging, never in the body. |
+| `debug-errors` | Include the raw `detail` in an `internal` `500`, append the database message (with constraint and column names) to the `409` / `422` / `503` / `404` details mapped from `sqlx` errors, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |
-| `atomic-ops` | Atomic Operations: the `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`, plus re-exports of `LidMap`, `deserialize_atomic_body` and `operation_pointer`. Enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |
+| `atomic-ops` | Atomic Operations: the `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`, plus re-exports of `LidMap`, `deserialize_atomic_body`, `deserialize_atomic_body_with_limit`, `DEFAULT_MAX_ATOMIC_OPERATIONS` and `operation_pointer`. Enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |
 | `testing` | In-process test utilities (`jsonapi_axum::testing`) — request builder, `Router::send`, fluent response assertions. |
 
 ```toml

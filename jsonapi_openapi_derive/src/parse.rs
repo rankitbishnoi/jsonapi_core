@@ -1,4 +1,4 @@
-use syn::{Data, DeriveInput, Expr, Fields, Ident, Token, Type};
+use syn::{Data, DeriveInput, Expr, Fields, Ident, LitStr, Type};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Cardinality {
@@ -22,9 +22,25 @@ pub struct Field {
     pub ty: Type,
     pub kind: Kind,
     pub cardinality: Option<Cardinality>,
+    /// `#[jsonapi_schema(value_type = Ty)]`: the type whose schema stands in
+    /// for the declared one.
+    pub value_type: Option<Type>,
 }
 
-pub fn parse(input: &DeriveInput) -> syn::Result<Vec<Field>> {
+pub struct Parsed {
+    pub fields: Vec<Field>,
+    /// `#[jsonapi_schema(name = "...")]` on the struct: the component name.
+    pub schema_name: Option<LitStr>,
+}
+
+pub fn parse(input: &DeriveInput) -> syn::Result<Parsed> {
+    if !input.generics.params.is_empty() {
+        return Err(syn::Error::new_spanned(
+            &input.generics,
+            "#[derive(JsonApiSchema)] does not support generic structs",
+        ));
+    }
+
     let named = match &input.data {
         Data::Struct(data) => match &data.fields {
             Fields::Named(fields) => &fields.named,
@@ -43,6 +59,36 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Vec<Field>> {
         }
     };
 
+    let mut schema_name: Option<LitStr> = None;
+    for attr in &input.attrs {
+        if !attr.path().is_ident("jsonapi_schema") {
+            continue;
+        }
+        attr.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("name") {
+                return Err(meta.error("expected `name = \"...\"`"));
+            }
+            if schema_name.is_some() {
+                return Err(meta.error("duplicate `name`"));
+            }
+            let name: LitStr = meta.value()?.parse()?;
+            let value = name.value();
+            let valid = !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+            if !valid {
+                return Err(syn::Error::new(
+                    name.span(),
+                    "`name` must be a non-empty OpenAPI component name \
+                     (ASCII letters, digits, `.`, `-` and `_`)",
+                ));
+            }
+            schema_name = Some(name);
+            Ok(())
+        })?;
+    }
+
     let mut out = Vec::new();
     for field in named {
         let ident = field.ident.clone().expect("named field");
@@ -52,53 +98,62 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Vec<Field>> {
                 continue;
             }
             // The field-kind keywords recognised below must mirror
-            // `jsonapi_core_derive/src/parse.rs`: a kind added there but not here
-            // would be classified as an attribute and panic at spec build.
+            // `jsonapi_core_derive/src/parse.rs`: a kind added there but not
+            // here is a compile error (the catch-all arm below).
             attr.parse_nested_meta(|meta| {
-                let new_kind = if meta.path.is_ident("id") {
-                    Some(Kind::Id)
-                } else if meta.path.is_ident("lid") {
-                    Some(Kind::Lid)
-                } else if meta.path.is_ident("relationship") {
-                    Some(Kind::Relationship)
-                } else if meta.path.is_ident("meta") {
-                    Some(Kind::Meta)
-                } else if meta.path.is_ident("links") {
-                    Some(Kind::Links)
-                } else if meta.path.is_ident("skip") {
-                    Some(Kind::Skip)
-                } else {
-                    None
-                };
-                if let Some(k) = new_kind {
-                    kind = k;
-                } else if meta.input.peek(Token![=]) {
-                    // rename / type: value is irrelevant here; JsonApi validates it.
-                    let _: Expr = meta.value()?.parse()?;
+                let key = meta.path.get_ident().map(Ident::to_string);
+                match key.as_deref() {
+                    Some("id") => kind = Kind::Id,
+                    Some("lid") => kind = Kind::Lid,
+                    Some("relationship") => kind = Kind::Relationship,
+                    Some("meta") => kind = Kind::Meta,
+                    Some("links") => kind = Kind::Links,
+                    Some("skip") => kind = Kind::Skip,
+                    // The value is irrelevant here; JsonApi validates it.
+                    Some("rename" | "type") => {
+                        let _: Expr = meta.value()?.parse()?;
+                    }
+                    _ => {
+                        let path = &meta.path;
+                        let key = quote::quote!(#path).to_string().replace(' ', "");
+                        return Err(meta.error(format!(
+                            "jsonapi_openapi does not recognise `#[jsonapi({key})]`; upgrade jsonapi_openapi"
+                        )));
+                    }
                 }
                 Ok(())
             })?;
         }
 
         let mut cardinality: Option<Cardinality> = None;
+        let mut value_type: Option<Type> = None;
         for attr in &field.attrs {
             if !attr.path().is_ident("jsonapi_schema") {
                 continue;
-            }
-            if kind != Kind::Relationship {
-                return Err(syn::Error::new_spanned(
-                    attr,
-                    "#[jsonapi_schema(to_one/to_many)] is only valid on #[jsonapi(relationship)] fields",
-                ));
             }
             attr.parse_nested_meta(|meta| {
                 let found = if meta.path.is_ident("to_one") {
                     Cardinality::ToOne
                 } else if meta.path.is_ident("to_many") {
                     Cardinality::ToMany
+                } else if meta.path.is_ident("value_type") {
+                    if kind != Kind::Attribute {
+                        return Err(meta.error("value_type is only valid on attribute fields"));
+                    }
+                    if value_type.is_some() {
+                        return Err(meta.error("duplicate value_type"));
+                    }
+                    value_type = Some(meta.value()?.parse()?);
+                    return Ok(());
                 } else {
-                    return Err(meta.error("expected to_one or to_many"));
+                    return Err(meta.error("expected to_one, to_many or value_type"));
                 };
+                if kind != Kind::Relationship {
+                    return Err(syn::Error::new_spanned(
+                        attr,
+                        "#[jsonapi_schema(to_one/to_many)] is only valid on #[jsonapi(relationship)] fields",
+                    ));
+                }
                 if cardinality.is_some() {
                     return Err(meta.error("use only one of to_one or to_many"));
                 }
@@ -121,9 +176,13 @@ pub fn parse(input: &DeriveInput) -> syn::Result<Vec<Field>> {
             ty: field.ty.clone(),
             kind,
             cardinality,
+            value_type,
         });
     }
-    Ok(out)
+    Ok(Parsed {
+        fields: out,
+        schema_name,
+    })
 }
 
 /// `Option<T>` (single-segment path) -> `T`.

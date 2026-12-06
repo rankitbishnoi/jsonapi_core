@@ -230,6 +230,52 @@ async fn list_params_documented() {
     }
 }
 
+/// The negotiation, conflict and size errors the server can emit are
+/// documented on the operations that emit them.
+#[tokio::test]
+async fn documents_negotiation_conflict_and_size_errors() {
+    let doc = fetch_spec().await;
+    let codes = |path: &str, method: &str| -> Vec<String> {
+        doc["paths"][path][method]["responses"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{method} {path} has responses"))
+            .keys()
+            .cloned()
+            .collect()
+    };
+    let expect = [
+        ("/articles", "get", &["400", "406"][..]),
+        ("/articles", "post", &["400", "406", "409", "415"][..]),
+        ("/articles/{id}", "delete", &["400", "406", "415"][..]),
+        ("/articles/{id}", "patch", &["406", "409", "415"][..]),
+        (
+            "/articles/{id}/relationships/tags",
+            "get",
+            &["400", "406"][..],
+        ),
+        (
+            "/articles/{id}/relationships/tags",
+            "post",
+            &["406", "409", "415"][..],
+        ),
+        (
+            "/articles/{id}/relationships/author",
+            "patch",
+            &["406", "409", "415"][..],
+        ),
+        ("/operations", "post", &["406", "409", "413", "415"][..]),
+    ];
+    for (path, method, want) in expect {
+        let got = codes(path, method);
+        for code in want {
+            assert!(
+                got.iter().any(|c| c == code),
+                "{method} {path}: missing {code} in {got:?}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn request_media_type_is_json_api() {
     let doc = fetch_spec().await;
@@ -296,4 +342,31 @@ async fn relationship_endpoint_components_match_wire() {
         .await
         .assert_status(StatusCode::OK);
     assert_component_valid(&doc, "AuthorResourceToOneDocument", author.json());
+}
+
+#[tokio::test]
+async fn openapi_is_stable_across_requests() {
+    use tower::ServiceExt;
+    let app = support::app().await;
+    let get = || async {
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::get("/openapi.json")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+    };
+    let first = get().await;
+    let second = get().await;
+    // Byte for byte: the cached document is served unchanged.
+    assert_eq!(first, second);
+    // And it is the document `spec()` builds now.
+    let fresh = serde_json::to_vec(&spec()).unwrap();
+    assert_eq!(&first[..], &fresh[..]);
 }

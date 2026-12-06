@@ -72,6 +72,13 @@ async fn layer_allowlist_permits() {
 }
 
 #[tokio::test]
+async fn allowlisted_bare_page_reaches_handler() {
+    let router = app().layer(JsonApiLayer::new().allow_query_params(["page"]));
+    let (status, _) = get_status(router, "/articles?page=2").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn default_layer_leaves_route_without_extractor_alone() {
     let router = app().layer(JsonApiLayer::new());
     let (status, _) = get_status(router, "/health?foo=1").await;

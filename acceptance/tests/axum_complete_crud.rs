@@ -8,18 +8,16 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{FromRef, Path, State};
-use axum::http::{Request, StatusCode, Uri, header};
+use axum::http::{Request, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use tower::ServiceExt;
 
 use jsonapi_axum::{
-    BaseUrl, DocumentBuilder, JsonApi, JsonApiError, JsonApiLayer, JsonApiQuery, JsonApiResponse,
-    JsonApiToMany, RelationshipResponse, pagination_links,
+    BaseUrl, DocumentBuilder, JsonApi, JsonApiError, JsonApiLayer, JsonApiResponse, JsonApiToMany,
+    PageNumberParams, RelationshipResponse,
 };
-use jsonapi_core::{
-    Link, PageNumberPage, PageStrategy, RelationshipData, ResourceIdentifier, links,
-};
+use jsonapi_core::{Link, RelationshipData, ResourceIdentifier, links};
 use serde_json::{Value, json};
 
 const JSON_API: &str = "application/vnd.api+json";
@@ -99,12 +97,9 @@ async fn create(
 
 async fn list(
     State(state): State<AppState>,
-    uri: Uri,
-    JsonApiQuery(query): JsonApiQuery,
+    page: PageNumberParams<2, 100>, // default size 2, hard cap 100
 ) -> Result<impl IntoResponse, JsonApiError> {
-    // `?` converts jsonapi_core::Error into JsonApiError via its `From` impl.
-    let page = PageNumberPage::from_query(&query)?;
-    let window = page.resolve(2, 100); // default size 2, hard cap 100
+    let window = page.window();
     let all: Vec<Article> = state.articles.lock().unwrap().values().cloned().collect();
     let total = all.len() as u64;
     let items: Vec<Article> = all
@@ -112,13 +107,10 @@ async fn list(
         .skip(window.offset as usize)
         .take(window.limit as usize)
         .collect();
-    let strategy = PageStrategy::PageNumber {
-        number: window.number,
-        size: window.limit,
-    };
-    let l = pagination_links(&uri, strategy, Some(total));
     Ok(JsonApiResponse::new(
-        DocumentBuilder::collection(items).links(l).build(),
+        DocumentBuilder::collection(items)
+            .links(page.links(Some(total)))
+            .build(),
     ))
 }
 

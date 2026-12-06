@@ -363,7 +363,9 @@
 //! # Content Negotiation
 //!
 //! Validate incoming `Content-Type` headers and negotiate `Accept` headers per the
-//! JSON:API 1.1 protocol.
+//! JSON:API 1.1 protocol, with one deliberate leniency kept from 1.0: a `*/*` or
+//! `application/*` entry still yields the plain media type when every JSON:API
+//! entry is disqualified (see [`negotiate_accept`]).
 //!
 //! ```
 //! use jsonapi_core::{validate_content_type, negotiate_accept, JsonApiMediaType};
@@ -372,8 +374,8 @@
 //! let mt = validate_content_type("application/vnd.api+json").unwrap();
 //! assert!(mt.ext.is_empty());
 //!
-//! // Negotiate an Accept header (returns the client's requested ext/profile
-//! // filtered by server capabilities)
+//! // Negotiate an Accept header (returns the chosen entry's ext, each of which
+//! // must be advertised, and its profiles filtered to what the server supports)
 //! let response = negotiate_accept(
 //!     "application/vnd.api+json, application/json",
 //!     &[],  // server extensions

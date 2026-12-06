@@ -39,6 +39,8 @@ pub trait ResourceObject: Serialize + for<'de> Deserialize<'de> {
     /// `links`, skipped fields) and for unknown names. Used to point error
     /// `source.pointer`s at the member the client actually sent.
     ///
+    /// A raw identifier is passed without `r#` (`"match"` for `r#match`).
+    ///
     /// Implemented by `#[derive(JsonApi)]`; the default returns `None`.
     fn wire_member(rust_field: &str) -> Option<(FieldKind, &'static str)>
     where

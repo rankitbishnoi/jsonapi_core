@@ -12,11 +12,21 @@
 //!   documents.
 //! - [`extract`] — [`JsonApi`], [`JsonApiQuery`], [`JsonApiQueryValidated`]
 //!   extractors.
+//! - [`pagination`] — [`PageNumberParams`], [`OffsetParams`] and
+//!   [`CursorParams`] extractors, plus the [`pagination_links`] builders.
+//! - [`relationship`] — [`JsonApiToOne`] and [`JsonApiToMany`] extractors for
+//!   relationship endpoints.
 //! - [`normalize`] — [`not_found`] fallback and [`NormalizeErrorsLayer`] to
 //!   JSON:API-shape framework-generated error responses.
 //! - [`request_id`] — [`RequestIdLayer`] + [`RequestId`] extractor for
 //!   correlation ids on error documents (`errors[].id`) and the `x-request-id`
 //!   response header.
+//! - `validation` (feature `validator`) — `JsonApiValidated` and the
+//!   `validator` error mapping.
+//! - `atomic` (feature `atomic-ops`) — `JsonApiAtomic` and
+//!   `AtomicJsonApiResponse` for the Atomic Operations extension.
+//! - `testing` (feature `testing`) — in-process test helpers and the
+//!   conformance kit.
 //!
 //! The framework-agnostic tower layers from [`jsonapi_http`] and the most-used
 //! [`jsonapi_core`] types are re-exported so handler code can import from
@@ -50,7 +60,10 @@ pub use error::{IntoJsonApiError, JsonApiError, ResultExt};
 pub use extract::{BaseUrl, JsonApi, JsonApiQuery, JsonApiQueryValidated, NegotiatedMediaType};
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
-pub use jsonapi_http::{LidMap, deserialize_atomic_body, operation_pointer};
+pub use jsonapi_http::{
+    DEFAULT_MAX_ATOMIC_OPERATIONS, LidMap, deserialize_atomic_body,
+    deserialize_atomic_body_with_limit, operation_pointer,
+};
 pub use normalize::{NormalizeErrorsLayer, NormalizeErrorsService, not_found};
 pub use pagination::{
     CursorParams, OffsetParams, PageNumberParams, pagination_links, pagination_links_with_base,
@@ -60,7 +73,10 @@ pub use request_id::{RequestId, RequestIdLayer, RequestIdService};
 pub use response::JsonApiResponse;
 #[cfg(feature = "validator")]
 #[cfg_attr(docsrs, doc(cfg(feature = "validator")))]
-pub use validation::{JsonApiValidated, from_validation_errors, from_validation_errors_for};
+pub use validation::{
+    JsonApiValidated, from_validation_errors, from_validation_errors_for,
+    from_validation_errors_for_body,
+};
 
 // Re-export the framework-agnostic tower layers so axum users get them from one
 // place.

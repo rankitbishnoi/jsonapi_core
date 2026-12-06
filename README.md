@@ -1,4 +1,4 @@
-# <h1><img src="assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
+# <h1><img src="https://raw.githubusercontent.com/rankitbishnoi/jsonapi_core/main/assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
 
 [![Crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core)
 [![Documentation](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core)
@@ -17,6 +17,7 @@ A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for R
 - **Recursive resolver** — kitsu-core-style flattened output with cycle detection
 - **Query builder** — JSON:API-aware query strings with bracket encoding and RFC 3986 percent-encoding
 - **Query parsing** — server-side parsing of `sort`/`include`/`fields`/`page`/`filter` into a typed `Query`
+- **Typed sort keys** — `SortKey`, `SortDir`, `#[derive(SortKey)]`
 - **Cursor pagination** — the JSON:API cursor-pagination profile (`CursorPage`, `CursorLinks`)
 - **Response builder** — fluent `DocumentBuilder` for assembling compound documents, plus error/meta-only constructors
 - **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
@@ -116,12 +117,21 @@ cargo run --example content_negotiation   -p jsonapi_core
 cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
 ```
 
+The companion crates have their own:
+
+```sh
+cargo run --example tower_service         -p jsonapi_http      # JSON:API over a plain tower::Service
+cargo run --example openapi_spec          -p jsonapi_openapi   # print an OpenAPI 3.1 document
+```
+
 ## Documentation
 
 - **[The jsonapi_core Guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md)** — chapter-by-chapter walkthrough
   covering documents, resources, relationships, the registry, the query builder,
   query parsing, sparse fieldsets, cursor pagination, building responses,
-  content negotiation, atomic operations, and a cookbook of common recipes.
+  content negotiation, building HTTP servers with `jsonapi_http` and
+  `jsonapi_axum`, the Laravel Rust integration, atomic operations, OpenAPI
+  generation, and a cookbook of common recipes.
 - **[API docs on docs.rs](https://docs.rs/jsonapi_core)** — type-level reference
   for every public item.
 
@@ -147,7 +157,7 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 | `jsonapi_openapi/` | OpenAPI 3.1 schemas for JSON:API resources and documents, on utoipa. |
 | `jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
 | `acceptance/` | Spec-conformance integration tests. |
-| `docs/` | The guide book (this is what you're reading). |
+| `docs/` | The guide book (mdBook sources; its Rust examples are compiled as doctests by `acceptance`). |
 
 ## Versioning policy
 
@@ -163,7 +173,7 @@ The workspace publishes three independently versioned release lines:
 - **HTTP (0.x)** — `jsonapi_http` and `jsonapi_axum`, released together under an
   `http-v<version>` tag. Their public API exposes pre-1.0 ecosystem crates
   (`axum` 0.8, `tower` 0.5, `http-body-util` 0.1, and optionally `validator`
-  0.20 and `sqlx` 0.8), so they stay on 0.x and take a minor bump whenever one
+  0.20 and `sqlx` 0.9), so they stay on 0.x and take a minor bump whenever one
   of those crates does — without forcing a `jsonapi_core` major release. They
   depend on `jsonapi_core = "1.1"`.
 - **OpenAPI (0.x)** — `jsonapi_openapi` and `jsonapi_openapi_derive`, released
@@ -174,7 +184,7 @@ The workspace publishes three independently versioned release lines:
   `jsonapi_core = "1.1"`, so that version must be on crates.io before the first
   OpenAPI release.
 
-Pin only the crates you depend on directly (e.g. `jsonapi_core = "1"` for the
+Pin only the crates you depend on directly (e.g. `jsonapi_core = "1.1"` for the
 type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"`
 for OpenAPI schemas); `jsonapi_core_derive` is re-exported via the `derive`
 feature, `jsonapi_openapi_derive` is re-exported by `jsonapi_openapi`, and
@@ -214,6 +224,25 @@ The following are **public API** and changes to them are governed by SemVer:
   fall-through, the registry's silent skip on shape mismatch, the resolver's
   cycle detection.
 - The minimum supported Rust version (MSRV).
+- **OpenAPI line** (`jsonapi_openapi`, 0.x): the items re-exported at the
+  `jsonapi_openapi` crate root (`register`, `schema_ref`, `SingleDocument`,
+  `CollectionDocument`, `NullableDocument`, `ToOneDocument`, `ToManyDocument`,
+  `ErrorDocument`, `identifier_schema`, `relationship_schema`,
+  `json_api_content`, `json_api_request_body`, `json_api_response`,
+  `error_response`, `JSON_API_MEDIA_TYPE`, the `params` module, `utoipa`, and
+  under `atomic-ops` `AtomicRequestDocument`, `AtomicResponseDocument`,
+  `ATOMIC_MEDIA_TYPE`, `atomic_request_body`, `atomic_response`); the
+  `#[derive(JsonApiSchema)]` attribute set (`to_one`, `to_many`, `value_type`
+  on fields; `name` on the struct); and the generated component names and
+  schema shapes (`<T>`, `<T>Document`, `<T>CollectionDocument`,
+  `<T>NullableDocument`, `<T>ToOneDocument`, `<T>ToManyDocument`,
+  `JsonApiResource`, `JsonApiError`, `JsonApiErrorDocument`,
+  `JsonApiAtomicRequest` and `JsonApiAtomicResponse` (both feature
+  `atomic-ops`)), which become class names in generated clients. Renaming or
+  removing any of these, or changing a schema's shape, is a breaking change (a
+  minor bump while 0.x); adding components or optional properties is not.
+  `jsonapi_openapi::__private` and the derive's generated code are not public
+  API.
 
 ### What is *not* public API
 
@@ -231,6 +260,10 @@ The following are **public API** and changes to them are governed by SemVer:
 - The exact alias ordering inside the fuzzy-deserialization fall-through chain
   (the *set* of accepted aliases is public; ties resolve in implementation
   order).
+- Items marked `#[doc(hidden)]`, such as `jsonapi_core::__private`,
+  `TypeInfo::required_attribute_aliases` and
+  `TypeInfo::with_required_attribute_aliases`. They exist for
+  derive-generated code and may change in any release.
 - Internals of the `jsonapi_core_derive` proc-macro crate. Use the derive only
   through `jsonapi_core`'s `derive` feature; do not depend on
   `jsonapi_core_derive` directly.
@@ -249,12 +282,12 @@ because a sort has only two directions.
 
 Public data structs that track the JSON:API spec are sealed the same way
 (`Resource`, `ResourceIdentifier`, `ApiError`, `ErrorSource`, `ErrorLinks`,
-`LinkObject`, `Query`, `SortField`, `CaseConfig`, the pagination types including
-`PageWindow`, and the atomic types `AtomicRequest`, `AtomicResponse`,
-`AtomicResult`, `OperationTarget`, `OperationRef`). New fields may be added in
-**minor** releases, so build them with their constructors and `with_*` setters
-(or `Default` plus field assignment) rather than struct literals. `Relationship<T>`
-is deliberately not sealed.
+`LinkObject`, `Query`, `SortField`, `CaseConfig`, `TypeInfo`, the pagination
+types including `PageWindow`, and the atomic types `AtomicRequest`,
+`AtomicResponse`, `AtomicResult`, `OperationTarget`, `OperationRef`). New
+fields may be added in **minor** releases, so build them with their
+constructors and `with_*` setters (or `Default` plus field assignment) rather
+than struct literals. `Relationship<T>` is deliberately not sealed.
 
 ### MSRV policy
 
@@ -269,6 +302,10 @@ The core line's public API described above is stable as of `1.0.0`. Breaking cha
 to it require a major-version bump (`2.0.0`); new functionality ships in minor
 releases and fixes in patch releases, per SemVer. A detailed changelog
 accompanies every release so each upgrade has a clear migration path.
+
+Conformance fixes that reject or correct input or output the JSON:API
+specification forbids, and fixes for panics, may ship in a minor release. Each
+is listed in the changelog with an *Upgrading* note.
 
 ### Changelog
 

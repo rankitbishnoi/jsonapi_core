@@ -7,7 +7,7 @@ use jsonapi_axum::{
     ApiErrorExt, BaseUrl, ClientIdPolicy, DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery,
     JsonApiQueryValidated, JsonApiResponse, PageNumberParams, Query, TypeRegistry, with_status,
 };
-use jsonapi_core::resource_self_links;
+use jsonapi_core::{SortDir, SortKey, resource_self_links};
 use laravel::container::Inject;
 use laravel::model::{create, update};
 use laravel::routing::Params;
@@ -25,8 +25,17 @@ struct ArticleAttributes {
     title: String,
 }
 
-/// `GET /api/articles`: one page of articles, filtered by `filter[title]`, with
-/// the authors in `included` when `include=author`.
+/// The fields `GET /api/articles` sorts by (`sort=title`, `sort=-id`). Any
+/// other `sort` field is a `400`.
+#[derive(SortKey)]
+enum ArticleSort {
+    Id,
+    Title,
+}
+
+/// `GET /api/articles`: one page of articles, filtered by `filter[title]` and
+/// ordered by `sort`, with the authors in `included` when `include=author`.
+/// `fields[articles]` and `fields[people]` trim the resources.
 pub async fn index(
     page: PageNumberParams<10, 50>,
     JsonApiQuery(query): JsonApiQuery,
@@ -36,11 +45,27 @@ pub async fn index(
     let query = JsonApiQueryValidated::<ArticleResource>::from_query(query, &registry)
         .map_err(json_api_error)?
         .query;
+    query
+        .check_filter_keys(&["title"])
+        .map_err(|error| json_api_error(error.into()))?;
+    let sort = query
+        .sort_keys::<ArticleSort>()
+        .map_err(|error| json_api_error(error.into()))?;
     let window = page.window();
 
-    let mut articles = Article::query().order_by(Article::id);
-    if let Some(title) = query.filter.get("title").and_then(|titles| titles.first()) {
-        articles = articles.filter(Article::title.eq(title.clone()));
+    let mut articles = Article::query();
+    for (field, dir) in sort {
+        articles = articles.order_by(match (field, dir) {
+            (ArticleSort::Id, SortDir::Asc) => Article::id.asc(),
+            (ArticleSort::Id, SortDir::Desc) => Article::id.desc(),
+            (ArticleSort::Title, SortDir::Asc) => Article::title.asc(),
+            (ArticleSort::Title, SortDir::Desc) => Article::title.desc(),
+        });
+    }
+    // Break ties, and order an unsorted request, by id so pages are stable.
+    articles = articles.order_by(Article::id);
+    if let Some(title) = query.filter_one("title") {
+        articles = articles.filter(Article::title.eq(title.to_owned()));
     }
     if includes_author(&query) {
         articles = articles.with(Article::author);
@@ -62,7 +87,9 @@ pub async fn index(
         .links(page.links_with_base(&base, Some(page_of_articles.total())))
         .build();
 
-    Ok(json_api(JsonApiResponse::new(document)))
+    Ok(json_api(
+        JsonApiResponse::new(document).fields(query.fields),
+    ))
 }
 
 /// `GET /api/articles/{article}`. A missing article is a `JsonApiError` lifted
@@ -94,7 +121,9 @@ pub async fn show(
         .include_many(authors)
         .build();
 
-    Ok(json_api(JsonApiResponse::new(document)))
+    Ok(json_api(
+        JsonApiResponse::new(document).fields(query.fields),
+    ))
 }
 
 /// `POST /api/articles`. Responds `201` with a `Location` header.
@@ -220,34 +249,45 @@ async fn validate_attributes(resource: &ArticleResource) -> laravel::Result<()> 
 }
 
 /// The person that the `author` relationship names. A create must name one,
-/// and it must exist.
+/// and it must exist. A missing linkage is a `422`, a linkage of the wrong
+/// type is a `409`, and an id that names no person is a `404`.
 async fn find_author(resource: &ArticleResource) -> laravel::Result<Person> {
-    let unprocessable = |detail: &str| {
+    let fail = |status: StatusCode, pointer: &str, detail: &str| {
         json_api_error(JsonApiError::from_api_error(
-            with_status(StatusCode::UNPROCESSABLE_ENTITY)
-                .pointer("/data/relationships/author/data")
+            with_status(status)
+                .pointer(pointer.to_owned())
                 .detail(detail.to_owned()),
         ))
     };
-    let author = resource
-        .author
-        .as_ref()
-        .ok_or_else(|| unprocessable("an article needs an author"))?;
-    let identifier = author
-        .identifiers()
-        .first()
-        .ok_or_else(|| unprocessable("an article needs an author"))?;
+    let missing = || {
+        fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "/data/relationships/author/data",
+            "an article needs an author",
+        )
+    };
+    let author = resource.author.as_ref().ok_or_else(missing)?;
+    let identifier = author.identifiers().first().ok_or_else(missing)?;
     if identifier.r#type != "people" {
-        return Err(unprocessable(
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "/data/relationships/author/data/type",
             "an article's author must be of type \"people\"",
         ));
     }
+    let no_such_person = || {
+        fail(
+            StatusCode::NOT_FOUND,
+            "/data/relationships/author/data/id",
+            "no person has this id",
+        )
+    };
     let id = author
         .first_id()
         .and_then(|id| id.parse::<i64>().ok())
-        .ok_or_else(|| unprocessable("no person has this id"))?;
+        .ok_or_else(no_such_person)?;
     let author: Option<Person> = Person::find(id).await?;
-    author.ok_or_else(|| unprocessable("no person has this id"))
+    author.ok_or_else(no_such_person)
 }
 
 fn no_content() -> Response<Body> {

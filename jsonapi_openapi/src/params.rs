@@ -30,24 +30,29 @@ fn integer() -> ObjectBuilder {
     Object::builder().schema_type(Type::Integer)
 }
 
+/// A page-size parameter. The runtime (`jsonapi_core` pagination `resolve`)
+/// clamps any `u64` into `1..=max` rather than rejecting it, so the schema
+/// sets no bounds beyond the `u64` floor and the description states the clamp.
 fn size(name: &str, default: u64, max: u64) -> Parameter {
-    // Mirror the runtime clamp (`max.max(1)`) so the bounds stay satisfiable.
+    // Mirror the runtime clamp (`max.max(1)`).
     let max = max.max(1);
     let default = default.clamp(1, max);
     base(
         name,
         integer()
-            .minimum(Some(1u64))
-            .maximum(Some(max))
+            .minimum(Some(0u64))
             .default(Some(default.into()))
             .build(),
     )
-    .description(Some(format!("Values above {max} are clamped to {max}.")))
+    .description(Some(format!(
+        "The server clamps the value to the range 1 to {max}: 0 is treated as 1 \
+         and values above {max} as {max}."
+    )))
     .build()
 }
 
-fn min_int(name: &str, minimum: u64) -> Parameter {
-    base(name, integer().minimum(Some(minimum)).build()).build()
+fn min_int(name: &str, minimum: u64) -> ParameterBuilder {
+    base(name, integer().minimum(Some(minimum)).build())
 }
 
 /// The `include` parameter: comma-separated relationship paths.
@@ -80,19 +85,33 @@ pub fn filter(key: &str) -> Parameter {
 }
 
 /// `page[number]` and `page[size]`.
+///
+/// `page[size]` defaults to `default` and has no `maximum`: the server clamps
+/// it to `1..=max`, which its description states. `page[number]` accepts `0`,
+/// which the server treats as page 1.
 pub fn page_number(default: u64, max: u64) -> [Parameter; 2] {
-    [min_int("page[number]", 1), size("page[size]", default, max)]
+    [
+        min_int("page[number]", 0)
+            .description(Some("1-based page number; 0 is treated as 1."))
+            .build(),
+        size("page[size]", default, max),
+    ]
 }
 
 /// `page[offset]` and `page[limit]`.
+///
+/// `page[limit]` defaults to `default` and is clamped by the server to
+/// `1..=max`, as for [`page_number`].
 pub fn page_offset(default: u64, max: u64) -> [Parameter; 2] {
     [
-        min_int("page[offset]", 0),
+        min_int("page[offset]", 0).build(),
         size("page[limit]", default, max),
     ]
 }
 
 /// `page[after]`, `page[before]` and `page[size]`.
+///
+/// `page[size]` is clamped by the server to `1..=max`, as for [`page_number`].
 pub fn page_cursor(default: u64, max: u64) -> [Parameter; 3] {
     [
         base("page[after]", string().build()).build(),

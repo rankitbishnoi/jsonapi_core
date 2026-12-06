@@ -33,7 +33,7 @@ pub async fn operations(
     let mut results: Vec<AtomicResult> = Vec::with_capacity(request.operations.len());
 
     for (idx, op) in request.operations.iter().enumerate() {
-        let result = execute_op(&mut tx, op, &mut lid_map, idx)
+        let result = execute_op(&mut tx, op, &mut lid_map)
             .await
             .map_err(|e| e.at_operation(idx));
 
@@ -63,75 +63,73 @@ async fn execute_op(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     op: &AtomicOperation,
     lid_map: &mut LidMap,
-    idx: usize,
 ) -> Result<AtomicResult, JsonApiError> {
     match op {
         AtomicOperation::Add { target, data } => {
             // We only support top-level creation (no target.ref and no target.href).
             if target.r#ref.is_some() {
-                return Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: `add` to a relationship target is not supported; \
-                     only top-level resource creation (empty target) is supported"
-                )));
+                return Err(JsonApiError::unprocessable(
+                    "`add` to a relationship target is not supported; \
+                     only top-level resource creation (empty target) is supported",
+                ));
             }
             if target.href.is_some() {
-                return Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: `href` targets are not supported"
-                )));
+                return Err(JsonApiError::unprocessable(
+                    "`href` targets are not supported",
+                ));
             }
 
             let resource = match data {
                 PrimaryData::Single(r) => r.as_ref(),
                 _ => {
-                    return Err(JsonApiError::unprocessable(format!(
-                        "operation {idx}: `add` data must be a single resource"
-                    )));
+                    return Err(JsonApiError::unprocessable(
+                        "`add` data must be a single resource",
+                    ));
                 }
             };
 
             // Validate the resource type string before dispatching.
-            validate_resource_type(&resource.r#type, idx, "/data/type")?;
+            validate_resource_type(&resource.r#type, "/data/type")?;
 
             match resource.r#type.as_str() {
                 "authors" => add_author(tx, resource, lid_map).await,
                 "articles" => add_article(tx, resource, lid_map).await,
                 other => Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: unsupported resource type `{other}` for `add`"
+                    "unsupported resource type `{other}` for `add`"
                 ))),
             }
         }
 
         AtomicOperation::Update { target, data } => {
-            let op_ref = target.r#ref.as_ref().ok_or_else(|| {
-                JsonApiError::unprocessable(format!(
-                    "operation {idx}: `update` requires a `ref` target"
-                ))
-            })?;
+            let op_ref = target
+                .r#ref
+                .as_ref()
+                .ok_or_else(|| JsonApiError::unprocessable("`update` requires a `ref` target"))?;
 
             if op_ref.relationship.is_some() {
-                return Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: `update` targeting a relationship is not supported"
-                )));
+                return Err(JsonApiError::unprocessable(
+                    "`update` targeting a relationship is not supported",
+                ));
             }
 
             let resource = match data {
                 PrimaryData::Single(r) => r.as_ref(),
                 _ => {
-                    return Err(JsonApiError::unprocessable(format!(
-                        "operation {idx}: `update` data must be a single resource"
-                    )));
+                    return Err(JsonApiError::unprocessable(
+                        "`update` data must be a single resource",
+                    ));
                 }
             };
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
+            validate_resource_type(&op_ref.r#type, "/ref/type")?;
             let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {
                 "authors" => update_author(tx, resource, &id).await,
                 "articles" => update_article(tx, resource, &id).await,
                 other => Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: unsupported resource type `{other}` for `update`"
+                    "unsupported resource type `{other}` for `update`"
                 ))),
             }
         }
@@ -139,38 +137,32 @@ async fn execute_op(
         AtomicOperation::Remove { target } => {
             let op_ref = target.r#ref.as_ref().ok_or_else(|| {
                 if target.href.is_some() {
-                    JsonApiError::unprocessable(format!(
-                        "operation {idx}: `remove` with `href` target is not supported"
-                    ))
+                    JsonApiError::unprocessable("`remove` with `href` target is not supported")
                 } else {
-                    JsonApiError::unprocessable(format!(
-                        "operation {idx}: `remove` requires a `ref` target"
-                    ))
+                    JsonApiError::unprocessable("`remove` requires a `ref` target")
                 }
             })?;
 
             if op_ref.relationship.is_some() {
-                return Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: `remove` targeting a relationship is not supported"
-                )));
+                return Err(JsonApiError::unprocessable(
+                    "`remove` targeting a relationship is not supported",
+                ));
             }
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
+            validate_resource_type(&op_ref.r#type, "/ref/type")?;
             let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {
                 "authors" => remove_author(tx, &id).await,
                 "articles" => remove_article(tx, &id).await,
                 other => Err(JsonApiError::unprocessable(format!(
-                    "operation {idx}: unsupported resource type `{other}` for `remove`"
+                    "unsupported resource type `{other}` for `remove`"
                 ))),
             }
         }
 
         // AtomicOperation is #[non_exhaustive]; future variants fall through here.
-        _ => Err(JsonApiError::unprocessable(format!(
-            "operation {idx}: unsupported operation type"
-        ))),
+        _ => Err(JsonApiError::unprocessable("unsupported operation type")),
     }
 }

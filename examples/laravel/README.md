@@ -44,12 +44,12 @@ Each test gets a fresh in-memory SQLite database, migrated and seeded with the r
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/articles` | `page[number]`, `page[size]` (default 10, max 50), `filter[title]` (exact match), `include=author` |
+| `GET` | `/api/articles` | `page[number]`, `page[size]` (default 10, max 50), `filter[title]` (exact match), `sort` (`id`, `title`; `-` for descending; other fields are `400`), `include=author`, `fields[articles]`, `fields[people]` |
 | `POST` | `/api/articles` | Needs `title` and an `author` relationship. Responds `201` with `Location`. |
-| `GET` | `/api/articles/{article}` | `include=author` |
+| `GET` | `/api/articles/{article}` | `include=author`, `fields[articles]`, `fields[people]` |
 | `PATCH` | `/api/articles/{article}` | Updates `title`. Responds `204`. The document must send `title` and can't change `author`: a PATCH carrying `author` gets `403`. |
 | `DELETE` | `/api/articles/{article}` | Responds `204`. |
-| `GET` | `/api/people/{person}` | |
+| `GET` | `/api/people/{person}` | `fields[people]`. A person has no relationships, so any `include` is `400`. |
 
 ## How it fits together
 
@@ -93,9 +93,9 @@ document. `respond::invalid_input_to_json_api` turns Laravel's field errors into
 | `self` links | Works | `BaseUrl` is `APP_URL` plus `/api`. `resource_self_links` and `links_with_base` both use it. |
 | Unknown `/api` route as JSON:API 404 | Needs a workaround | Group middleware only runs on matched routes, so `routes.rs` adds a fallback that returns `jsonapi_axum::not_found`. |
 | 429 from `Throttle` | Not observed | `NormalizeErrorsLayer` keeps `Retry-After` and the `X-RateLimit-*` headers and uses Laravel's `message` as `detail` (covered by its unit tests). Not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
-| Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) | Model metadata is not public yet, so resources are written by hand. |
-| OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) | Packages cannot read the route table or validation rules yet. |
+| 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#476](https://github.com/laravel/rust-framework/pull/476), an open PR adding `Errors::render_json` for custom global JSON error envelopes (it closes #465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
+| Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/pull/690) (PR) | Model metadata is not public yet, so resources are written by hand. |
+| OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/pull/369) (PR) | Packages cannot read the route table or validation rules yet. |
 
 ### Observed behaviour
 
@@ -121,6 +121,7 @@ the client asks for JSON). A 3 MB `POST /api/articles` answers `413` with
 
 ## Dependencies
 
-The example's dependencies, including `laravel-rust` and its sub-crates, are not covered by the
-repository's `cargo deny` and `cargo audit` runs, which check the root workspace only.
+The example's dependencies, including `laravel-rust` and its sub-crates, are checked by
+`cargo audit` in the examples CI workflow, but not by the repository's `cargo deny` run, which
+checks the root workspace only.
 `laravel-rust` is pinned to `=0.2.0` because no lockfile is committed.

@@ -362,10 +362,10 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let query = parsed_query(parts)?;
-        let page = CursorPage::from_query(&query)
-            .map_err(|err| JsonApiError::from_core(&err))?
-            .resolve(DEFAULT, MAX);
-        let size = page.size.unwrap_or(DEFAULT.clamp(1, MAX.max(1)));
+        let mut page =
+            CursorPage::from_query(&query).map_err(|err| JsonApiError::from_core(&err))?;
+        let size = page.resolve_size(DEFAULT, MAX);
+        page.size = Some(size);
         Ok(Self {
             page,
             size,
@@ -377,6 +377,29 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn base_path_never_doubles_prefix(
+            prefix in "(/[a-z]{1,5}){1,3}",
+            rest in "(/[a-z]{1,5}){1,3}",
+        ) {
+            prop_assume!(!rest.starts_with(&prefix));
+            let uri: Uri = format!("{prefix}{rest}").parse().unwrap();
+            let out = base_path(&format!("https://host.test{prefix}"), &uri);
+            prop_assert_eq!(out, format!("https://host.test{prefix}{rest}"));
+        }
+
+        #[test]
+        fn origin_only_base_appends_path(path in "(/[a-z]{1,5}){1,3}") {
+            let uri: Uri = path.parse().unwrap();
+            prop_assert_eq!(
+                base_path("https://host.test", &uri),
+                format!("https://host.test{path}")
+            );
+        }
+    }
 
     fn link_str(links: &Links, rel: &str) -> String {
         match links.get(rel).unwrap() {

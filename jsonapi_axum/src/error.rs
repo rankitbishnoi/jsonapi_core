@@ -5,6 +5,8 @@
 //! [`jsonapi_http`], so every error — whether raised by an extractor, a layer,
 //! or a handler — renders identically.
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -22,8 +24,8 @@ use jsonapi_http::{
 /// # Using with other error types
 ///
 /// `JsonApiError` implements [`std::error::Error`] (`Send + Sync + 'static`), so
-/// it can travel inside another framework's error type, such as
-/// `anyhow::Error` or `laravel::Error`, and be recovered by downcasting:
+/// it can travel inside another error type, such as `anyhow::Error` or a
+/// third-party framework's own error type, and be recovered by downcasting:
 ///
 /// ```
 /// use jsonapi_axum::JsonApiError;
@@ -37,7 +39,30 @@ use jsonapi_http::{
 ///
 /// `Display` writes only the status line (`JSON:API error response (404 Not
 /// Found)`), never the body, so scrubbed `internal` details cannot reach a log
-/// through it. Log the original error before converting it.
+/// through it.
+///
+/// # Logging the cause
+///
+/// A `JsonApiError` built by `From<sqlx::Error>`, `From<anyhow::Error>` or
+/// `From<jsonapi_core::Error>` keeps the original error, available through
+/// [`std::error::Error::source`]. It is never written to the response body,
+/// so log it on the server side, for example in a middleware or in the
+/// handler before returning:
+///
+/// ```
+/// use std::error::Error as _;
+/// use jsonapi_axum::JsonApiError;
+///
+/// fn log(error: &JsonApiError) {
+///     if let Some(cause) = error.source() {
+///         eprintln!("{}: {cause}", error.status());
+///     }
+/// }
+/// # log(&JsonApiError::not_found("x"));
+/// ```
+///
+/// `Debug` also prints the source. An error built from a status, an
+/// [`ApiError`] or a detail string has no source.
 #[derive(Debug, Clone)]
 pub struct JsonApiError {
     // Boxed so `JsonApiError` stays pointer-sized: `http::Response<Bytes>` is large
@@ -45,6 +70,9 @@ pub struct JsonApiError {
     // and this type is routinely used as a `Result<_, JsonApiError>` Err arm and as
     // an `IncludeResolver::Error`. Boxing keeps those results cheap to move.
     response: Box<http::Response<Bytes>>,
+    // The error this one was converted from, for `source()`. Never rendered
+    // into the response body. `Arc` keeps `JsonApiError: Clone`.
+    source: Option<Arc<dyn std::error::Error + Send + Sync + 'static>>,
 }
 
 impl JsonApiError {
@@ -60,6 +88,7 @@ impl JsonApiError {
     pub fn from_core(error: &Error) -> Self {
         Self {
             response: Box::new(error_response_for(error)),
+            source: None,
         }
     }
 
@@ -68,6 +97,7 @@ impl JsonApiError {
     pub fn from_api_errors(errors: impl IntoIterator<Item = ApiError>) -> Self {
         Self {
             response: Box::new(error_response(errors)),
+            source: None,
         }
     }
 
@@ -87,6 +117,7 @@ impl JsonApiError {
     pub fn from_status(status: StatusCode, detail: Option<String>) -> Self {
         Self {
             response: Box::new(error_response_for_status(status, detail)),
+            source: None,
         }
     }
 
@@ -165,6 +196,16 @@ impl JsonApiError {
         #[cfg(feature = "debug-errors")]
         let error = error.detail(_detail);
         Self::from_api_error(error)
+    }
+
+    /// Keep `source` as this error's [`std::error::Error::source`]. The
+    /// response body is not touched.
+    fn with_source(
+        mut self,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
+    ) -> Self {
+        self.source = Some(Arc::from(source.into()));
+        self
     }
 }
 
@@ -246,10 +287,13 @@ impl From<anyhow::Error> for JsonApiError {
     /// chain (a `thiserror` enum with `#[from] JsonApiError` that is then put
     /// into `anyhow`, say) is not, and still becomes a **500**: the outer error
     /// type decides.
+    ///
+    /// The `anyhow::Error` is kept as the 500's
+    /// [`source`](std::error::Error::source).
     fn from(error: anyhow::Error) -> Self {
         match error.downcast::<Self>() {
             Ok(original) => original,
-            Err(error) => Self::internal(error.to_string()),
+            Err(error) => Self::internal(error.to_string()).with_source(error),
         }
     }
 }
@@ -257,24 +301,38 @@ impl From<anyhow::Error> for JsonApiError {
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 impl From<sqlx::Error> for JsonApiError {
-    /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations
-    /// to **409**, not-null and check violations to **422**, `RowNotFound` to
-    /// **404**, and everything else to **500**. Details are fixed generic text;
-    /// the database message is appended only when `debug-errors` is enabled.
+    /// Maps by [`sqlx::error::ErrorKind`]: unique, exclusion and foreign-key
+    /// violations to **409**, not-null and check violations to **422**,
+    /// `RowNotFound` to **404**, pool exhaustion or closure (`PoolTimedOut`,
+    /// `PoolClosed`) to **503**, and everything else to **500**. Details are
+    /// fixed generic text; the database message is appended only when
+    /// `debug-errors` is enabled.
     ///
     /// A foreign-key violation is ambiguous (a create or update naming a
     /// missing related resource, or a delete blocked by dependents), so it
     /// defaults to 409. Where it can only mean a missing related resource, use
     /// [`SqlxResultExt::fk_as_not_found`] to answer the spec's **404**.
+    ///
+    /// The `sqlx::Error` is kept as the result's
+    /// [`source`](std::error::Error::source) for every mapping.
     fn from(error: sqlx::Error) -> Self {
         use sqlx::error::ErrorKind;
 
         let (status, detail) = match &error {
-            sqlx::Error::RowNotFound => return Self::not_found("resource not found"),
+            sqlx::Error::RowNotFound => {
+                return Self::not_found("resource not found").with_source(error);
+            }
+            sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => {
+                (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            }
             sqlx::Error::Database(db) => match db.kind() {
                 ErrorKind::UniqueViolation => (
                     StatusCode::CONFLICT,
                     "resource conflicts with an existing resource",
+                ),
+                ErrorKind::ExclusionViolation => (
+                    StatusCode::CONFLICT,
+                    "operation conflicts with an existing resource",
                 ),
                 ErrorKind::ForeignKeyViolation => (
                     StatusCode::CONFLICT,
@@ -284,13 +342,13 @@ impl From<sqlx::Error> for JsonApiError {
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "resource failed a data constraint",
                 ),
-                _ => return Self::internal(error.to_string()),
+                _ => return Self::internal(error.to_string()).with_source(error),
             },
-            _ => return Self::internal(error.to_string()),
+            _ => return Self::internal(error.to_string()).with_source(error),
         };
         #[cfg(feature = "debug-errors")]
         let detail = format!("{detail}: {error}");
-        Self::from_api_error(with_status(status).detail(detail))
+        Self::from_api_error(with_status(status).detail(detail)).with_source(error)
     }
 }
 
@@ -342,6 +400,7 @@ impl<T> SqlxResultExt<T> for Result<T, sqlx::Error> {
             #[cfg(feature = "debug-errors")]
             let detail = format!("{detail}: {error}");
             JsonApiError::from_api_error(with_status(StatusCode::NOT_FOUND).detail(detail))
+                .with_source(error)
         })
     }
 }
@@ -351,14 +410,23 @@ impl std::fmt::Display for JsonApiError {
     /// `JSON:API error response (404 Not Found)`.
     ///
     /// The body is never included: [`JsonApiError::internal`] scrubs its detail
-    /// on purpose, and `Display` must not put it back into logs. Log the
-    /// original error before converting it.
+    /// on purpose, and `Display` must not put it back into logs. Log
+    /// [`source()`](std::error::Error::source), or the original error before
+    /// converting it.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "JSON:API error response ({})", self.status())
     }
 }
 
-impl std::error::Error for JsonApiError {}
+impl std::error::Error for JsonApiError {
+    /// The error this one was converted from, if any (see the type-level
+    /// "Logging the cause" section). It is never part of the response body.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|source| source as &(dyn std::error::Error + 'static))
+    }
+}
 
 impl IntoResponse for JsonApiError {
     fn into_response(self) -> Response {
@@ -367,8 +435,10 @@ impl IntoResponse for JsonApiError {
 }
 
 impl From<Error> for JsonApiError {
+    /// Same response as [`JsonApiError::from_core`]; the `jsonapi_core::Error`
+    /// is kept as the [`source`](std::error::Error::source).
     fn from(error: Error) -> Self {
-        Self::from_core(&error)
+        Self::from_core(&error).with_source(error)
     }
 }
 
@@ -677,6 +747,9 @@ mod tests {
                     sqlx::error::ErrorKind::NotNullViolation
                 }
                 sqlx::error::ErrorKind::CheckViolation => sqlx::error::ErrorKind::CheckViolation,
+                sqlx::error::ErrorKind::ExclusionViolation => {
+                    sqlx::error::ErrorKind::ExclusionViolation
+                }
                 _ => sqlx::error::ErrorKind::Other,
             }
         }
@@ -785,6 +858,21 @@ mod tests {
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     }
 
+    /// sqlx 0.9 reports a Postgres exclusion-constraint violation as
+    /// `ExclusionViolation` (under 0.8 it was `Other`, so 500). Like a unique
+    /// violation, it is a conflict with an existing resource.
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn exclusion_violation_is_409() {
+        let (status, json) =
+            read(db_error(sqlx::error::ErrorKind::ExclusionViolation).into_response());
+        assert_eq!(status, StatusCode::CONFLICT);
+        #[cfg(not(feature = "debug-errors"))]
+        assert!(!json.to_string().contains("uq_articles_title"));
+        #[cfg(feature = "debug-errors")]
+        let _ = json;
+    }
+
     #[cfg(all(feature = "sqlx", not(feature = "debug-errors")))]
     #[test]
     fn detail_does_not_leak_message() {
@@ -792,10 +880,28 @@ mod tests {
             sqlx::error::ErrorKind::UniqueViolation,
             sqlx::error::ErrorKind::ForeignKeyViolation,
             sqlx::error::ErrorKind::NotNullViolation,
+            sqlx::error::ErrorKind::CheckViolation,
+            sqlx::error::ErrorKind::ExclusionViolation,
             sqlx::error::ErrorKind::Other,
         ] {
             let (_, json) = read(db_error(kind).into_response());
             assert!(!json.to_string().contains("uq_articles_title"));
+        }
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn pool_errors_are_503() {
+        for e in [sqlx::Error::PoolTimedOut, sqlx::Error::PoolClosed] {
+            let err = JsonApiError::from(e);
+            assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let (status, json) = read(err.into_response());
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            let detail = json["errors"][0]["detail"].as_str().unwrap();
+            #[cfg(not(feature = "debug-errors"))]
+            assert_eq!(detail, "database unavailable");
+            #[cfg(feature = "debug-errors")]
+            assert!(detail.starts_with("database unavailable: "), "{detail}");
         }
     }
 
@@ -809,6 +915,73 @@ mod tests {
                 .unwrap()
                 .ends_with("uq_articles_title failed")
         );
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn sqlx_error_is_kept_as_source_and_body_is_unchanged() {
+        use std::error::Error as _;
+
+        let err = db_error(sqlx::error::ErrorKind::UniqueViolation);
+        let source = err.source().expect("sqlx error kept as source");
+        assert!(source.to_string().contains("uq_articles_title"), "{source}");
+        let detail = "resource conflicts with an existing resource";
+        #[cfg(feature = "debug-errors")]
+        let detail = format!("{detail}: {source}");
+        let plain = JsonApiError::from_api_error(with_status(StatusCode::CONFLICT).detail(detail));
+        assert_eq!(err.response.body(), plain.response.body());
+
+        let err = JsonApiError::from(sqlx::Error::Protocol("bad packet".into()));
+        assert!(
+            err.source()
+                .expect("source")
+                .to_string()
+                .contains("bad packet")
+        );
+        assert_eq!(
+            err.response.body(),
+            JsonApiError::internal(sqlx::Error::Protocol("bad packet".into()).to_string())
+                .response
+                .body()
+        );
+
+        for e in [sqlx::Error::RowNotFound, sqlx::Error::PoolTimedOut] {
+            assert!(JsonApiError::from(e).source().is_some());
+        }
+        let result: Result<(), sqlx::Error> =
+            Err(raw_db_error(sqlx::error::ErrorKind::ForeignKeyViolation));
+        assert!(result.fk_as_not_found().unwrap_err().source().is_some());
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_error_is_kept_as_source_and_body_is_unchanged() {
+        use std::error::Error as _;
+
+        let err: JsonApiError = anyhow::anyhow!("boom").into();
+        assert_eq!(err.source().expect("anyhow kept").to_string(), "boom");
+        assert_eq!(
+            err.response.body(),
+            JsonApiError::internal("boom").response.body()
+        );
+        // A clone shares the source.
+        assert!(err.clone().source().is_some());
+    }
+
+    #[test]
+    fn core_error_is_kept_as_source_and_plain_constructors_have_none() {
+        use std::error::Error as _;
+
+        let err = JsonApiError::from(Error::NoAcceptableMediaType);
+        assert!(err.source().is_some());
+        assert_eq!(
+            err.response.body(),
+            JsonApiError::from_core(&Error::NoAcceptableMediaType)
+                .response
+                .body()
+        );
+        assert!(JsonApiError::not_found("x").source().is_none());
+        assert!(JsonApiError::internal("x").source().is_none());
     }
 
     #[cfg(feature = "sqlx")]

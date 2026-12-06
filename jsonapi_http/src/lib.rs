@@ -20,6 +20,8 @@
 //!   `included` array; `IncludeLoaders` builds a resolver from per-type closures.
 //! - [`include_limit`] — `tower` layer bounding `include` depth and path count.
 //! - [`layer`] — `tower` layers that reject non-conforming requests early.
+//! - [`query_names`] — reject unknown or invalid query parameter names (`400`),
+//!   with a per-request allowlist.
 //! - `atomic` (feature `atomic-ops`) — parse an Atomic Operations request body
 //!   and scope error pointers to an operation.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -42,8 +44,9 @@ pub mod response;
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub use atomic::{
-    ATOMIC_OPERATIONS_POINTER, LidMap, deserialize_atomic_body, operation_pointer,
-    scope_error_pointers, scope_error_pointers_in_bytes,
+    ATOMIC_OPERATIONS_POINTER, DEFAULT_MAX_ATOMIC_OPERATIONS, LidMap, deserialize_atomic_body,
+    deserialize_atomic_body_with_limit, operation_pointer, scope_error_pointers,
+    scope_error_pointers_in_bytes,
 };
 pub use error::{
     ApiErrorExt, ApiErrors, api_error_for_status, error_response, error_response_for,

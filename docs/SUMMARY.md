@@ -34,11 +34,14 @@
 - [Compound Documents and Pagination](./axum-includes-pagination.md)
 - [Testing axum Handlers](./axum-testing.md)
 - [Using jsonapi_axum with Laravel Rust](./laravel-rust.md)
-- [OpenAPI Generation](./openapi.md)
 
 # Extensions
 
 - [Atomic Operations](./atomic-operations.md)
+
+# Tooling
+
+- [OpenAPI Generation](./openapi.md)
 
 # Reference
 

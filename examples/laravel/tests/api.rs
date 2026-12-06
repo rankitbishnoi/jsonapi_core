@@ -77,7 +77,7 @@ async fn unknown_api_route_is_json_api_404(app: Application) {
 // Laravel renders the 405 in its own error handler, outside the `api` group,
 // so `NormalizeErrorsLayer` never sees it, and its error type is private, so
 // the app can't register a renderer for it.
-#[ignore = "needs laravel/rust-framework#465"]
+#[ignore = "needs laravel/rust-framework PR #476 (https://github.com/laravel/rust-framework/pull/476)"]
 #[laravel::test(app = common::create)]
 async fn wrong_method_is_json_api_405(app: Application) {
     let response = app.put("/api/articles").header("accept", JSON_API).await;
@@ -90,7 +90,7 @@ async fn wrong_method_is_json_api_405(app: Application) {
 
 // `LimitBody` fails the request before the handler runs. Laravel renders that
 // error outside the `api` group, as for the 405 above.
-#[ignore = "needs laravel/rust-framework#465"]
+#[ignore = "needs laravel/rust-framework PR #476 (https://github.com/laravel/rust-framework/pull/476)"]
 #[laravel::test(app = common::create)]
 async fn oversized_body_is_json_api_413(app: Application) {
     // 3 MB, over Laravel's default 2 MB `LimitBody`.
@@ -266,6 +266,51 @@ async fn create_without_author_is_422(app: Application) {
 }
 
 #[laravel::test(app = common::create)]
+async fn unknown_author_is_404(app: Application) {
+    let response = json_api_body(app.post("/api/articles"), &new_article("t", "999999")).await;
+
+    response
+        .assert_status(404)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path(
+            "errors.0.source.pointer",
+            "/data/relationships/author/data/id",
+        );
+}
+
+#[laravel::test(app = common::create)]
+async fn wrong_author_type_is_409(app: Application) {
+    let body = serde_json::json!({
+        "data": {
+            "type": "articles",
+            "attributes": { "title": "Notes" },
+            "relationships": { "author": { "data": { "type": "tags", "id": "1" } } }
+        }
+    });
+    let response = json_api_body(app.post("/api/articles"), &body).await;
+
+    response
+        .assert_status(409)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path(
+            "errors.0.source.pointer",
+            "/data/relationships/author/data/type",
+        );
+}
+
+#[laravel::test(app = common::create)]
+async fn unknown_filter_is_400(app: Application) {
+    let response = app
+        .get("/api/articles?filter[foo]=x")
+        .header("accept", JSON_API)
+        .await;
+
+    response
+        .assert_status(400)
+        .assert_header("content-type", JSON_API);
+}
+
+#[laravel::test(app = common::create)]
 async fn update_returns_204_and_persists(app: Application) {
     let body = serde_json::json!({
         "data": { "type": "articles", "id": "1", "attributes": { "title": "Renamed" } }
@@ -325,4 +370,114 @@ async fn person_self_link_uses_canonical_id(app: Application) {
     let body = response.json();
     let self_link = body["data"]["links"]["self"].as_str().unwrap_or_default();
     assert!(self_link.ends_with("/people/1"), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn index_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/articles?fields[articles]=title")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok().assert_json_count_at("data", 3);
+    let body = response.json();
+    for article in body["data"].as_array().expect("data is an array") {
+        assert!(article["attributes"]["title"].is_string(), "{body}");
+        assert!(article.get("relationships").is_none(), "{body}");
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn show_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/articles/1?include=author&fields[articles]=author&fields[people]=")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok();
+    let body = response.json();
+    assert!(body["data"].get("attributes").is_none(), "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["author"]["data"]["id"], "1",
+        "{body}"
+    );
+    assert_eq!(body["included"][0]["type"], "people", "{body}");
+    assert!(body["included"][0].get("attributes").is_none(), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn person_show_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/people/1?fields[people]=")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok().assert_json_path("data.id", "1");
+    let body = response.json();
+    assert!(body["data"].get("attributes").is_none(), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn person_show_rejects_unknown_query_parameters(app: Application) {
+    for (path, parameter) in [
+        ("/api/people/1?foo=1", "foo"),
+        ("/api/people/1?include=articles", "include"),
+    ] {
+        let response = app.get(path).header("accept", JSON_API).await;
+        response
+            .assert_status(400)
+            .assert_header("content-type", JSON_API);
+        let body = response.json();
+        assert_eq!(
+            body["errors"][0]["source"]["parameter"], parameter,
+            "{path}: {body}"
+        );
+    }
+}
+
+/// The titles of `GET path`, in response order.
+async fn titles(app: &Application, path: &str) -> Vec<String> {
+    let response = app.get(path).header("accept", JSON_API).await;
+    response.assert_ok();
+    response.json()["data"]
+        .as_array()
+        .expect("data is an array")
+        .iter()
+        .map(|article| {
+            article["attributes"]["title"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[laravel::test(app = common::create)]
+async fn index_sorts_by_title_and_id(app: Application) {
+    // SQLite compares bytes, so `Engines` sorts before the lowercase titles.
+    assert_eq!(
+        titles(&app, "/api/articles?sort=title").await,
+        ["Engines", "a b", "ab"]
+    );
+    assert_eq!(
+        titles(&app, "/api/articles?sort=-title").await,
+        ["ab", "a b", "Engines"]
+    );
+    assert_eq!(
+        titles(&app, "/api/articles?sort=-id").await,
+        ["Engines", "ab", "a b"]
+    );
+}
+
+#[laravel::test(app = common::create)]
+async fn unknown_sort_field_is_400(app: Application) {
+    let response = app
+        .get("/api/articles?sort=author")
+        .header("accept", JSON_API)
+        .await;
+
+    response
+        .assert_status(400)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path("errors.0.source.parameter", "sort");
 }

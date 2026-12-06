@@ -3,6 +3,7 @@ mod support;
 use axum::http::StatusCode;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 use serde_json::json;
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn get_tags_returns_linkage_with_links() {
@@ -72,7 +73,7 @@ async fn to_one_endpoint_rejects_array_payload_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error(StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -120,7 +121,7 @@ async fn set_author_rejects_null_data_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error(StatusCode::BAD_REQUEST);
 }
 
 // A relationship payload that uses a client `lid` where a server `id` is
@@ -172,7 +173,7 @@ async fn set_author_to_unknown_author_is_404() {
     )
     .await
     .assert_status(StatusCode::NOT_FOUND)
-    .assert_error(404);
+    .assert_api_error(404);
 }
 
 #[tokio::test]
@@ -191,6 +192,6 @@ async fn replace_and_add_tags_with_unknown_tag_are_404() {
             )
             .await
             .assert_status(StatusCode::NOT_FOUND)
-            .assert_error(404);
+            .assert_api_error(404);
     }
 }

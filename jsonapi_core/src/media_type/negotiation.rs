@@ -28,16 +28,16 @@ fn parse_jsonapi(header: &str, reject_unknown_params: bool) -> crate::Result<Jso
     let mut ext = Vec::new();
     let mut profile = Vec::new();
 
+    // Parameter names are case-insensitive (RFC 9110 §8.3.1).
     for (key, value) in params {
-        match key {
-            "ext" => ext.extend(value.split_whitespace().map(String::from)),
-            "profile" => profile.extend(value.split_whitespace().map(String::from)),
-            other if reject_unknown_params => {
-                return Err(crate::Error::UnsupportedMediaTypeParam {
-                    param: other.to_string(),
-                });
-            }
-            _ => {}
+        if key.eq_ignore_ascii_case("ext") {
+            ext.extend(value.split_whitespace().map(String::from));
+        } else if key.eq_ignore_ascii_case("profile") {
+            profile.extend(value.split_whitespace().map(String::from));
+        } else if reject_unknown_params {
+            return Err(crate::Error::UnsupportedMediaTypeParam {
+                param: key.to_string(),
+            });
         }
     }
 
@@ -205,15 +205,27 @@ pub fn validate_content_type(header: &str) -> crate::Result<JsonApiMediaType> {
 ///
 /// The returned media type reflects the *chosen* entry's requested `ext` and
 /// `profile`. Every requested `ext` must be advertised in `server_ext`, while
-/// requested `profile` URIs are intersected with `server_profile`. A bare entry or a wildcard requests no
-/// extensions or profiles, so it yields an empty result (a plain response).
+/// requested `profile` URIs are intersected with `server_profile`. A bare
+/// entry or a wildcard requests no extensions or profiles, so it yields an
+/// empty result (a plain response).
 ///
 /// A JSON:API entry that requests any `ext` URI the server does not advertise
-/// (or that cannot be written into a header) is not acceptable, as JSON:API 1.1
-/// requires. It is skipped like an entry with an unsupported parameter. A
-/// wildcard or another acceptable entry in the same header still wins and
-/// yields a plain media type. Requested `profile` URIs the server does not
-/// support are dropped, because servers may ignore profiles.
+/// (or that cannot be written into a header) is not acceptable, and is skipped
+/// like an entry with an unsupported parameter. Another acceptable JSON:API
+/// entry in the same header can still win. Requested `profile` URIs the server
+/// does not support are dropped, because servers may ignore profiles.
+///
+/// **Wildcard leniency.** A `*/*` or `application/*` entry still yields the
+/// plain media type even when every JSON:API entry in the header is
+/// disqualified (by an unadvertised `ext` or an unknown parameter). This is a
+/// deliberate leniency kept from core 1.0. JSON:API 1.1 itself makes no
+/// wildcard exception: a server MUST answer `406 Not Acceptable` when every
+/// instance of the JSON:API media type in `Accept` carries a parameter other
+/// than `ext` or `profile`, or an unsupported `ext`. A server that wants the
+/// strict reading must check for that case itself.
+///
+/// Parameter names (`ext`, `profile`, `q`) are matched case-insensitively
+/// (RFC 9110).
 ///
 /// An entry with `q=0` (or lower) is treated as "not acceptable" and ignored
 /// (RFC 7231 §5.3.1).
@@ -221,7 +233,8 @@ pub fn validate_content_type(header: &str) -> crate::Result<JsonApiMediaType> {
 /// Returns an error if:
 /// - Every JSON:API entry is modified with a parameter other than `ext`,
 ///   `profile`, or `q`, or asks for an `ext` the server does not advertise
-///   (`Error::AllMediaTypesUnsupportedParams`, 406 semantics), or
+///   (`Error::AllMediaTypesUnsupportedParams`, 406 semantics), and no
+///   acceptable wildcard is present (see the leniency above), or
 /// - No JSON:API media type or acceptable wildcard is present
 ///   (`Error::NoAcceptableMediaType`).
 #[must_use = "negotiation result should be used"]
@@ -249,7 +262,9 @@ pub fn negotiate_accept(
 
         let base = entry.split(';').next().unwrap_or("").trim();
 
-        // Wildcards express no ext/profile preference.
+        // Wildcards express no ext/profile preference. One still yields a
+        // plain response when every JSON:API entry is disqualified: a
+        // leniency kept from 1.0 (JSON:API 1.1 makes no wildcard exception).
         if base == "*/*" || base.eq_ignore_ascii_case("application/*") {
             let q = parse_q(entry);
             if q <= 0.0 {
@@ -275,12 +290,16 @@ pub fn negotiate_accept(
         let mut profile = Vec::new();
         let mut q = 1.0_f32;
         let mut has_unsupported_param = false;
+        // Parameter names are case-insensitive (RFC 9110 §8.3.1).
         for (key, value) in &params {
-            match *key {
-                "ext" => ext.extend(value.split_whitespace().map(String::from)),
-                "profile" => profile.extend(value.split_whitespace().map(String::from)),
-                "q" => q = value.parse::<f32>().unwrap_or(1.0),
-                _ => has_unsupported_param = true,
+            if key.eq_ignore_ascii_case("ext") {
+                ext.extend(value.split_whitespace().map(String::from));
+            } else if key.eq_ignore_ascii_case("profile") {
+                profile.extend(value.split_whitespace().map(String::from));
+            } else if key.eq_ignore_ascii_case("q") {
+                q = value.parse::<f32>().unwrap_or(1.0);
+            } else {
+                has_unsupported_param = true;
             }
         }
 
@@ -338,7 +357,7 @@ fn parse_q(entry: &str) -> f32 {
         .and_then(|(_, params)| {
             params
                 .iter()
-                .find(|(k, _)| *k == "q")
+                .find(|(k, _)| k.eq_ignore_ascii_case("q"))
                 .map(|(_, v)| v.parse::<f32>().unwrap_or(1.0))
         })
         .unwrap_or(1.0)
@@ -670,24 +689,79 @@ mod tests {
 
     #[test]
     fn negotiate_mixed_entries_picks_the_supported_one() {
+        // The higher-q entry asks for an unadvertised ext, so it is skipped
+        // and the lower-q entry wins with its own ext. (Core 1.0 picked the
+        // higher-q entry and silently dropped `e3`, giving no ext at all.)
         let mt = negotiate_accept(
-            "application/vnd.api+json; ext=\"https://e3\", application/vnd.api+json",
-            &[],
+            "application/vnd.api+json; ext=\"https://e3\"; q=1.0, \
+             application/vnd.api+json; ext=\"https://e1\"; q=0.5",
+            &["https://e1"],
             &[],
         )
         .unwrap();
-        assert!(mt.ext.is_empty());
+        assert_eq!(mt.ext, vec!["https://e1"]);
     }
 
     #[test]
     fn negotiate_wildcard_rescues_unsupported_ext() {
+        // The JSON:API entry asks for `e1` (advertised) and `e3` (not), so it
+        // is disqualified as a whole; the low-q wildcard then yields a plain
+        // media type. (Core 1.0 kept the JSON:API entry and answered `e1`.)
         let mt = negotiate_accept(
-            "application/vnd.api+json; ext=\"https://e3\", */*",
-            &[],
+            "application/vnd.api+json; ext=\"https://e1 https://e3\", */*; q=0.1",
+            &["https://e1"],
             &[],
         )
         .unwrap();
-        assert!(mt.ext.is_empty());
+        assert_eq!(mt, JsonApiMediaType::plain());
+    }
+
+    #[test]
+    fn negotiate_param_names_are_case_insensitive() {
+        // RFC 9110: parameter names are case-insensitive.
+        let mt = negotiate_accept(
+            "application/vnd.api+json; EXT=\"https://e1\"; Profile=\"https://p1\"",
+            &["https://e1"],
+            &["https://p1"],
+        )
+        .unwrap();
+        assert_eq!(mt.ext, vec!["https://e1"]);
+        assert_eq!(mt.profile, vec!["https://p1"]);
+
+        // `Q` is a weight, not an unknown parameter: the higher `Q` wins.
+        let mt = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e1\"; Q=0.5, \
+             application/vnd.api+json; ext=\"https://e2\"; Q=0.9",
+            &["https://e1", "https://e2"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(mt.ext, vec!["https://e2"]);
+
+        let err = negotiate_accept("application/vnd.api+json; Q=0", &[], &[]).unwrap_err();
+        assert!(matches!(err, crate::Error::NoAcceptableMediaType));
+
+        // A wildcard's `Q` is honoured too.
+        let mt = negotiate_accept(
+            "*/*; Q=0, application/vnd.api+json; ext=\"https://e1\"",
+            &["https://e1"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(mt.ext, vec!["https://e1"]);
+    }
+
+    #[test]
+    fn content_type_param_names_are_case_insensitive() {
+        let mt = validate_content_type(
+            "application/vnd.api+json; Ext=\"https://e1\"; PROFILE=\"https://p1\"",
+        )
+        .unwrap();
+        assert_eq!(mt.ext, vec!["https://e1"]);
+        assert_eq!(mt.profile, vec!["https://p1"]);
+
+        let mt = JsonApiMediaType::parse("application/vnd.api+json; Ext=\"https://e1\"").unwrap();
+        assert_eq!(mt.ext, vec!["https://e1"]);
     }
 
     #[test]

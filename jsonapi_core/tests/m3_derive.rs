@@ -1237,3 +1237,311 @@ fn wire_member_maps_renamed_attribute_and_relationship() {
         Some((FieldKind::Relationship, "comments"))
     );
 }
+
+// ============================================================
+// Raw identifiers: the wire name drops the `r#` prefix
+// ============================================================
+
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "games")]
+struct Game {
+    #[jsonapi(id)]
+    id: String,
+    r#match: String,
+}
+
+#[test]
+fn raw_identifier_serializes_unraw() {
+    let game = Game {
+        id: "1".into(),
+        r#match: "x".into(),
+    };
+    let v = serde_json::to_value(&game).unwrap();
+    assert_eq!(v["attributes"]["match"], "x");
+    assert!(v["attributes"].get("r#match").is_none(), "{v}");
+    assert_eq!(Game::field_names(), &["match"]);
+    assert_eq!(
+        Game::wire_member("match"),
+        Some((jsonapi_core::FieldKind::Attribute, "match"))
+    );
+}
+
+#[test]
+fn raw_identifier_old_spelling_still_deserializes() {
+    // core 1.0 serialized raw-identifier fields as `r#match`; payloads written
+    // by it must stay readable.
+    let old = serde_json::json!({
+        "type": "games",
+        "id": "1",
+        "attributes": {"r#match": "x"}
+    });
+    let game: Game = serde_json::from_value(old).unwrap();
+    assert_eq!(game.r#match, "x");
+
+    let new = serde_json::json!({
+        "type": "games",
+        "id": "1",
+        "attributes": {"match": "y"}
+    });
+    let game: Game = serde_json::from_value(new).unwrap();
+    assert_eq!(game.r#match, "y");
+}
+
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "fixtures", case = "camelCase")]
+struct Fixture {
+    #[jsonapi(id)]
+    id: String,
+    r#match_day: String,
+}
+
+#[test]
+fn raw_identifier_with_case_conversion_uses_unraw_name() {
+    let fixture = Fixture {
+        id: "1".into(),
+        r#match_day: "x".into(),
+    };
+    let v = serde_json::to_value(&fixture).unwrap();
+    assert_eq!(v["attributes"], serde_json::json!({"matchDay": "x"}));
+
+    // core 1.0 ran the case conversion over the raw spelling, which gave
+    // `rMatchDay`; that key still deserializes.
+    for key in ["rMatchDay", "r#match_day", "match_day"] {
+        let old = serde_json::json!({
+            "type": "fixtures",
+            "id": "1",
+            "attributes": {key: "y"}
+        });
+        let fixture: Fixture = serde_json::from_value(old).unwrap();
+        assert_eq!(fixture.r#match_day, "y", "key {key}");
+    }
+}
+
+// Raw-identifier fields are required attributes under their unraw wire name,
+// and their alias list includes the core 1.0 spellings, so the `Document`
+// pre-pass accepts both.
+#[test]
+fn raw_identifier_fields_are_in_required_attribute_names() {
+    let game = Game::type_info();
+    assert_eq!(game.required_attribute_names, &["match"]);
+    assert!(
+        game.required_attribute_aliases[0].contains(&"r#match"),
+        "{:?}",
+        game.required_attribute_aliases
+    );
+    let fixture = Fixture::type_info();
+    assert_eq!(fixture.required_attribute_names, &["matchDay"]);
+    assert!(
+        fixture.required_attribute_aliases[0].contains(&"rMatchDay"),
+        "{:?}",
+        fixture.required_attribute_aliases
+    );
+}
+
+#[test]
+fn raw_identifier_old_spelling_deserializes_through_document() {
+    for body in [
+        &br#"{"data":{"type":"games","id":"1","attributes":{"r#match":"x"}}}"#[..],
+        &br#"{"data":{"type":"games","id":"1","attributes":{"match":"x"}}}"#[..],
+    ] {
+        let doc = Document::<Game>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(game),
+                ..
+            } => assert_eq!(game.r#match, "x"),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+
+    for body in [
+        &br#"{"data":{"type":"fixtures","id":"1","attributes":{"rMatchDay":"y"}}}"#[..],
+        &br#"{"data":{"type":"fixtures","id":"1","attributes":{"matchDay":"y"}}}"#[..],
+    ] {
+        let doc = Document::<Fixture>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(fixture),
+                ..
+            } => assert_eq!(fixture.r#match_day, "y"),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "tournaments")]
+struct Tournament {
+    #[jsonapi(id)]
+    id: String,
+    #[jsonapi(relationship)]
+    r#match: Relationship<Game>,
+}
+
+#[test]
+fn raw_identifier_relationship_serializes_unraw_and_reads_both_spellings() {
+    let tournament = Tournament {
+        id: "t1".into(),
+        r#match: Relationship::new(RelationshipData::ToOne(Some(ResourceIdentifier::new(
+            "games", "1",
+        )))),
+    };
+    let v = serde_json::to_value(&tournament).unwrap();
+    assert_eq!(
+        v["relationships"]["match"]["data"],
+        serde_json::json!({"type": "games", "id": "1"})
+    );
+    assert!(v["relationships"].get("r#match").is_none(), "{v}");
+    assert_eq!(Tournament::field_names(), &["match"]);
+    assert_eq!(
+        Tournament::wire_member("match"),
+        Some((jsonapi_core::FieldKind::Relationship, "match"))
+    );
+    assert_eq!(Tournament::type_info().relationships, &[("match", "games")]);
+
+    for key in ["match", "r#match"] {
+        let body = serde_json::json!({
+            "type": "tournaments",
+            "id": "t1",
+            "relationships": {key: {"data": {"type": "games", "id": "1"}}}
+        });
+        let parsed: Tournament = serde_json::from_value(body).unwrap();
+        assert_eq!(parsed, tournament, "key {key}");
+    }
+}
+
+#[test]
+fn raw_identifier_missing_through_document_is_missing_attribute() {
+    // The 422 `MissingAttribute` pre-pass, as in core 1.0 (which named the
+    // attribute `r#match`).
+    assert_missing(
+        Document::<Game>::from_slice(br#"{"data":{"type":"games","id":"1","attributes":{}}}"#),
+        "match",
+    );
+    assert_missing(
+        Document::<Fixture>::from_slice(
+            br#"{"data":{"type":"fixtures","id":"1","attributes":{}}}"#,
+        ),
+        "matchDay",
+    );
+}
+
+// The `Document` required-attribute pre-pass accepts the same fuzzy aliases
+// as the derived deserializer (README "Fuzzy deserialization").
+#[test]
+fn document_accepts_required_attribute_under_fuzzy_alias() {
+    for body in [
+        &br#"{"data":{"type":"users","id":"1","attributes":{"first_name":"A","last_name":"B"}}}"#[..],
+        &br#"{"data":{"type":"users","id":"1","attributes":{"first-name":"A","last-name":"B"}}}"#[..],
+        &br#"{"data":{"type":"users","id":"1","attributes":{"FirstName":"A","lastName":"B"}}}"#[..],
+    ] {
+        let doc = Document::<CamelUser>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(user),
+                ..
+            } => assert_eq!(
+                (user.first_name.as_str(), user.last_name.as_str()),
+                ("A", "B")
+            ),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+    let value = serde_json::json!({
+        "data": {"type": "users", "id": "1", "attributes": {"first_name": "A", "last_name": "B"}}
+    });
+    Document::<CamelUser>::from_value(value).unwrap();
+}
+
+#[test]
+fn document_still_rejects_missing_required_attribute() {
+    let err = Document::<CamelUser>::from_slice(
+        br#"{"data":{"type":"users","id":"1","attributes":{"first_name":"A"}}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            jsonapi_core::Error::MissingAttribute {
+                attribute: "lastName",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+fn user_body(first_key: &str) -> String {
+    format!(
+        r#"{{"data":{{"type":"users","id":"1","attributes":{{"{first_key}":"A","lastName":"B"}}}}}}"#
+    )
+}
+
+fn assert_missing(result: jsonapi_core::Result<impl std::fmt::Debug>, want: &str) {
+    match result {
+        Err(jsonapi_core::Error::MissingAttribute { attribute, .. }) => {
+            assert_eq!(attribute, want);
+        }
+        other => panic!("expected MissingAttribute {want}, got {other:?}"),
+    }
+}
+
+// The pre-pass accepts exactly the keys the derived deserializer accepts:
+// every alias passes, and a spelling the deserializer would reject is a 422.
+#[test]
+fn document_pre_pass_accepts_every_derive_alias() {
+    for key in ["firstName", "first_name", "first-name", "FirstName"] {
+        Document::<CamelUser>::from_slice(user_body(key).as_bytes())
+            .unwrap_or_else(|e| panic!("{key}: {e:?}"));
+    }
+}
+
+#[test]
+fn document_pre_pass_rejects_spellings_the_derive_does_not_accept() {
+    for key in ["firstname", "FIRST_NAME", "first.name"] {
+        assert_missing(
+            Document::<CamelUser>::from_slice(user_body(key).as_bytes()),
+            "firstName",
+        );
+    }
+}
+
+#[test]
+fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
+    for key in ["eventName", "event_name", "EventName"] {
+        let body = format!(
+            r#"{{"data":{{"type":"events","id":"1","attributes":{{"{key}":"x","startDate":"d"}}}}}}"#
+        );
+        assert_missing(
+            Document::<CamelEvent>::from_slice(body.as_bytes()),
+            "event-name",
+        );
+    }
+    let body =
+        r#"{"data":{"type":"events","id":"1","attributes":{"event-name":"x","startDate":"d"}}}"#;
+    Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
+}
+
+// `TypeInfo` equality ignores the hidden alias lists, so a derived value
+// equals a hand-built one with the same public fields (as in core 1.0).
+#[test]
+fn derived_type_info_equals_hand_built_type_info() {
+    let derived = CamelUser::type_info();
+    assert!(!derived.required_attribute_aliases.is_empty());
+    let hand_built = jsonapi_core::TypeInfo::new("users", &["firstName", "lastName"], &[])
+        .with_required_attributes(&["firstName", "lastName"]);
+    assert_eq!(derived, hand_built);
+    assert_ne!(
+        derived,
+        hand_built.with_required_attributes(&["firstName"]),
+        "public fields still take part"
+    );
+}
+
+#[test]
+fn replacing_required_attributes_drops_the_derived_alias_lists() {
+    let derived = CamelUser::type_info();
+    assert!(!derived.required_attribute_aliases.is_empty());
+    let replaced = derived.with_required_attributes(&["lastName"]);
+    assert!(replaced.required_attribute_aliases.is_empty());
+}

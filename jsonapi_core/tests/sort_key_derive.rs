@@ -58,3 +58,30 @@ fn raw_identifiers_are_unrawed() {
     assert_eq!(Raw::from_field("match"), Some(Raw::r#Match));
     assert_eq!(Raw::from_field("r#type"), None);
 }
+
+#[derive(Debug, PartialEq, SortKey)]
+enum Dotted {
+    #[sort(rename = "author.name")]
+    AuthorName,
+}
+
+#[test]
+fn dotted_rename_is_allowed() {
+    assert_eq!(Dotted::fields(), ["author.name"]);
+    assert_eq!(Dotted::from_field("author.name"), Some(Dotted::AuthorName));
+}
+
+#[derive(Debug, PartialEq, SortKey)]
+enum Hyphenated {
+    #[sort(rename = "created-at")]
+    CreatedAt,
+}
+
+#[test]
+fn a_dash_inside_a_name_is_not_the_descending_marker() {
+    let query = jsonapi_core::Query::from_pairs(&[("sort", "-created-at")]).unwrap();
+    assert_eq!(
+        query.sort_keys::<Hyphenated>().unwrap(),
+        vec![(Hyphenated::CreatedAt, jsonapi_core::SortDir::Desc)]
+    );
+}

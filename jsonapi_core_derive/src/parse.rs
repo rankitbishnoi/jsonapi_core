@@ -1,5 +1,6 @@
 use heck::{ToKebabCase, ToLowerCamelCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::Span;
+use syn::ext::IdentExt;
 use syn::{Data, DeriveInput, Fields, Ident, LitStr, Type};
 
 use crate::validate;
@@ -71,6 +72,11 @@ pub struct ParsedField {
     /// Such fields carry presence (absent / null / set) and are therefore never
     /// treated as required.
     pub is_field: bool,
+    /// Whether the field, without `rename`, lands on the wire as `type` or
+    /// `id`, which JSON:API forbids as attribute or relationship names. The
+    /// derive emits a deprecation warning for it (an error would break code
+    /// that compiled on core 1.0).
+    pub reserved_wire_name: bool,
     pub rel_target_type: Option<String>,
 }
 
@@ -219,14 +225,36 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
                 if let Some(ref renamed) = rename {
                     (Some(renamed.clone()), vec![])
                 } else {
-                    let field_name = ident.to_string();
+                    // `r#match` goes on the wire as `match`: `#` is not legal
+                    // in a member name.
+                    let field_name = ident.unraw().to_string();
                     let wire = struct_attrs.case.convert(&field_name);
-                    let aliases = generate_aliases(&field_name, struct_attrs.case);
+                    let mut aliases = generate_aliases(&field_name, struct_attrs.case);
+                    // core 1.0 built names from the raw spelling (`r#match`, or
+                    // its case conversion). Keep accepting all of them on input.
+                    let raw_spelling = ident.to_string();
+                    if raw_spelling != field_name {
+                        let legacy = std::iter::once(struct_attrs.case.convert(&raw_spelling))
+                            .chain(generate_aliases(&raw_spelling, struct_attrs.case))
+                            .chain(std::iter::once(raw_spelling));
+                        for name in legacy {
+                            if name != wire && !aliases.contains(&name) {
+                                if aliases.is_empty() {
+                                    aliases.push(wire.clone());
+                                }
+                                aliases.push(name);
+                            }
+                        }
+                    }
                     (Some(wire), aliases)
                 }
             }
             _ => (None, vec![]),
         };
+        // Only a raw identifier (`r#type`, `r#id`) can reach these names
+        // without `rename`; an explicit `rename` is taken as intended.
+        let reserved_wire_name =
+            rename.is_none() && matches!(wire_name.as_deref(), Some("type" | "id"));
 
         parsed.push(ParsedField {
             ident,
@@ -237,6 +265,7 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             is_option,
             is_vec,
             is_field,
+            reserved_wire_name,
             rel_target_type,
         });
     }

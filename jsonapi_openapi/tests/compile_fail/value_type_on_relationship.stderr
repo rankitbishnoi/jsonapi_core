@@ -1,0 +1,5 @@
+error: value_type is only valid on attribute fields
+  --> tests/compile_fail/value_type_on_relationship.rs:10:30
+   |
+10 |     #[jsonapi_schema(to_one, value_type = String)]
+   |                              ^^^^^^^^^^

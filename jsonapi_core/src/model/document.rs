@@ -838,8 +838,17 @@ fn check_resource_full(
     if !info.type_name.is_empty() && !info.required_attribute_names.is_empty() {
         match obj.get("attributes") {
             Some(serde_json::Value::Object(attrs)) => {
-                for &required in info.required_attribute_names {
-                    if !attrs.contains_key(required) {
+                for (index, &required) in info.required_attribute_names.iter().enumerate() {
+                    // Accept exactly the keys the derived deserializer accepts
+                    // (its fuzzy aliases), or the wire name alone when the
+                    // `TypeInfo` carries no alias list.
+                    let present = match info.required_attribute_aliases.get(index) {
+                        Some(aliases) if !aliases.is_empty() => {
+                            aliases.iter().any(|alias| attrs.contains_key(*alias))
+                        }
+                        _ => attrs.contains_key(required),
+                    };
+                    if !present {
                         return Err(crate::Error::MissingAttribute {
                             resource_type: info.type_name,
                             attribute: required,
@@ -1087,6 +1096,33 @@ mod prepass_helpers {
 mod tests {
     use super::*;
     use crate::model::Resource;
+
+    /// `with_required_attributes` replaces the required names, so an alias
+    /// list left from the derive must not line up with the new names by index.
+    #[test]
+    fn with_required_attributes_drops_stale_alias_lists() {
+        // What `#[derive(JsonApi)]` emits for a camelCase `first_name`.
+        let derived = crate::TypeInfo::new("users", &["firstName", "lastName"], &[])
+            .with_required_attributes(&["firstName"])
+            .with_required_attribute_aliases(&[&["firstName", "first_name", "first-name"]]);
+        let info = derived.with_required_attributes(&["lastName"]);
+        assert!(info.required_attribute_aliases.is_empty());
+
+        let check = |attributes: serde_json::Value| {
+            let item = serde_json::json!({"type": "users", "id": "1", "attributes": attributes});
+            check_resource_full(&item, &|| "data".to_string(), &info)
+        };
+        // The exact new name passes ...
+        check(serde_json::json!({"lastName": "B"})).unwrap();
+        // ... and an alias of the old name does not stand in for it.
+        assert!(matches!(
+            check(serde_json::json!({"first_name": "A"})),
+            Err(crate::Error::MissingAttribute {
+                attribute: "lastName",
+                ..
+            })
+        ));
+    }
 
     #[test]
     fn test_primary_data_null() {

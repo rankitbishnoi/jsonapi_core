@@ -2,13 +2,15 @@
 
 ## Supported versions
 
-Security fixes are released only against the latest published version. Please
-upgrade to the newest release before reporting an issue.
+Security fixes are released against the latest release of each line. Please
+upgrade to the newest release of your line before reporting an issue.
 
-| Version | Supported |
-|---------|-----------|
-| latest `1.x` (including `1.0` release candidates) | ✅ |
-| `0.x` | ❌ |
+| Line | Supported |
+|---|---|
+| Core (`jsonapi_core`, `jsonapi_core_derive`, `jsonapi_core_validation`), latest `1.x` (1.1) | yes |
+| HTTP (`jsonapi_http`, `jsonapi_axum`), latest `0.x` (0.5) | yes |
+| OpenAPI (`jsonapi_openapi`, `jsonapi_openapi_derive`), latest `0.x` (0.1) | yes |
+| Older minors of any line, and `1.0.0-rc.*` | no |
 
 ## Reporting a vulnerability
 

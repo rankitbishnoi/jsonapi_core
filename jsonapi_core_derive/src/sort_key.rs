@@ -41,10 +41,18 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("rename") {
                     let value: LitStr = meta.value()?.parse()?;
+                    if rename.is_some() {
+                        return Err(syn::Error::new(
+                            value.span(),
+                            "duplicate `rename`; give it once per variant",
+                        ));
+                    }
+                    validate_sort_name(&value.value(), value.span())?;
                     rename = Some(value.value());
                     Ok(())
                 } else if meta.path.is_ident("alias") {
                     let value: LitStr = meta.value()?.parse()?;
+                    validate_sort_name(&value.value(), value.span())?;
                     aliases.push((value.value(), value.span()));
                     Ok(())
                 } else {
@@ -96,8 +104,28 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
+/// Reject names that cannot be told apart in a `sort` value: the parser splits
+/// on `,`, and a leading `-` is indistinguishable from the descending marker
+/// (`sort=--x` yields `-x`, descending).
+fn validate_sort_name(name: &str, span: proc_macro2::Span) -> syn::Result<()> {
+    let reason = if name.is_empty() {
+        "must not be empty"
+    } else if name.contains(',') {
+        "must not contain ','"
+    } else if name.starts_with('-') {
+        "must not start with '-' (a leading '-' is indistinguishable from the descending marker)"
+    } else {
+        return Ok(());
+    };
+    Err(syn::Error::new(
+        span,
+        format!("invalid sort field name \"{name}\": {reason}"),
+    ))
+}
+
 fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
     let mut case = CaseKind::CamelCase;
+    let mut seen_case = false;
     for attr in &input.attrs {
         if !attr.path().is_ident("sort") {
             continue;
@@ -105,6 +133,13 @@ fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("case") {
                 let value: LitStr = meta.value()?.parse()?;
+                if seen_case {
+                    return Err(syn::Error::new(
+                        value.span(),
+                        "duplicate `case`; give it once per enum",
+                    ));
+                }
+                seen_case = true;
                 case = CaseKind::from_str(&value.value(), value.span())?;
                 Ok(())
             } else {

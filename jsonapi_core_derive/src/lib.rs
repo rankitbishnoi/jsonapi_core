@@ -2,11 +2,12 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 //! Derive macro implementation for [`jsonapi_core`](https://docs.rs/jsonapi_core).
 //!
-//! This crate provides the `#[derive(JsonApi)]` procedural macro that generates
-//! `ResourceObject`, `serde::Serialize`, and `serde::Deserialize` impls
-//! for user-defined JSON:API resource types. It is re-exported by `jsonapi_core`
-//! under the `derive` feature (on by default) and is not intended to be used
-//! directly.
+//! This crate exposes the `#[derive(JsonApi)]` and `#[derive(SortKey)]` macros.
+//! `#[derive(JsonApi)]` generates `ResourceObject`, `serde::Serialize`, and
+//! `serde::Deserialize` impls for user-defined JSON:API resource types;
+//! `#[derive(SortKey)]` maps `sort` tokens onto a fieldless enum. Both are
+//! re-exported by `jsonapi_core` under the `derive` feature (on by default) and
+//! are not intended to be used directly.
 
 mod codegen;
 mod parse;
@@ -59,6 +60,15 @@ use syn::{DeriveInput, parse_macro_input};
 /// name (camelCase, snake_case, kebab-case, PascalCase). This handles servers with
 /// inconsistent casing. Output casing is controlled by `#[jsonapi(case = "...")]`.
 ///
+/// A raw-identifier field drops the `r#` prefix on the wire: `r#match` is
+/// written as `match`. The `r#match` spelling that core 1.0 wrote is still
+/// accepted on input, including by the `Document` required-attribute check.
+///
+/// An `r#type` or `r#id` attribute or relationship without `rename` would go
+/// on the wire as `type` or `id`, which JSON:API forbids as field names. The
+/// macro emits a deprecation warning at such a field (not an error, so code
+/// that compiled on core 1.0 still compiles); add `#[jsonapi(rename = "...")]`.
+///
 /// # Compile-Time Validation
 ///
 /// The macro rejects invalid usage at compile time:
@@ -108,7 +118,8 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// Derive `jsonapi_core::SortKey` for a fieldless enum.
 ///
 /// Each variant maps to a wire field name: the variant name in camelCase by
-/// default.
+/// default. This differs from `#[derive(JsonApi)]`, whose default case is
+/// `none`; use `#[sort(case = "snake_case")]` to change it.
 ///
 /// | Attribute | On | Description |
 /// |-----------|----|-------------|
@@ -116,7 +127,12 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// | `#[sort(rename = "x")]` | variant | Replace the wire name |
 /// | `#[sort(alias = "y")]` | variant | Extra name accepted by `from_field`, not listed in `fields()`; repeatable |
 ///
-/// Duplicate names (including aliases) and non-fieldless enums are compile errors.
+/// `rename` and `alias` values must be non-empty, contain no `,` and not start
+/// with `-` (a leading `-` is indistinguishable from the descending marker:
+/// `sort=--x` yields `-x`, descending); dots are allowed for
+/// relationship paths. Duplicate names (including aliases), a `rename` given
+/// twice on one variant, `case` given twice on the enum, and non-fieldless
+/// enums are compile errors.
 ///
 /// ```ignore
 /// #[derive(jsonapi_core::SortKey)]

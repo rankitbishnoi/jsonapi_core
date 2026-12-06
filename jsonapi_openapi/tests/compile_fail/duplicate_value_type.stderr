@@ -1,0 +1,5 @@
+error: duplicate value_type
+  --> tests/compile_fail/duplicate_value_type.rs:10:22
+   |
+10 |     #[jsonapi_schema(value_type = u64)]
+   |                      ^^^^^^^^^^

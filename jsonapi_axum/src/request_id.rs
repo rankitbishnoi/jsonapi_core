@@ -17,10 +17,16 @@
 //! 2. a [`RequestId`] request extension (e.g. set by an outer copy of this
 //!    layer);
 //! 3. a freshly generated UUID — **only** when the `uuid` feature is enabled and
-//!    [`RequestIdLayer::generate`] was called.
+//!    `RequestIdLayer::generate` was called.
 //!
 //! If none of these yield an id, the layer is a graceful no-op: it never
 //! fabricates a non-unique id, sets no header, and leaves the body untouched.
+//!
+//! A header id is trimmed and then used only if it is 1 to 128 characters of
+//! visible ASCII (`!` to `~`, so no spaces or control characters). Any other
+//! value is ignored, as if the header were absent, so the layer falls through
+//! to the extension or a generated id. This keeps a client from echoing an
+//! oversized or odd value into every response and `errors[].id`.
 //!
 //! # Layer order
 //!
@@ -42,7 +48,9 @@
 //! # Cost
 //!
 //! Only **error** responses (`status >= 400`) whose `Content-Type` is
-//! `application/vnd.api+json` are buffered and re-serialized to inject the id.
+//! `application/vnd.api+json` (any case, optionally with parameters) are
+//! buffered and re-serialized to inject the id, and only up to 16 KiB. A longer
+//! error body, or one whose stream fails, passes through unstamped.
 //! Success responses (`< 400`) pass through untouched and are never buffered —
 //! they may be large or streaming. The response header is always set (cheap).
 
@@ -58,7 +66,9 @@ use http_body::Body;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use tower::{Layer, Service};
 
-use jsonapi_http::{JSON_API_MEDIA_TYPE, stamp_error_ids_in_bytes};
+use jsonapi_http::stamp_error_ids_in_bytes;
+
+use crate::normalize::is_json_api;
 
 /// The default request/response header carrying the correlation id.
 const DEFAULT_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -107,6 +117,11 @@ where
 
 /// Tower layer that resolves a correlation id, echoes it as a response header,
 /// and stamps it onto JSON:API error documents. See the [module docs](self).
+///
+/// A client-supplied id is used only if, once trimmed, it is 1 to 128
+/// characters of visible ASCII (no spaces or control characters); otherwise it
+/// is ignored and the layer falls back to a [`RequestId`] extension, a
+/// generated id (`generate()`, feature `uuid`), or no id.
 #[derive(Clone, Debug)]
 pub struct RequestIdLayer {
     header_name: HeaderName,
@@ -224,13 +239,19 @@ fn resolve_id<B>(req: &Request<B>, header_name: &HeaderName, generate: bool) -> 
     generate.then(generated_id).flatten()
 }
 
-/// Read a non-empty, UTF-8 header value as a trimmed id.
+/// The longest client-supplied id accepted, in bytes (all ASCII).
+const MAX_ID_LEN: usize = 128;
+
+/// Read a header value as a trimmed id: accepted only when it is 1 to
+/// [`MAX_ID_LEN`] bytes of visible ASCII (`!` to `~`), otherwise `None`.
 fn header_id(headers: &HeaderMap, header_name: &HeaderName) -> Option<String> {
     headers
         .get(header_name)
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .filter(|value| {
+            (1..=MAX_ID_LEN).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+        })
         .map(str::to_string)
 }
 
@@ -274,23 +295,82 @@ where
         return response.map(box_inner);
     }
 
-    let (parts, body) = response.into_parts();
-    let buffered = body
-        .collect()
-        .await
-        .map(|collected| collected.to_bytes())
-        .unwrap_or_default();
+    let (mut parts, body) = response.into_parts();
+    let mut body = box_inner(body);
+    let mut buffered = Vec::new();
+    loop {
+        match body.frame().await {
+            None => break,
+            Some(Ok(frame)) => {
+                // Trailers are dropped, as `collect().to_bytes()` would.
+                if let Ok(data) = frame.into_data() {
+                    buffered.extend_from_slice(&data);
+                    if buffered.len() > STAMP_BODY_LIMIT {
+                        let replay = Replay::new(buffered, Some(body), None);
+                        return Response::from_parts(parts, replay.boxed_unsync());
+                    }
+                }
+            }
+            Some(Err(error)) => {
+                let replay = Replay::new(buffered, None, Some(error));
+                return Response::from_parts(parts, replay.boxed_unsync());
+            }
+        }
+    }
     let stamped = stamp_error_ids_in_bytes(&buffered, &id).into_owned();
+    // The stamped body is longer than the inner one; a stale length would make
+    // the server abort the response.
+    parts.headers.remove(header::CONTENT_LENGTH);
     Response::from_parts(parts, box_bytes(Bytes::from(stamped)))
 }
 
-/// Whether a response is a JSON:API document (its `Content-Type` starts with
-/// `application/vnd.api+json`, tolerating any `ext`/`profile` parameters).
-fn is_json_api(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|content_type| content_type.starts_with(JSON_API_MEDIA_TYPE))
+/// The most bytes of an error body the layer buffers to stamp an id. A longer
+/// body, or one whose stream fails, passes through unstamped.
+const STAMP_BODY_LIMIT: usize = 16 * 1024;
+
+/// A body that replays the bytes already read, then either the stream error
+/// that stopped the read or the rest of the inner body.
+struct Replay {
+    prefix: Option<Bytes>,
+    error: Option<BoxError>,
+    rest: Option<ResponseBody>,
+}
+
+impl Replay {
+    fn new(prefix: Vec<u8>, rest: Option<ResponseBody>, error: Option<BoxError>) -> Self {
+        Self {
+            prefix: (!prefix.is_empty()).then(|| Bytes::from(prefix)),
+            error,
+            rest,
+        }
+    }
+}
+
+impl Body for Replay {
+    type Data = Bytes;
+    type Error = BoxError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        if let Some(prefix) = self.prefix.take() {
+            return Poll::Ready(Some(Ok(http_body::Frame::data(prefix))));
+        }
+        if let Some(error) = self.error.take() {
+            return Poll::Ready(Some(Err(error)));
+        }
+        match self.rest.as_mut() {
+            Some(rest) => Pin::new(rest).poll_frame(cx),
+            None => Poll::Ready(None),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.prefix.is_none()
+            && self.error.is_none()
+            && self.rest.as_ref().is_none_or(Body::is_end_stream)
+    }
 }
 
 /// Box a `Bytes` payload into the unified response body. `Full`'s error is
@@ -318,6 +398,7 @@ mod tests {
     use axum::body::Body as AxumBody;
     use axum::routing::get;
     use http::StatusCode;
+    use jsonapi_http::JSON_API_MEDIA_TYPE;
     use serde_json::Value;
     use tower::ServiceExt;
 
@@ -459,6 +540,201 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(&bytes[..], b"req-xyz");
+        });
+    }
+
+    /// Run one inner response through `RequestIdLayer` with id `req-1`.
+    async fn through_layer(inner: Response<AxumBody>) -> Response<ResponseBody> {
+        let inner = std::sync::Arc::new(std::sync::Mutex::new(Some(inner)));
+        let svc = tower::service_fn(move |_req: Request<AxumBody>| {
+            let inner = inner.clone();
+            async move { Ok::<_, std::convert::Infallible>(inner.lock().unwrap().take().unwrap()) }
+        });
+        let request = Request::builder()
+            .uri("/x")
+            .header("x-request-id", "req-1")
+            .body(AxumBody::empty())
+            .unwrap();
+        RequestIdLayer::new()
+            .layer(svc)
+            .oneshot(request)
+            .await
+            .unwrap()
+    }
+
+    fn error_inner(content_type: &str, body: impl Into<AxumBody>) -> Response<AxumBody> {
+        Response::builder()
+            .status(StatusCode::CONFLICT)
+            .header(header::CONTENT_TYPE, content_type)
+            .body(body.into())
+            .unwrap()
+    }
+
+    const ERROR_DOC: &str = r#"{"errors":[{"status":"409"}]}"#;
+
+    #[test]
+    fn lookalike_media_type_is_not_stamped() {
+        pollster::block_on(async {
+            for lookalike in ["application/vnd.api+jsonx", "application/vnd.api+json-seq"] {
+                let response = through_layer(error_inner(lookalike, ERROR_DOC)).await;
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                assert_eq!(&bytes[..], ERROR_DOC.as_bytes(), "{lookalike}");
+            }
+        });
+    }
+
+    #[test]
+    fn media_type_match_ignores_case() {
+        pollster::block_on(async {
+            let response =
+                through_layer(error_inner("APPLICATION/VND.API+JSON; ext=x", ERROR_DOC)).await;
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let json: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(json["errors"][0]["id"], "req-1");
+        });
+    }
+
+    #[test]
+    fn over_cap_body_passes_through_unstamped() {
+        pollster::block_on(async {
+            // A valid error document just over the 16 KiB read cap.
+            let detail = "x".repeat(16 * 1024);
+            let doc = format!(r#"{{"errors":[{{"status":"409","detail":"{detail}"}}]}}"#);
+            let response = through_layer(error_inner(JSON_API_MEDIA_TYPE, doc.clone())).await;
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(&bytes[..], doc.as_bytes());
+        });
+    }
+
+    #[test]
+    fn stream_error_is_passed_through_unstamped() {
+        pollster::block_on(async {
+            let response = through_layer(error_inner(
+                JSON_API_MEDIA_TYPE,
+                AxumBody::new(FailsAfterOneChunk { sent: false }),
+            ))
+            .await;
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            // The bytes read so far are replayed, then the stream error.
+            let mut body = response.into_body();
+            let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+            assert_eq!(&first[..], b"partial");
+            assert!(body.frame().await.unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn stamping_drops_stale_content_length() {
+        pollster::block_on(async {
+            let mut inner = error_inner(JSON_API_MEDIA_TYPE, ERROR_DOC);
+            inner
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(ERROR_DOC.len()));
+            let response = through_layer(inner).await;
+            let declared = response
+                .headers()
+                .get(header::CONTENT_LENGTH)
+                .map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
+            let hint = response.body().size_hint().exact();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert!(bytes.len() > ERROR_DOC.len(), "the id was stamped");
+            assert!(
+                declared.is_none() || declared == Some(bytes.len() as u64),
+                "Content-Length {declared:?} must match the {} byte body",
+                bytes.len()
+            );
+            assert_eq!(hint, Some(bytes.len() as u64));
+        });
+    }
+
+    /// A body that yields one chunk and then fails.
+    struct FailsAfterOneChunk {
+        sent: bool,
+    }
+
+    impl Body for FailsAfterOneChunk {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            if self.sent {
+                Poll::Ready(Some(Err(std::io::Error::other("stream broke"))))
+            } else {
+                self.sent = true;
+                Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from_static(
+                    b"partial",
+                )))))
+            }
+        }
+    }
+
+    #[test]
+    fn header_id_accepts_only_bounded_visible_ascii() {
+        let id = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(DEFAULT_HEADER, HeaderValue::from_str(value).unwrap());
+            header_id(&headers, &DEFAULT_HEADER)
+        };
+        assert_eq!(id("  req-1:a.b_c/~  ").as_deref(), Some("req-1:a.b_c/~"));
+        let max = "a".repeat(MAX_ID_LEN);
+        assert_eq!(id(&max), Some(max.clone()));
+        assert_eq!(id(&format!("{max}a")), None);
+        assert_eq!(id(""), None);
+        assert_eq!(id("   "), None);
+        assert_eq!(id("two words"), None);
+        assert_eq!(id("tab\there"), None);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            DEFAULT_HEADER,
+            HeaderValue::from_bytes(b"caf\xc3\xa9").unwrap(),
+        );
+        assert_eq!(header_id(&headers, &DEFAULT_HEADER), None);
+    }
+
+    #[test]
+    fn invalid_header_id_is_ignored() {
+        pollster::block_on(async {
+            for bad in ["x".repeat(129), "has space".to_string()] {
+                let request = Request::builder()
+                    .uri("/boom")
+                    .header("x-request-id", bad.as_str())
+                    .body(AxumBody::empty())
+                    .unwrap();
+                let response = app().oneshot(request).await.unwrap();
+                assert!(response.headers().get("x-request-id").is_none(), "{bad}");
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                let json: Value = serde_json::from_slice(&bytes).unwrap();
+                assert!(json["errors"][0].get("id").is_none(), "{bad}");
+            }
+        });
+    }
+
+    #[cfg(feature = "uuid")]
+    #[test]
+    fn invalid_header_id_falls_back_to_generated() {
+        pollster::block_on(async {
+            let router = Router::new()
+                .route(
+                    "/boom",
+                    get(|| async { JsonApiError::not_found("missing") }),
+                )
+                .layer(RequestIdLayer::new().generate());
+            let bad = "x".repeat(129);
+            let request = Request::builder()
+                .uri("/boom")
+                .header("x-request-id", bad.as_str())
+                .body(AxumBody::empty())
+                .unwrap();
+            let response = router.oneshot(request).await.unwrap();
+            let echoed = response.headers()["x-request-id"].to_str().unwrap();
+            assert_ne!(echoed, bad);
+            assert!(uuid::Uuid::parse_str(echoed).is_ok(), "{echoed}");
         });
     }
 

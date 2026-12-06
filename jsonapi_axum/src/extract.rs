@@ -22,7 +22,8 @@ use jsonapi_http::{
 
 use crate::error::JsonApiError;
 
-/// Reject unknown all-lowercase query parameters, unless an enforcing guard
+/// Reject unknown, misused or invalid query parameter names (see
+/// [`check_query_param_names`]), unless an enforcing guard
 /// layer or an earlier extractor already checked this exact query string (a
 /// [`QueryNamesChecked`] marker that covers `uri`). The allowlist comes from
 /// the [`AllowedQueryParams`] extension the guard layers merge their
@@ -120,6 +121,29 @@ where
 /// the body, and deserializes a [`Document<T>`], rejecting with a JSON:API error
 /// document (415 / 400 / 409 / 422) on failure.
 ///
+/// An unknown or misused query parameter name is a **400** with
+/// `source.parameter` (see [`check_query_param_names`]); allow custom names
+/// with `allow_query_params` on a guard layer.
+///
+/// # Content-Type and `ext`
+///
+/// The extractor's own `Content-Type` check accepts any `ext` parameter: it
+/// does not know which extensions the server supports. The JSON:API 1.1
+/// **415** for an `ext` the server did not advertise comes only from
+/// [`JsonApiLayer`](crate::JsonApiLayer) or
+/// [`ContentTypeLayer`](crate::ContentTypeLayer) (`.ext([..])`), so mount one
+/// of them for a conforming server. The same applies to
+/// `JsonApiValidated` (feature `validator`),
+/// [`JsonApiToOne`](crate::JsonApiToOne) and
+/// [`JsonApiToMany`](crate::JsonApiToMany).
+///
+/// The extractor checks `Content-Type` before query parameter names, so a
+/// wrong media type is a 415 even with an unknown query parameter, but only
+/// when it runs alone. axum runs every `FromRequestParts` extractor first, so
+/// a [`JsonApiQuery`], [`JsonApiQueryValidated`] or pagination extractor in
+/// the same handler answers the 400 for the query before this one runs. Mount
+/// `JsonApiLayer` for a 415 that does not depend on the handler's extractors.
+///
 /// # PATCH
 ///
 /// This is also the PATCH extractor: define a companion resource whose patchable
@@ -138,22 +162,41 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        // Content-Type first, so a wrong media type is 415 even with an
-        // unknown query parameter (the guard layers use the same order).
-        check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
-        check_names(req.uri(), req.extensions())?;
-
-        let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
-            // Mirror axum's own status for the rejection rather than hardcoding
-            // 400: a `DefaultBodyLimit` length-limit rejection reports 413
-            // (Payload Too Large), while other read failures stay 400. Reading
-            // `.status()` keeps future rejection variants correctly mapped.
-            JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
-        })?;
-
-        let document = deserialize_body::<T>(&bytes).map_err(JsonApiError::from)?;
+        let (document, _) = read_document::<T, S>(req, state).await?;
         Ok(JsonApi(document))
     }
+}
+
+/// The body pipeline of [`JsonApi<T>`]: check the `Content-Type` and query
+/// parameter names, buffer the body and deserialize it. Returns the buffered
+/// bytes too, so a caller can re-read the body the client sent.
+pub(crate) async fn read_document<T, S>(
+    req: Request,
+    state: &S,
+) -> Result<(Document<T>, Bytes), JsonApiError>
+where
+    T: ResourceObject + DeserializeOwned + 'static,
+    S: Send + Sync,
+{
+    // Content-Type first, so a wrong media type is 415 even with an
+    // unknown query parameter (the guard layers use the same order). This
+    // only holds when no query or pagination extractor ran earlier in the
+    // handler: those are `FromRequestParts` and answer 400 first.
+    // This check accepts any `ext`; the 415 for an unadvertised one is the
+    // guard layers' job (see the `JsonApi` docs).
+    check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+    check_names(req.uri(), req.extensions())?;
+
+    let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
+        // Mirror axum's own status for the rejection rather than hardcoding
+        // 400: a `DefaultBodyLimit` length-limit rejection reports 413
+        // (Payload Too Large), while other read failures stay 400. Reading
+        // `.status()` keeps future rejection variants correctly mapped.
+        JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
+    })?;
+
+    let document = deserialize_body::<T>(&bytes).map_err(JsonApiError::from)?;
+    Ok((document, bytes))
 }
 
 impl<T: ResourceObject> JsonApi<T> {
@@ -266,6 +309,10 @@ where
 /// JSON:API query-parameter extractor (`sort`/`page`/`filter`/`fields`/
 /// `include`). Does **not** validate include paths — use
 /// [`JsonApiQueryValidated`] for that. Requires no application state.
+///
+/// An unknown or misused query parameter name is a **400** with
+/// `source.parameter` (see [`check_query_param_names`]); allow custom names
+/// with `allow_query_params` on a guard layer.
 #[derive(Debug, Clone)]
 pub struct JsonApiQuery(pub Query);
 
@@ -284,6 +331,9 @@ where
 /// JSON:API query extractor that additionally validates `include` paths against
 /// an [`Arc<TypeRegistry>`] pulled from application state, rooted at `T`'s
 /// resource type. Opt-in: apps without a registry use [`JsonApiQuery`] instead.
+///
+/// Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are
+/// walked once.
 ///
 /// Apps without axum state, or with a registry from a DI container or request
 /// extension, call [`from_query`](Self::from_query) instead.

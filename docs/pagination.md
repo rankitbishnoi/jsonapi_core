@@ -20,6 +20,20 @@ assert_eq!(cursor.after.as_deref(), Some("abc"));
 `page[size]` must parse as an integer or you get `Error::QueryParse`; `page[after]` and
 `page[before]` are opaque cursor strings.
 
+To apply a server page-size policy, resolve the size with a default and a cap:
+
+```rust
+use jsonapi_core::{Query, CursorPage};
+
+let q = Query::from_query_string("?page[size]=1000")?;
+let size = CursorPage::from_query(&q)?.resolve_size(20, 100);
+assert_eq!(size, 100);
+# Ok::<(), jsonapi_core::Error>(())
+```
+
+The size is clamped to `1..=max`, like `OffsetPage::resolve`, and falls back to the
+default when `page[size]` is absent.
+
 ## Building pagination links
 
 `CursorLinks` builds `first`/`prev`/`next`/`last` links, preserving the request's other
@@ -39,8 +53,9 @@ let links = CursorLinks::new("/articles")
 assert!(links.contains("next"));
 ```
 
-Each of `first`/`prev`/`next`/`last` is opt-in — cursor pagination often cannot compute a
-`last` link, so pass `None` when you can't.
+Each of `first`/`prev`/`next`/`last` is opt-in: only the links you call are emitted.
+Cursor pagination often cannot compute a `last` link, so just don't call `last`
+when you can't.
 
 ## Advertising the profile
 

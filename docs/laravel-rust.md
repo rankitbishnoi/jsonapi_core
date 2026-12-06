@@ -72,10 +72,13 @@ Source: `examples/laravel/src/respond.rs`. Handlers return
 `laravel::Result<Response<Body>>` and wrap the result in `json_api(..)`:
 
 ```rust,ignore
-Ok(json_api(JsonApiResponse::new(document)))
+Ok(json_api(JsonApiResponse::new(document).fields(query.fields)))
 ```
 
-Source: `examples/laravel/src/handlers/articles.rs`, `index`. `PATCH` and `DELETE`
+Source: `examples/laravel/src/handlers/articles.rs`, `index`. `.fields(..)`
+applies the request's sparse fieldsets (`fields[articles]`, `fields[people]`);
+`index_applies_sparse_fieldsets`, `show_applies_sparse_fieldsets` and
+`person_show_applies_sparse_fieldsets` cover it. `PATCH` and `DELETE`
 answer `204` with an empty body. `create_returns_201_with_location` checks the
 `201`, the `self` link and the `Location` header on a create;
 `update_returns_204_and_persists` and `delete_returns_204` read the article back
@@ -137,15 +140,17 @@ group, such as a `Throttle` 429, into JSON:API documents. The layer keeps the
 inner response's headers, so a 429 keeps its `Retry-After` and `X-RateLimit-*`,
 and it uses the string `message` of Laravel's JSON body as `detail`. This comes
 from the layer's unit tests, not from a run with Laravel's `Throttle`, which is
-not in the `api` group (see [Known gaps](#known-gaps-and-upstream-issues)).
+not in the `api` group (see [Known gaps](#known-gaps-and-upstream-changes)).
 
 A 405 and a 413 are different. Laravel renders them outside the `api` group,
 through an error type that is private, so neither the layer nor an error
 renderer can reach them. They stay Laravel JSON or HTML. The tests
 `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` describe the
 JSON:API behaviour and are marked
-`#[ignore = "needs laravel/rust-framework#465"]` until
-[#465](https://github.com/laravel/rust-framework/issues/465) is fixed.
+`#[ignore = "needs laravel/rust-framework PR #476 (https://github.com/laravel/rust-framework/pull/476)"]`
+until [laravel/rust-framework#476](https://github.com/laravel/rust-framework/pull/476)
+lands. That open PR adds `Errors::render_json` for custom global JSON error
+envelopes, and it closes issue #465, which tracked this gap.
 
 ## Base URL and registry without state
 
@@ -155,9 +160,9 @@ Laravel owns the state type, so there is no place for the `FromRef` impls that
 describes the two patterns. The example applies them like this.
 
 The base URL is `APP_URL` plus `/api`, the prefix of the `api` routes. It is
-added as an extension on the `api` group (the last layer in the snippet above). Handlers read it with
-`Extension<BaseUrl>`. `pagination_links_use_app_url` checks that pagination links
-start with `APP_URL`.
+added as an extension on the `api` group (the last layer in the snippet above).
+Handlers read it with `Extension<BaseUrl>`. `pagination_links_use_app_url`
+checks that pagination links start with `APP_URL`.
 
 The type registry is a Laravel service, registered once:
 
@@ -247,7 +252,7 @@ because the example doesn't change an article's author
 `author` each mean, see [Optional relationships](./relationships.md#optional-relationships).
 
 Generating the resources from the models is not possible yet; see
-[Known gaps](#known-gaps-and-upstream-issues).
+[Known gaps](#known-gaps-and-upstream-changes).
 
 ## Includes with eager loading
 
@@ -296,6 +301,37 @@ Source: `examples/laravel/src/handlers/articles.rs`, `index`.
 `bracket_query_reaches_extractor` checks that `page[size]=1` returns one article
 and a `next` link.
 
+`sort` maps onto the query builder through a `#[derive(SortKey)]` allowlist, so
+a field it does not list is a `400` at `source.parameter` `sort`. The id is
+always the last key, which keeps the pages stable:
+
+```rust,ignore
+#[derive(SortKey)]
+enum ArticleSort {
+    Id,
+    Title,
+}
+
+let sort = query
+    .sort_keys::<ArticleSort>()
+    .map_err(|error| json_api_error(error.into()))?;
+// ...
+let mut articles = Article::query();
+for (field, dir) in sort {
+    articles = articles.order_by(match (field, dir) {
+        (ArticleSort::Id, SortDir::Asc) => Article::id.asc(),
+        (ArticleSort::Id, SortDir::Desc) => Article::id.desc(),
+        (ArticleSort::Title, SortDir::Asc) => Article::title.asc(),
+        (ArticleSort::Title, SortDir::Desc) => Article::title.desc(),
+    });
+}
+// Break ties, and order an unsorted request, by id so pages are stable.
+articles = articles.order_by(Article::id);
+```
+
+Source: `examples/laravel/src/handlers/articles.rs`, `index`.
+`index_sorts_by_title_and_id` and `unknown_sort_field_is_400` cover it.
+
 ## Validation
 
 Laravel's `#[derive(Validate)]` runs after `JsonApi<T>` has parsed the document:
@@ -313,12 +349,21 @@ Source: `examples/laravel/src/handlers/articles.rs`. A failure becomes a JSON:AP
 
 ```rust,ignore
 pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApiError {
-    let relationships = T::type_info().relationships;
     let errors = e.errors().iter().flat_map(|(field, messages)| {
-        let pointer = if relationships.iter().any(|(name, _)| name == field) {
-            format!("/data/relationships/{field}")
-        } else {
-            format!("/data/attributes/{}", field.replace('.', "/"))
+        let (first, rest) = field.split_once('.').unwrap_or((field.as_str(), ""));
+        let pointer = match T::wire_member(first) {
+            Some((FieldKind::Relationship, wire)) => {
+                format!("/data/relationships/{wire}")
+            }
+            Some((FieldKind::Attribute, wire)) => {
+                let mut pointer = format!("/data/attributes/{wire}");
+                if !rest.is_empty() {
+                    pointer.push('/');
+                    pointer.push_str(&rest.replace('.', "/"));
+                }
+                pointer
+            }
+            _ => format!("/data/attributes/{}", field.replace('.', "/")),
         };
         messages.iter().map(move |message| {
             with_status(http::StatusCode::UNPROCESSABLE_ENTITY)
@@ -330,14 +375,27 @@ pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApi
 }
 ```
 
-Source: `examples/laravel/src/respond.rs`. A key that names one of the
-resource's relationships points at `/data/relationships/<name>`; any other key
-is an attribute path, with Laravel's dot notation turned into slashes.
+Source: `examples/laravel/src/respond.rs`. The first dot segment of a key goes
+through `T::wire_member`, so the pointer carries the member name the client
+sees, not the Rust field name. A relationship points at
+`/data/relationships/<wire>`; an attribute points at `/data/attributes/<wire>`,
+with the rest of Laravel's dot notation turned into slashes. A key the resource
+does not know keeps its own spelling as an attribute path.
 `validation_failure_points_at_attribute` posts an empty title and checks the
-`422` and the `/data/attributes/title` pointer. Two unit tests in `respond.rs`
-cover the two branches: `author` gives `/data/relationships/author`, and
-`address.city` gives `/data/attributes/address/city`. The code comment calls this a
+`422` and the `/data/attributes/title` pointer. Unit tests in `respond.rs`
+cover a relationship key, a dotted attribute key, an unknown dotted key
+(`nope.x` gives `/data/attributes/nope/x`), and a camelCase resource where
+`published_at` gives `/data/attributes/publishedAt`. The code comment calls this a
 prototype of something a `jsonapi_laravel` adapter would own.
+
+A create names its author in `relationships.author.data`, and `find_author`
+answers each way that can go wrong with its own status. A missing linkage is a
+`422` at `/data/relationships/author/data`. A linkage of another type is a `409`
+at `/data/relationships/author/data/type` (`wrong_author_type_is_409`). An id
+that names no person is a `404` at `/data/relationships/author/data/id`
+(`unknown_author_is_404`). `index` accepts only `filter[title]`:
+`query.check_filter_keys(&["title"])` turns any other filter into a `400`
+(`unknown_filter_is_400`), and `query.filter_one("title")` reads the value.
 
 ## Testing with the conformance kit
 
@@ -365,13 +423,13 @@ Source: `examples/laravel/tests/api.rs`, `conformance_kit_passes`. Each test get
 fresh in-memory SQLite database. See [Testing axum Handlers](./axum-testing.md)
 for the kit itself.
 
-## Known gaps and upstream issues
+## Known gaps and upstream changes
 
 These match the Known gaps in the example's README.
 
 | Gap | Detail |
 |-----|--------|
-| 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) |
+| 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#476](https://github.com/laravel/rust-framework/pull/476), an open PR adding `Errors::render_json` for custom global JSON error envelopes (it closes #465) |
 | 429 from `Throttle` is not observed | `NormalizeErrorsLayer` keeps `Retry-After` and `X-RateLimit-*` and uses Laravel's `message` as `detail` (covered by its unit tests), but this was not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) |
-| No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) |
+| Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/pull/690) (PR) |
+| No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/pull/369) (PR) |
