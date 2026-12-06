@@ -72,7 +72,8 @@ Changes for core `1.1.0`.
   `MissingAttribute` (422) although the derived deserializer accepts them.
 - `jsonapi_core`: `OffsetPage::resolve` and page-number `next` links saturate
   instead of overflowing on `u64::MAX` page values (debug builds panicked,
-  release builds wrapped).
+  release builds wrapped). An offset `next` link is omitted when
+  `offset + limit` does not fit in a `u64`.
 
 ### Upgrading from core 1.0
 
@@ -102,7 +103,7 @@ Changes for core `1.1.0`.
 - `OffsetPage::resolve` and `PaginationLinks` no longer panic (debug) or wrap
   (release) on `u64::MAX` values: `PageWindow::number` saturates at
   `u64::MAX`, and a page-number `next` link is omitted when `number + 1` would
-  not fit.
+  not fit, or an offset `next` link when `offset + limit` would not fit.
 
 ## [http-Unreleased]
 

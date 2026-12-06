@@ -458,13 +458,16 @@ impl<'a> PaginationLinks<'a> {
             links.insert("prev", Some(Link::String(self.url(&page(prev)))));
         }
 
-        let next_offset = offset.saturating_add(limit);
-        let has_next = match self.total {
-            Some(total) => next_offset < total,
-            None => true,
-        };
-        if has_next {
-            links.insert("next", Some(Link::String(self.url(&page(next_offset)))));
+        // No `next` when `offset + limit` does not fit: a saturated `next`
+        // would equal `self` and loop a client (as `build_page_number`).
+        if let Some(next_offset) = offset.checked_add(limit) {
+            let has_next = match self.total {
+                Some(total) => next_offset < total,
+                None => true,
+            };
+            if has_next {
+                links.insert("next", Some(Link::String(self.url(&page(next_offset)))));
+            }
         }
 
         if let Some(total) = self.total {
@@ -569,7 +572,12 @@ mod tests {
         let links = PaginationLinks::new("/a", PageStrategy::PageNumber { number: 1, size: 1 })
             .total(u64::MAX)
             .build();
-        assert!(links.contains("last"));
+        // `last` is page number `u64::MAX` (`div_ceil(u64::MAX, 1)`).
+        assert!(
+            link_str(&links, "last").contains(&format!("page[number]={}", u64::MAX)),
+            "{}",
+            link_str(&links, "last")
+        );
         let links = PaginationLinks::new(
             "/a",
             PageStrategy::Offset {
@@ -579,6 +587,9 @@ mod tests {
         )
         .build();
         assert!(links.contains("self"));
+        assert!(links.contains("prev"));
+        // A `next` equal to `self` would loop a client forever.
+        assert!(!links.contains("next"), "{:?}", links.get("next"));
     }
 
     #[test]
