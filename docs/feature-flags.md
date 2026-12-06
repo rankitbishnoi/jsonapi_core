@@ -4,9 +4,9 @@
 
 ## `derive` (default)
 
-Re-exports the `#[derive(JsonApi)]` proc macro from the companion crate
-`jsonapi_core_derive`. Without this feature, the macro is unavailable and you
-must implement [`ResourceObject`] by hand.
+Re-exports the `#[derive(JsonApi)]` and `#[derive(SortKey)]` proc macros from
+the companion crate `jsonapi_core_derive`. Without this feature, the macros are
+unavailable and you must implement [`ResourceObject`] (and `SortKey`) by hand.
 
 ```toml
 [dependencies]
