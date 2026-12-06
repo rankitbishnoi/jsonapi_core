@@ -18,6 +18,7 @@ format so you work with plain Rust structs.
 | Sparse fieldset filtering — typed and dynamic | `jsonapi_core::FieldsetConfig` |
 | JSON:API-aware query string builder with RFC 3986 percent-encoding | `jsonapi_core::QueryBuilder` |
 | Server-side query parsing (`sort`/`include`/`fields`/`page`/`filter`) into a typed `Query` | `jsonapi_core::Query` |
+| Typed sort keys — `SortKey`, `SortDir` and `#[derive(SortKey)]` | `jsonapi_core::{SortKey, SortDir}` |
 | Cursor-pagination profile — typed page params and first/prev/next/last link builder | `jsonapi_core::{CursorPage, CursorLinks}` |
 | Fluent response builder for compound/error/meta documents | `jsonapi_core::DocumentBuilder` |
 | Media-type parsing and content negotiation (`ext`, `profile`) | `jsonapi_core::media_type` |
@@ -42,8 +43,11 @@ The chapters build on each other in order, but each one is self-contained:
    the query builder, server-side query parsing, sparse fieldsets, include
    validation, cursor pagination, building responses, content negotiation,
    and error handling.
-4. **Extensions** covers the optional Atomic Operations extension.
-5. **Reference** is a flat lookup for the derive macro's full attribute syntax,
+4. **Building HTTP Servers** covers `jsonapi_http` / `jsonapi_axum` and the
+   Laravel Rust integration.
+5. **Extensions** covers the optional Atomic Operations extension.
+6. **Tooling** covers OpenAPI generation.
+7. **Reference** is a flat lookup for the derive macro's full attribute syntax,
    feature flags, and a cookbook of small recipes.
 
 ## A note on stability

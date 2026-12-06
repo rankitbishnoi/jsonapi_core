@@ -30,6 +30,7 @@ pub enum MemberNameKind {
 ## Validating a name
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 use jsonapi_core::{MemberNameKind, validate_member_name};
 
 assert!(matches!(
@@ -56,6 +57,8 @@ match validate_member_name("atomic:operations")? {
 // Empty / illegal names → Err
 assert!(validate_member_name("").is_err());
 assert!(validate_member_name("-leading-hyphen").is_err());
+# Ok(())
+# }
 ```
 
 ## Character rules in brief
@@ -72,7 +75,8 @@ apply them to the namespace and member parts independently.
 
 When you write:
 
-```rust
+```rust,compile_fail
+# use jsonapi_core::JsonApi;
 #[derive(JsonApi)]
 #[jsonapi(type = "12articles!")]   // ← compile error
 struct Article { /* ... */ }
@@ -81,7 +85,8 @@ struct Article { /* ... */ }
 the macro fails compilation with `Error::InvalidMemberName` because the type
 string violates the rules above. The same check applies to `rename` values:
 
-```rust
+```rust,compile_fail
+# use jsonapi_core::JsonApi;
 #[derive(JsonApi)]
 #[jsonapi(type = "articles")]
 struct Article {

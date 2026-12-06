@@ -1,18 +1,18 @@
 use leptos::prelude::*;
 
-use jsonapi_core::atomic::{AtomicOperation, AtomicRequest, OperationTarget};
+use jsonapi_core::atomic::{ATOMIC_EXT_URI, AtomicOperation, AtomicRequest, OperationTarget};
 use jsonapi_core::{
-    PrimaryData, RelationshipData, Resource, ResourceIdentifier, ResourceRelationship,
+    JsonApiMediaType, PrimaryData, RelationshipData, Resource, ResourceIdentifier,
+    ResourceRelationship,
 };
 
 use crate::api::ApiClient;
 use crate::components::JsonView;
 
-const ATOMIC_MEDIA: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
-
 #[component]
 pub fn AtomicPage() -> impl IntoView {
     let client = use_context::<ApiClient>().expect("ApiClient in context");
+    let atomic_media = JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value();
     let body = RwSignal::new(String::new());
     let author_name = RwSignal::new("Grace Hopper".to_string());
     let author_email = RwSignal::new("grace@example.com".to_string());
@@ -20,13 +20,14 @@ pub fn AtomicPage() -> impl IntoView {
 
     let run = Action::new_local(move |payload: &String| {
         let payload = payload.clone();
+        let atomic_media = atomic_media.clone();
         async move {
             client
                 .send_raw(
                     "POST",
                     "/operations",
-                    ATOMIC_MEDIA,
-                    ATOMIC_MEDIA,
+                    &atomic_media,
+                    &atomic_media,
                     Some(payload),
                 )
                 .await

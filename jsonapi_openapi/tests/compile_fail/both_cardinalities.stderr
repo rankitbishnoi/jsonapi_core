@@ -1,0 +1,5 @@
+error: use only one of to_one or to_many
+  --> tests/compile_fail/both_cardinalities.rs:10:30
+   |
+10 |     #[jsonapi_schema(to_one, to_many)]
+   |                              ^^^^^^^

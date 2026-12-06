@@ -42,6 +42,24 @@ Wrap the struct in a `Document` and let serde do the rest. The derive macro prod
 the JSON:API envelope (`type`, `id`, `attributes`, `relationships`).
 
 ```rust
+# use jsonapi_core::JsonApi;
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: jsonapi_core::Relationship<Person>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
 use jsonapi_core::{
     Document, PrimaryData, Relationship, RelationshipData, ResourceIdentifier,
 };
@@ -117,6 +135,30 @@ let doc: Document<Resource> = serde_json::from_str(json).unwrap();
 `get_by_id` to deserialize a stored resource into a concrete struct.
 
 ```rust
+# use jsonapi_core::JsonApi;
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: jsonapi_core::Relationship<Person>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# use jsonapi_core::{Document, Resource};
+# let json = r#"{
+#     "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello JSON:API"}},
+#     "included": [{"type": "people", "id": "9", "attributes": {"name": "Dan Gebhardt"}}]
+# }"#;
+# let doc: Document<Resource> = serde_json::from_str(json).unwrap();
 let registry = doc.registry().unwrap();
 
 // Typed lookup — deserializes the stored Value into a Person

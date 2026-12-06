@@ -768,6 +768,7 @@ fn check_full_linkage(value: &serde_json::Value) -> crate::Result<()> {
 /// before the generated `Deserialize` runs and converts them to typed errors.
 fn prevalidate<P: ResourceObject>(value: &serde_json::Value) -> crate::Result<()> {
     let info = P::type_info();
+    let aliases = P::required_attribute_aliases();
 
     let obj = match value.as_object() {
         Some(obj) => obj,
@@ -789,11 +790,11 @@ fn prevalidate<P: ResourceObject>(value: &serde_json::Value) -> crate::Result<()
 
     match data {
         serde_json::Value::Object(_) => {
-            check_resource_full(data, &|| "data".to_string(), &info)?;
+            check_resource_full(data, &|| "data".to_string(), &info, aliases)?;
         }
         serde_json::Value::Array(arr) => {
             for (idx, item) in arr.iter().enumerate() {
-                check_resource_full(item, &|| format!("data[{idx}]"), &info)?;
+                check_resource_full(item, &|| format!("data[{idx}]"), &info, aliases)?;
             }
         }
         // Null primary data is always valid structurally.
@@ -814,6 +815,7 @@ fn check_resource_full(
     item: &serde_json::Value,
     location: &dyn Fn() -> String,
     info: &crate::TypeInfo,
+    aliases: &[&[&str]],
 ) -> crate::Result<()> {
     let obj = match item.as_object() {
         Some(o) => o,
@@ -838,8 +840,19 @@ fn check_resource_full(
     if !info.type_name.is_empty() && !info.required_attribute_names.is_empty() {
         match obj.get("attributes") {
             Some(serde_json::Value::Object(attrs)) => {
-                for &required in info.required_attribute_names {
-                    if !attrs.contains_key(required) {
+                for (index, &required) in info.required_attribute_names.iter().enumerate() {
+                    // Accept exactly the keys the derived deserializer accepts
+                    // (its fuzzy aliases), or the wire name alone when there is
+                    // no alias list for this name. A list that does not contain
+                    // the name belongs to some other name (a manual `type_info`
+                    // with different required attributes), so it is ignored.
+                    let present = match aliases.get(index) {
+                        Some(list) if list.contains(&required) => {
+                            list.iter().any(|alias| attrs.contains_key(*alias))
+                        }
+                        _ => attrs.contains_key(required),
+                    };
+                    if !present {
                         return Err(crate::Error::MissingAttribute {
                             resource_type: info.type_name,
                             attribute: required,
@@ -1087,6 +1100,53 @@ mod prepass_helpers {
 mod tests {
     use super::*;
     use crate::model::Resource;
+
+    /// An alias list is used only for the name it belongs to: a list that
+    /// does not contain the required name (a manual `type_info` whose required
+    /// names differ from the derive's) is ignored, so the exact key is needed.
+    #[test]
+    fn alias_list_for_another_name_is_ignored() {
+        let info = crate::TypeInfo::new("users", &["firstName", "lastName"], &[])
+            .with_required_attributes(&["lastName"]);
+        // What `#[derive(JsonApi)]` emits for a camelCase `first_name`.
+        let aliases: &[&[&str]] = &[&["firstName", "first_name", "first-name"]];
+
+        let check = |attributes: serde_json::Value| {
+            let item = serde_json::json!({"type": "users", "id": "1", "attributes": attributes});
+            check_resource_full(&item, &|| "data".to_string(), &info, aliases)
+        };
+        // The exact name passes ...
+        check(serde_json::json!({"lastName": "B"})).unwrap();
+        // ... and an alias of another name does not stand in for it.
+        assert!(matches!(
+            check(serde_json::json!({"first_name": "A"})),
+            Err(crate::Error::MissingAttribute {
+                attribute: "lastName",
+                ..
+            })
+        ));
+    }
+
+    /// An alias list that contains the required name widens it to the
+    /// listed keys and no others.
+    #[test]
+    fn alias_list_for_the_name_accepts_exactly_its_keys() {
+        let info = crate::TypeInfo::new("users", &["firstName"], &[])
+            .with_required_attributes(&["firstName"]);
+        let aliases: &[&[&str]] = &[&["firstName", "first_name", "first-name"]];
+        let check = |attributes: serde_json::Value| {
+            let item = serde_json::json!({"type": "users", "id": "1", "attributes": attributes});
+            check_resource_full(&item, &|| "data".to_string(), &info, aliases)
+        };
+        for key in ["firstName", "first_name", "first-name"] {
+            check(serde_json::json!({key: "A"})).unwrap();
+        }
+        assert!(check(serde_json::json!({"firstname": "A"})).is_err());
+        // No alias list: exact key only, as in 1.0.
+        let item =
+            serde_json::json!({"type": "users", "id": "1", "attributes": {"first_name": "A"}});
+        assert!(check_resource_full(&item, &|| "data".to_string(), &info, &[]).is_err());
+    }
 
     #[test]
     fn test_primary_data_null() {

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["resources", "backend", "frontend"]
+# The Laravel Rust example is its own workspace, on Rust 1.99.
+exclude = ["laravel"]
 
 [workspace.package]
 edition = "2024"

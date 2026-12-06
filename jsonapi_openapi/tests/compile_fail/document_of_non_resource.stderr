@@ -1,0 +1,17 @@
+error[E0277]: the trait bound `std::string::String: ResourceType` is not satisfied
+ --> tests/compile_fail/document_of_non_resource.rs:2:43
+  |
+2 |     let _ = jsonapi_openapi::schema_ref::<jsonapi_openapi::SingleDocument<String>>();
+  |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ResourceType` is not implemented for `std::string::String`
+  |
+help: the trait `ResourceType` is implemented for `Resource`
+ --> $WORKSPACE/jsonapi_core/src/model/resource.rs
+  |
+  | impl ResourceType for Resource {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `SingleDocument<std::string::String>` to implement `ToSchema`
+note: required by a bound in `schema_ref`
+ --> src/document.rs
+  |
+  | pub fn schema_ref<S: ToSchema>() -> RefOr<Schema> {
+  |                      ^^^^^^^^ required by this bound in `schema_ref`

@@ -2,11 +2,9 @@ use sqlx::SqlitePool;
 
 use crate::domain::{Article, ArticlePatch, NewArticle};
 
-#[derive(Debug, Clone, Copy)]
-pub enum SortDir {
-    Asc,
-    Desc,
-}
+/// The core sort direction, re-exported so callers of [`ArticleSort`] need
+/// only this module.
+pub use jsonapi_core::SortDir;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ArticleSort {
@@ -82,7 +80,8 @@ pub async fn list(pool: &SqlitePool, q: &ArticleQuery) -> Result<Vec<Article>, s
         ),
     };
 
-    let mut query = sqlx::query_as::<_, Article>(&sql);
+    // `order` is built only from `order_clause`'s static strings; every value is bound.
+    let mut query = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(sql));
     if let Some(id) = &q.author_id {
         query = query.bind(id);
     }

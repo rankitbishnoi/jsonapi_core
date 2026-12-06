@@ -3,6 +3,7 @@ mod support;
 use axum::http::StatusCode;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 use serde_json::json;
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn get_tags_returns_linkage_with_links() {
@@ -72,7 +73,7 @@ async fn to_one_endpoint_rejects_array_payload_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error(StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -120,7 +121,7 @@ async fn set_author_rejects_null_data_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error(StatusCode::BAD_REQUEST);
 }
 
 // A relationship payload that uses a client `lid` where a server `id` is
@@ -145,4 +146,52 @@ async fn tag_relationship_rejects_lid_with_actionable_detail() {
         detail.contains("local-tag"),
         "lid-rejection detail should name the offending lid, got: {detail}"
     );
+}
+
+#[tokio::test]
+async fn replace_tags_rejects_wrong_type() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::patch("/articles/art-01/relationships/tags")
+                .content_type_json_api()
+                .body_json(&json!({ "data": [{ "type": "authors", "id": "t-web" }] }))
+                .build(),
+        )
+        .await;
+    res.assert_status(StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn set_author_to_unknown_author_is_404() {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::patch("/articles/art-01/relationships/author")
+            .content_type_json_api()
+            .body_json(&json!({ "data": { "type": "authors", "id": "no-such-author" } }))
+            .build(),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .assert_api_error(404);
+}
+
+#[tokio::test]
+async fn replace_and_add_tags_with_unknown_tag_are_404() {
+    let app = support::seeded_app().await;
+    for request in [
+        TestRequest::patch("/articles/art-01/relationships/tags"),
+        TestRequest::post("/articles/art-01/relationships/tags"),
+    ] {
+        app.clone()
+            .send(
+                request
+                    .content_type_json_api()
+                    .body_json(&json!({ "data": [{ "type": "tags", "id": "no-such-tag" }] }))
+                    .build(),
+            )
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .assert_api_error(404);
+    }
 }

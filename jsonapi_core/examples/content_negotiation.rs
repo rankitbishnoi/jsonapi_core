@@ -22,8 +22,8 @@ fn main() {
     let err = validate_content_type("application/vnd.api+json; charset=utf-8");
     println!("Unknown param: {}", err.unwrap_err());
 
-    // 2. Negotiate an Accept header (returns the client's requested ext/profile,
-    //    filtered to what the server supports)
+    // 2. Negotiate an Accept header (returns the chosen entry's ext, each of which
+    //    must be advertised, and its profiles filtered to what the server supports)
     println!("\n=== Accept Negotiation ===");
 
     let response = negotiate_accept(

@@ -20,8 +20,8 @@ pub struct TypeInfo {
     pub field_names: &'static [&'static str],
     /// Relationship name to target type string pairs.
     pub relationships: &'static [(&'static str, &'static str)],
-    /// Wire names of attributes the consumer's struct declared as required
-    /// (non-`Option`, non-`Vec`). Used by
+    /// Wire names of attributes the consumer's struct declared as required:
+    /// attributes that are not `Option`, `Vec` or `Field<T>`. Used by
     /// [`Document::parse`](crate::Document::parse) and friends to
     /// surface [`Error::MissingAttribute`](crate::Error::MissingAttribute).
     /// Empty for the dynamic [`Resource`](crate::Resource) and for any
@@ -53,7 +53,8 @@ impl TypeInfo {
     }
 
     /// Attach the set of attribute wire names the consumer's struct declared
-    /// as required (non-`Option`, non-`Vec`). Returns the same [`TypeInfo`]
+    /// as required (attributes that are not `Option`, `Vec` or `Field<T>`).
+    /// Returns the same [`TypeInfo`]
     /// with the field set; intended to be chained on top of [`new`](Self::new).
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
@@ -182,6 +183,22 @@ mod tests {
         assert_eq!(info.type_name, "articles");
         assert_eq!(info.field_names, &["title", "body", "author"]);
         assert_eq!(info.relationships, &[("author", "people")]);
+    }
+
+    // Pins a v1.0.0 use: a `const TypeInfo` as a `match` pattern needs
+    // structural (derived) `PartialEq`/`Eq`.
+    #[test]
+    fn const_type_info_works_as_match_pattern() {
+        const ARTICLES: TypeInfo = TypeInfo::new("articles", &["title"], &[]);
+        const PEOPLE: TypeInfo = TypeInfo::new("people", &["name"], &[]);
+        let pick = |info: TypeInfo| match info {
+            ARTICLES => 1,
+            PEOPLE => 2,
+            _ => 0,
+        };
+        assert_eq!(pick(TypeInfo::new("articles", &["title"], &[])), 1);
+        assert_eq!(pick(TypeInfo::new("people", &["name"], &[])), 2);
+        assert_eq!(pick(TypeInfo::new("tags", &[], &[])), 0);
     }
 
     #[test]

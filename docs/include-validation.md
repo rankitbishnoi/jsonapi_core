@@ -37,6 +37,34 @@ Build a `TypeRegistry` once at startup, register every type you want to validate
 against, and use it for the lifetime of the application:
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
 use jsonapi_core::TypeRegistry;
 
 let mut registry = TypeRegistry::new();
@@ -50,6 +78,7 @@ registry
 under `type_info().type_name`. You can also register a `TypeInfo` directly:
 
 ```rust
+# let mut registry = jsonapi_core::TypeRegistry::new();
 registry.register_info(jsonapi_core::TypeInfo::new(
     "tags",
     &["name", "color"],
@@ -60,6 +89,36 @@ registry.register_info(jsonapi_core::TypeInfo::new(
 ## Validating include paths
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# let mut registry = jsonapi_core::TypeRegistry::new();
+# registry.register::<Article>().register::<Person>().register::<Comment>();
 let result = registry.validate_include_paths(
     "articles",
     &["author", "comments.author", "comments.author.organization"],
@@ -130,6 +189,36 @@ assert!(registry.validate_include_paths("articles", &["editor"]).is_err());
 ## Reading the error
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# let mut registry = jsonapi_core::TypeRegistry::new();
+# registry.register::<Article>().register::<Person>().register::<Comment>();
 match registry.validate_include_paths("articles", &["author.posts"]) {
     Ok(()) => { /* proceed */ }
     Err(jsonapi_core::Error::InvalidIncludePath { path, segment, type_name }) => {
@@ -140,6 +229,12 @@ match registry.validate_include_paths("articles", &["author.posts"]) {
     Err(e) => eprintln!("{e}"),
 }
 ```
+
+`jsonapi_http::to_api_error` (and so the axum extractors) turns this error into
+a `400` whose `source.parameter` is `"include"`.
+
+Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are walked
+once.
 
 ## When the type isn't registered
 

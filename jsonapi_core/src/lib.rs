@@ -363,7 +363,9 @@
 //! # Content Negotiation
 //!
 //! Validate incoming `Content-Type` headers and negotiate `Accept` headers per the
-//! JSON:API 1.1 protocol.
+//! JSON:API 1.1 protocol, with one deliberate leniency kept from 1.0: a `*/*` or
+//! `application/*` entry still yields the plain media type when every JSON:API
+//! entry is disqualified (see [`negotiate_accept`]).
 //!
 //! ```
 //! use jsonapi_core::{validate_content_type, negotiate_accept, JsonApiMediaType};
@@ -372,8 +374,8 @@
 //! let mt = validate_content_type("application/vnd.api+json").unwrap();
 //! assert!(mt.ext.is_empty());
 //!
-//! // Negotiate an Accept header (returns the client's requested ext/profile
-//! // filtered by server capabilities)
+//! // Negotiate an Accept header (returns the chosen entry's ext, each of which
+//! // must be advertised, and its profiles filtered to what the server supports)
 //! let response = negotiate_accept(
 //!     "application/vnd.api+json, application/json",
 //!     &[],  // server extensions
@@ -471,7 +473,7 @@ pub use links::{
 };
 pub use media_type::{JsonApiMediaType, negotiate_accept, validate_content_type};
 pub use model::{
-    ApiError, Document, ErrorLinks, ErrorSource, HasLinks, HasMeta, Hreflang, Identity,
+    ApiError, Document, ErrorLinks, ErrorSource, FieldKind, HasLinks, HasMeta, Hreflang, Identity,
     JsonApiObject, Link, LinkObject, Links, Meta, PrimaryData, Relationship, RelationshipData,
     Resource, ResourceIdentifier, ResourceObject, ResourceRelationship, ResourceType,
 };
@@ -479,7 +481,7 @@ pub use pagination::{
     CURSOR_PAGINATION_PROFILE, CursorLinks, CursorPage, OffsetPage, PageNumberPage, PageStrategy,
     PageWindow, PaginationLinks,
 };
-pub use query::{Query, QueryBuilder, SortField};
+pub use query::{Query, QueryBuilder, SortDir, SortField, SortKey};
 pub use registry::{Registry, ResolveConfig};
 pub use type_registry::{TypeInfo, TypeRegistry};
 pub use validation::{MemberNameKind, validate_member_name};
@@ -493,7 +495,7 @@ pub use atomic::{
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use jsonapi_core_derive::JsonApi;
+pub use jsonapi_core_derive::{JsonApi, SortKey};
 
 #[doc(hidden)]
 pub mod __private {

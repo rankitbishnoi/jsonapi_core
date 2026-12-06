@@ -19,6 +19,8 @@ cargo test --workspace --all-features
 
 # The crate must also work with the derive feature off
 cargo test -p jsonapi_core --no-default-features
+# jsonapi_openapi must also work with its atomic-ops feature off
+cargo test -p jsonapi_openapi --no-default-features
 
 # Benchmarks (Criterion)
 cargo bench -p jsonapi_core --bench serde_hot_path
@@ -34,10 +36,81 @@ All of the following must pass — CI enforces them:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
 cargo test --workspace --all-features
+# Each library on its own default features (the workspace run unifies features)
+for c in jsonapi_core jsonapi_http jsonapi_axum jsonapi_openapi; do cargo test -p $c; done
+cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid
 cargo test -p jsonapi_core --no-default-features
+cargo test -p jsonapi_openapi --no-default-features
+SKIP_TRYBUILD=1 cargo +1.94.1 test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+
+# Every feature and pairwise combination compiles on its own
+cargo hack --workspace --feature-powerset --depth 2 --no-dev-deps check
+
+# Dependency policy and advisories
+cargo deny --all-features check bans licenses sources
+cargo audit --deny warnings
+
+# The guide under docs/ (mdbook and mdbook-linkcheck)
+mdbook-linkcheck --standalone docs && mdbook build docs
+# The guide's Rust blocks, compiled as doctests of the acceptance crate
+cargo test -p acceptance --doc
+
+# The crate examples that assert their own output
+cargo run -p jsonapi_http --example tower_service
+cargo run -p jsonapi_openapi --example openapi_spec
+cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
 ```
+
+The `sqlx` line runs without `debug-errors` so the no-leak tests are
+active; the MSRV line skips the trybuild snapshots, which are not maintained
+for 1.94.1 diagnostics.
+
+If you change `examples/` or a library crate, also run the examples
+checks. The showcase workspace:
+
+```sh
+cd examples && cargo fmt --check && cargo clippy -p jsonapi-showcase-backend -p jsonapi-showcase-resources --all-targets -- -D warnings && cargo test -p jsonapi-showcase-backend && cargo test -p jsonapi-showcase-frontend --lib
+```
+
+The showcase frontend (needs the `wasm32-unknown-unknown` target, `trunk` and
+`wasm-bindgen-cli`):
+
+```sh
+cd examples
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test -p jsonapi-showcase-frontend --target wasm32-unknown-unknown --test frontend_wasm
+(cd frontend && trunk build)
+cargo clippy -p jsonapi-showcase-frontend --target wasm32-unknown-unknown --all-targets -- -D warnings
+```
+
+The Laravel example, which is its own workspace on Rust 1.99:
+
+```sh
+cd examples/laravel && cargo +1.99 fmt --check && cargo +1.99 clippy --all-targets -- -D warnings && cargo +1.99 test
+```
+
+`examples/justfile` has a `check-all` recipe for the showcase checks. CI also
+runs `cargo audit --deny warnings` in `examples/` (ignoring `RUSTSEC-2024-0436`,
+the unmaintained `paste`, which only the frontend reaches through leptos) and
+in `examples/laravel`.
+
+The release workflow also runs `cargo package --workspace --no-verify
+--exclude acceptance` and `cargo semver-checks` against the last
+published version of the line being released (skipped for `openapi-v0.1.0`,
+which has no published baseline). Run it when you change public API:
+
+```sh
+cargo semver-checks -p jsonapi_core --baseline-rev v1.0.0                       # core line
+cargo semver-checks -p jsonapi_http -p jsonapi_axum --baseline-rev http-v0.4.0  # HTTP line
+cargo semver-checks -p jsonapi_openapi                                          # OpenAPI line
+```
+
+The proc-macro crates (`jsonapi_core_derive`, `jsonapi_openapi_derive`) have
+no rustdoc JSON for `cargo semver-checks` to compare, so they are not listed.
+Skip the OpenAPI line until openapi 0.1.0 is published: it has no baseline
+yet. Use the last published tag of the line as `--baseline-rev`.
 
 New behaviour needs test coverage, and public items need rustdoc — the crate
 builds with `#![deny(missing_docs)]`.
@@ -53,11 +126,45 @@ builds with `#![deny(missing_docs)]`.
 
 ## Versioning
 
-`jsonapi_core` and `jsonapi_core_derive` are versioned in **lockstep** via
-`workspace.package.version` and released together. See the
-[versioning policy](README.md#versioning-policy) for what counts as public API
-and the MSRV policy. Add a `CHANGELOG.md` entry under `[Unreleased]` for any
-user-visible change, leading with what a user can now do.
+The workspace has three release lines, each released under its own tag:
+
+- **Core (1.x)** — `jsonapi_core`, `jsonapi_core_derive` and
+  `jsonapi_core_validation`, versioned together via
+  `workspace.package.version` and tagged `v<version>`.
+- **HTTP (0.x)** — `jsonapi_http` and `jsonapi_axum`, versioned in their own
+  `Cargo.toml` files and tagged `http-v<version>`.
+- **OpenAPI (0.x)** — `jsonapi_openapi` and `jsonapi_openapi_derive`,
+  versioned in their own `Cargo.toml` files and tagged `openapi-v<version>`.
+  `jsonapi_openapi` pins the derive crate to an exact version.
+
+See the [versioning policy](README.md#versioning-policy) for what counts as
+public API and the MSRV policy. Add a `CHANGELOG.md` entry for any
+user-visible change, under `[Unreleased]` for the core line,
+`[http-Unreleased]` for the HTTP line, or `[openapi-Unreleased]` for the
+OpenAPI line. Name the crate and lead with what a
+user can now do.
+
+## Releasing
+
+1. In one commit, rename `[Unreleased]` to `[1.1.0] — YYYY-MM-DD`,
+   `[http-Unreleased]` to `[http-0.5.0] — YYYY-MM-DD` and
+   `[openapi-Unreleased]` to `[openapi-0.1.0] — YYYY-MM-DD`, using the publish
+   date (adjust the versions for later releases). Drop the "Changes for ..."
+   lead-ins and the openapi "rename this heading" note. Re-add empty
+   `[Unreleased]`, `[http-Unreleased]` and `[openapi-Unreleased]` headings
+   above them.
+2. Point the Unreleased footer references at the new tags. For example,
+   `[openapi-Unreleased]` becomes `compare/openapi-v0.1.0...HEAD`, and
+   `[openapi-0.1.0]` stays a `tree/openapi-v0.1.0` link.
+3. Update the supported-versions table in `SECURITY.md` so each line names the
+   version being released (for example `latest 1.x (1.2)`), and add a row for
+   a new line. Commit it with the CHANGELOG change.
+4. Push `vX.Y.Z` and wait for its publish job to finish. The HTTP and OpenAPI
+   lines depend on the new core version being on crates.io.
+5. Then push `http-vX.Y.Z` and `openapi-vX.Y.Z`. They are independent of each
+   other.
+6. Check that each GitHub release body came from the CHANGELOG (no fallback
+   warning in the `github-release` job).
 
 ## Reporting security issues
 

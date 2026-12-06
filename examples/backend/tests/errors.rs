@@ -1,5 +1,6 @@
 #[path = "support.rs"]
 mod support;
+use support::ErrorAssertExt;
 
 use axum::http::StatusCode;
 use axum::http::header;
@@ -17,7 +18,7 @@ async fn wrong_content_type_on_post_is_415() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    res.assert_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
 #[tokio::test]
@@ -30,7 +31,7 @@ async fn unacceptable_accept_is_406() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::NOT_ACCEPTABLE);
+    res.assert_api_error(StatusCode::NOT_ACCEPTABLE);
 }
 
 #[tokio::test]
@@ -66,7 +67,7 @@ async fn unknown_route_is_normalized_json_api_404() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::NOT_FOUND)
+    res.assert_api_error(StatusCode::NOT_FOUND)
         .assert_json_api_content_type();
 }
 
@@ -80,4 +81,49 @@ async fn responses_carry_a_request_id() {
         res.header("x-request-id").is_some(),
         "x-request-id should be echoed/generated"
     );
+}
+
+#[tokio::test]
+async fn create_article_with_existing_id_is_409() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/articles")
+                .body_json(&json!({
+                    "data": {
+                        "type": "articles",
+                        "id": "art-01",
+                        "attributes": { "title": "Dup", "body": "Dup body" },
+                        "relationships": {
+                            "author": { "data": { "type": "authors", "id": "a1" } }
+                        }
+                    }
+                }))
+                .build(),
+        )
+        .await;
+    res.assert_api_error(StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn request_timeout_is_a_json_api_408() {
+    // A handler that never finishes, behind the app's common layers with a
+    // short timeout. The timeout answers 408; it must arrive as a JSON:API
+    // error document, with the JSON:API media type and a request id.
+    let slow = axum::Router::new().route(
+        "/slow",
+        axum::routing::get(std::future::pending::<&'static str>),
+    );
+    let app = jsonapi_showcase_backend::router::common_layers(
+        slow,
+        std::time::Duration::from_millis(20),
+        &[],
+    );
+    let res = app
+        .send(TestRequest::get("/slow").build())
+        .await
+        .assert_json_api_content_type()
+        .assert_api_error(StatusCode::REQUEST_TIMEOUT);
+    let errors = res.errors();
+    assert!(errors[0]["id"].is_string(), "request id stamped: {errors}");
 }

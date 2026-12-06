@@ -1,0 +1,31 @@
+[workspace]
+
+[package]
+name = "jsonapi-laravel-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+# Keep `app` as the library name: `#[laravel::test]` and Laravel's discovery
+# of services look for the `app` crate.
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust = { version = "=0.2.0", default-features = false, features = ["database-sqlite"] }
+jsonapi_core = { path = "../../jsonapi_core", features = ["derive"] }
+jsonapi_axum = { path = "../../jsonapi_axum" }
+axum = "0.8"
+http = "1"
+# `#[derive(JsonApi)]` expands to `::serde` paths.
+serde = "1"
+
+[dev-dependencies]
+jsonapi_axum = { path = "../../jsonapi_axum", features = ["testing"] }
+serde_json = "1"
+# `#[tokio::test]` for the unit tests that read an error body.
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints.rust]
+unsafe_code = "forbid"

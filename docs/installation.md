@@ -10,7 +10,7 @@ Or edit `Cargo.toml` directly:
 
 ```toml
 [dependencies]
-jsonapi_core = "1"
+jsonapi_core = "1.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
@@ -23,21 +23,21 @@ serde_json = "1"
 
 | Feature | Default | What it does |
 |---------|---------|--------------|
-| `derive` | yes | Re-exports `#[derive(JsonApi)]` from `jsonapi_core_derive`. |
+| `derive` | yes | Re-exports `#[derive(JsonApi)]` and `#[derive(SortKey)]` from `jsonapi_core_derive`. |
 | `atomic-ops` | no | Enables the `jsonapi_core::atomic` module — types for the JSON:API Atomic Operations extension. |
 
 To opt out of the derive macro (e.g. when implementing `ResourceObject` by hand):
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1", default-features = false }
+jsonapi_core = { version = "1.1", default-features = false }
 ```
 
 To turn on Atomic Operations:
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1", features = ["atomic-ops"] }
+jsonapi_core = { version = "1.1", features = ["atomic-ops"] }
 ```
 
 See the [Feature Flags](./feature-flags.md) reference chapter for details on what

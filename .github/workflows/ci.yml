@@ -10,6 +10,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: these jobs only read the repository.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -51,7 +55,7 @@ jobs:
             skip_trybuild: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # master
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
           toolchain: ${{ matrix.toolchain }}
       - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
@@ -67,10 +71,46 @@ jobs:
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test --workspace --all-features --verbose
+      # The guide's Rust blocks (docs/*.md), compiled and run through the
+      # acceptance crate's doctest harness. `cargo test --workspace` runs them
+      # too; this step names the gate.
+      - name: Test the guide's examples
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        run: cargo test -p acceptance --doc --verbose
+      # These examples assert their own output, so running them catches a
+      # behaviour regression; the openapi one runs with and without atomic-ops.
+      - name: Run the jsonapi_http and jsonapi_openapi examples
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        run: |
+          cargo run -p jsonapi_http --example tower_service
+          cargo run -p jsonapi_openapi --example openapi_spec
+          cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
+      - name: Test jsonapi_axum without debug-errors (sqlx no-leak tests)
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        env:
+          SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
+        run: cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid --verbose
+      # `cargo test --workspace` unifies features across members, and the
+      # acceptance crate's dev-dependencies turn on most optional features. Test
+      # each library on its own default features so a default-feature build
+      # (what most users get) is exercised too.
+      - name: Test each library with its default features
+        # A bash loop; the Windows runner's default shell is PowerShell.
+        shell: bash
+        env:
+          SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
+        run: |
+          for crate in jsonapi_core jsonapi_http jsonapi_axum jsonapi_openapi; do
+            cargo test -p "$crate" --verbose
+          done
       - name: Test (no default features)
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test -p jsonapi_core --no-default-features --verbose
+      - name: Test jsonapi_openapi (no default features)
+        env:
+          SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
+        run: cargo test -p jsonapi_openapi --no-default-features --verbose
 
   docs:
     name: docs

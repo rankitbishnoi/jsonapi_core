@@ -17,6 +17,7 @@ This chapter covers both.
 ## `jsonapi_core::Error`
 
 ```rust
+# use jsonapi_core::Cardinality;
 #[non_exhaustive]
 pub enum Error {
     Json(serde_json::Error),
@@ -56,11 +57,11 @@ so the `?` operator works when interleaving with serde calls. It is
 | `NullRelationship` | `Registry::get` was called on a `ToOne(None)`. |
 | `RelationshipCardinalityMismatch` | `get` on to-many or `get_many` on to-one. |
 | `LidNotIndexed` | Relationship references an `lid`; the registry only indexes `id`. |
-| `MediaTypeMismatch` | Header base type isn't `application/vnd.api+json`. |
+| `MediaTypeMismatch` | Header base type isn't `application/vnd.api+json`, or `check_content_type_with_ext` saw a `Content-Type` `ext` the server did not advertise (`415`). |
 | `UnsupportedMediaTypeParam` | `validate_content_type` saw a non-`ext`/non-`profile` parameter. |
 | `MediaTypeParse` | Syntactically broken media-type header. |
 | `NoAcceptableMediaType` | `negotiate_accept` found nothing JSON:API in the Accept header. |
-| `AllMediaTypesUnsupportedParams` | All JSON:API entries in Accept had unsupported params (406). |
+| `AllMediaTypesUnsupportedParams` | Every JSON:API entry in Accept had an unsupported parameter or an `ext` the server does not advertise (406). |
 | `Structure` | Document structure rule violated (e.g. data + errors both present). |
 | `QueryParse` | `Query::from_query_string` / `from_pairs` hit a malformed parameter (carries the offending `param`). |
 | `InvalidIncludePath` | `TypeRegistry::validate_include_paths` couldn't resolve a hop. |
@@ -68,7 +69,7 @@ so the `?` operator works when interleaving with serde calls. It is
 | `UnexpectedDocumentShape` | Caller used an accessor like `Document::into_single` on a document of the wrong shape. |
 | `TypeMismatch` | `Document::from_*` pre-pass: wire `data.type` ≠ `#[jsonapi(type = "...")]`. |
 | `MalformedRelationship` | `Document::from_*` pre-pass: relationship value isn't an object, or its `data` is structurally invalid. |
-| `MissingAttribute` | `Document::from_*` pre-pass: a required (non-`Option`, non-`Vec`) attribute is absent on the primary resource. |
+| `MissingAttribute` | `Document::from_*` pre-pass: a required (non-`Option`, non-`Vec`) attribute is absent on the primary resource, under its wire name and under every fuzzy alias. |
 | `FullLinkageViolation` | `Document::from_*` pre-pass: a resource in the wire `included` array is referenced by no resource identifier object in the document (JSON:API full-linkage rule). |
 
 ### Typed parse errors
@@ -167,6 +168,7 @@ fn map_to_http_status(err: &Error) -> u16 {
 `ApiError` mirrors the spec's [error object](https://jsonapi.org/format/#error-objects):
 
 ```rust
+# use jsonapi_core::{ErrorLinks, ErrorSource, Meta};
 pub struct ApiError {
     pub id: Option<String>,
     pub links: Option<ErrorLinks>,
@@ -194,6 +196,8 @@ let err = ApiError::new()
 Wrap one or more in `Document::Errors`:
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let err = jsonapi_core::ApiError::new();
 use jsonapi_core::{Document, Resource};
 
 let doc: Document<Resource> = Document::Errors {
@@ -203,6 +207,8 @@ let doc: Document<Resource> = Document::Errors {
     links: None,
 };
 let body = serde_json::to_string(&doc)?;
+# Ok(())
+# }
 ```
 
 ## A typical translation layer

@@ -1,0 +1,5 @@
+error: duplicate `name`
+ --> tests/compile_fail/duplicate_struct_name.rs:7:18
+  |
+7 | #[jsonapi_schema(name = "OtherUser")]
+  |                  ^^^^

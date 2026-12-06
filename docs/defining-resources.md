@@ -53,6 +53,7 @@ controlled separately by `#[jsonapi(case = "...")]`.
 ## Output casing
 
 ```rust
+# use jsonapi_core::JsonApi;
 #[derive(JsonApi)]
 #[jsonapi(type = "people", case = "camelCase")]
 struct Person {
@@ -75,6 +76,18 @@ member instead of `attributes`. The field's type must be `Relationship<T>` (to-o
 or `Vec<Relationship<T>>` (to-many).
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+# }
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+# }
 use jsonapi_core::{JsonApi, Relationship};
 
 #[derive(JsonApi)]
@@ -125,6 +138,7 @@ operations like create-with-relationships. Mark an `Option<String>` field
 with `#[jsonapi(lid)]`:
 
 ```rust
+# use jsonapi_core::JsonApi;
 #[derive(JsonApi)]
 #[jsonapi(type = "articles")]
 struct Article {
@@ -143,6 +157,7 @@ local handle other operations can refer to."
 ## Renaming and skipping
 
 ```rust
+# use jsonapi_core::JsonApi;
 #[derive(JsonApi)]
 #[jsonapi(type = "articles")]
 struct Article {

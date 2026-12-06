@@ -1,0 +1,5 @@
+error: SortKey can only be derived for fieldless enums
+ --> tests/compile_fail/sort_key_tuple_variant.rs:5:5
+  |
+5 |     Title(u8),
+  |     ^^^^^^^^^

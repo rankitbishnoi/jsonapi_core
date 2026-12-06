@@ -17,7 +17,7 @@ flat lookup.
 |-----------|-------------|
 | `#[jsonapi(id)]` | Marks the resource ID field. **Required**, exactly one per struct. Type: `String` or `Option<String>`. |
 | `#[jsonapi(lid)]` | Marks the local-identifier field (JSON:API 1.1). At most one. Type: `Option<String>`. |
-| `#[jsonapi(relationship)]` | Field appears in `relationships`, not `attributes`. Use `Relationship<T>` for spec-standard JSON:API relationships (both to-one and to-many — cardinality lives inside `RelationshipData`). Use `Vec<Relationship<T>>` only for the non-standard array-of-wrappers wire shape. See [Relationships](./relationships.md#to-one-vs-to-many-at-the-field-level). |
+| `#[jsonapi(relationship)]` | Field appears in `relationships`, not `attributes`. Use `Relationship<T>` for spec-standard JSON:API relationships (both to-one and to-many — cardinality lives inside `RelationshipData`). Use `Option<Relationship<T>>` when the member may be absent, such as a `PATCH` body; see [Optional relationships](./relationships.md#optional-relationships). Use `Vec<Relationship<T>>` only for the non-standard array-of-wrappers wire shape. See [Relationships](./relationships.md#to-one-vs-to-many-at-the-field-level). |
 | `#[jsonapi(relationship, type = "...")]` | Relationship plus an explicit target type for `TypeRegistry`. |
 | `#[jsonapi(meta)]` | Maps to the resource-level `meta` member. At most one. Type: `Option<Meta>`. |
 | `#[jsonapi(links)]` | Maps to the resource-level `links` member. At most one. Type: `Option<Links>`. |
@@ -43,8 +43,12 @@ The `type_info()` impl returns a `TypeInfo` populated with:
 - `relationships` — `(field_name, target_type)` pairs for every relationship
   field that has `type = "..."` set.
 - `required_attribute_names` — wire names of attribute fields declared as
-  required (non-`Option`, non-`Vec`), which drive the `MissingAttribute` check
-  in `Document::parse` (see [Error Handling](./error-handling.md)).
+  required (not `Option`, `Vec` or `Field<T>`), which drive the
+  `MissingAttribute` check in `Document::parse` (see
+  [Error Handling](./error-handling.md)). The check accepts exactly the keys the
+  derived deserializer accepts, including a raw-identifier field's core 1.0
+  spelling (`r#match`): a name's fuzzy aliases (`created_at`, `created-at` or
+  `CreatedAt` for `createdAt`), or only the wire name for a renamed field.
 
 ## Output casing rules
 
@@ -65,6 +69,22 @@ When `case = "..."` is set:
 | `PascalCase` | `PublishedAt` | `FirstName` |
 | `none` (default) | `published_at` | `firstName` |
 
+### Raw identifiers
+
+A raw-identifier field uses its name without the `r#` prefix: `r#match` goes on
+the wire as `match`, and `r#match_day` under `case = "camelCase"` as `matchDay`.
+`#` is not legal in a JSON:API member name. Core 1.0 emitted the raw spelling
+(`r#match`, or its case conversion such as `rMatchDay`); deserialization still
+accepts those keys, so payloads written by 1.0 stay readable.
+
+`Document::from_slice` accepts those keys too: the required-attribute check
+treats the 1.0 spelling as an alias, so a body that omits the field is still
+`Error::MissingAttribute` (422), as in 1.0.
+
+Don't name an attribute `r#type` or `r#id`: it would go on the wire as an
+attribute called `type` or `id`, which JSON:API forbids. The derive emits a
+deprecation warning on such a field; use `#[jsonapi(rename = "...")]` instead.
+
 ## Compile-time errors
 
 The macro emits a compile error when:
@@ -82,13 +102,13 @@ Each of these has a `tests/compile_fail/` companion test in the crate.
 ## Hand-rolling `ResourceObject`
 
 When you need behaviour the macro can't express, implement `ResourceObject`
-yourself. All methods except `resource_lid` are required — `resource_lid`
-defaults to `None`. `type_info()` has no default; omitting it is a compile
-error.
+yourself. `resource_type`, `resource_id`, `field_names` and `type_info` are
+required; omitting `type_info()` is a compile error. `resource_lid` and
+`wire_member` have defaults that return `None` (see below for why you should
+still override `wire_member`).
 
 ```rust
-use jsonapi_core::model::ResourceObject;
-use jsonapi_core::TypeInfo;
+use jsonapi_core::{FieldKind, ResourceObject, TypeInfo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -105,9 +125,47 @@ impl ResourceObject for My {
             &[],
         )
     }
+    fn wire_member(rust_field: &str) -> Option<(FieldKind, &'static str)> {
+        match rust_field {
+            "foo" => Some((FieldKind::Attribute, "foo")),
+            "bar" => Some((FieldKind::Attribute, "bar")),
+            _ => None,
+        }
+    }
 }
 ```
+
+`wire_member` maps a Rust field name to the member that carries it: a
+`FieldKind` (`Attribute` or `Relationship`) and the wire name after any
+`rename` / `case`. It returns `None` for `id`, `lid`, `meta`, `links`, skipped
+fields and unknown names. The method has a default that returns `None`, and the
+derive implements it. A hand-written impl should override it:
+`JsonApiValidated` (in `jsonapi_axum`) uses it to point a validation error at
+`/data/attributes/<wire>` or `/data/relationships/<wire>`. Without the override
+those errors fall back to `/data/attributes/<rust field name>`, even for a
+relationship field.
 
 You're then responsible for producing the correct JSON:API envelope from your
 `Serialize` / `Deserialize` impls. Look at `Resource`'s impl in
 `jsonapi_core/src/model/resource.rs` for a worked example.
+
+## `#[derive(SortKey)]`
+
+Derives `jsonapi_core::SortKey` for a fieldless enum, mapping `sort` tokens to
+variants (see [Query Parsing](./query-parsing.md#typed-sort-keys-and-filter-allowlists)).
+
+| Attribute | On | Effect |
+|---|---|---|
+| `#[sort(case = "...")]` | enum | Case convention for wire names (same values as `#[jsonapi(case = ...)]`); default `"camelCase"` |
+| `#[sort(rename = "x")]` | variant | Replace the wire name |
+| `#[sort(alias = "y")]` | variant | Extra name accepted when parsing, not listed in `fields()`; repeatable |
+
+The default case is `camelCase`, unlike `#[derive(JsonApi)]`, whose default is
+`none` (variants are PascalCase identifiers, so `none` would give `CreatedAt`).
+Add `#[sort(case = "snake_case")]` on the enum to get `created_at`.
+
+`rename` and `alias` values must be non-empty, contain no `,` and not start
+with `-`, because `Query::sort_keys` can never receive such a name. Dots are
+allowed, for relationship sort paths such as `author.name`. Violations,
+duplicate names (aliases included) and enums with data-carrying variants are
+compile errors.

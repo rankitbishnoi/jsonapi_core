@@ -5,9 +5,11 @@ use axum::extract::FromRef;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use jsonapi_axum::{BaseUrl, TypeRegistry};
+use jsonapi_axum::{BaseUrl, IncludeLoaders, JsonApiError, TypeRegistry};
 
 use crate::config::Config;
+use crate::repo::{author_repo, comment_repo, tag_repo};
+use crate::resource::{AuthorResource, CommentResource, TagResource};
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
@@ -17,6 +19,7 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub base_url: BaseUrl,
     pub type_registry: Arc<TypeRegistry>,
+    pub includes: Arc<IncludeLoaders<JsonApiError>>,
     pub cors_origins: Vec<String>,
 }
 
@@ -27,10 +30,12 @@ impl AppState {
         cors_origins: Vec<String>,
     ) -> anyhow::Result<Self> {
         MIGRATOR.run(&pool).await?;
+        let includes = build_includes(&pool);
         Ok(Self {
             pool,
             base_url: BaseUrl(base_url.into()),
             type_registry: Arc::new(crate::resource::type_registry()),
+            includes: Arc::new(includes),
             cors_origins,
         })
     }
@@ -62,6 +67,44 @@ impl AppState {
         }
         Ok(state)
     }
+}
+
+/// Typed include loaders backed by the repos' batch lookups.
+fn build_includes(pool: &SqlitePool) -> IncludeLoaders<JsonApiError> {
+    let authors = pool.clone();
+    let tags = pool.clone();
+    let comments = pool.clone();
+    IncludeLoaders::new()
+        .on::<AuthorResource, _, _>(move |ids: Vec<String>| {
+            let pool = authors.clone();
+            async move {
+                Ok(author_repo::by_ids(&pool, &ids)
+                    .await?
+                    .into_iter()
+                    .map(AuthorResource::from)
+                    .collect())
+            }
+        })
+        .on::<TagResource, _, _>(move |ids: Vec<String>| {
+            let pool = tags.clone();
+            async move {
+                Ok(tag_repo::by_ids(&pool, &ids)
+                    .await?
+                    .into_iter()
+                    .map(TagResource::from)
+                    .collect())
+            }
+        })
+        .on::<CommentResource, _, _>(move |ids: Vec<String>| {
+            let pool = comments.clone();
+            async move {
+                Ok(comment_repo::by_ids(&pool, &ids)
+                    .await?
+                    .into_iter()
+                    .map(CommentResource::from)
+                    .collect())
+            }
+        })
 }
 
 impl FromRef<AppState> for BaseUrl {

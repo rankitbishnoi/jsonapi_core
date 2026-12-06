@@ -12,11 +12,21 @@
 //!   documents.
 //! - [`extract`] — [`JsonApi`], [`JsonApiQuery`], [`JsonApiQueryValidated`]
 //!   extractors.
+//! - [`pagination`] — [`PageNumberParams`], [`OffsetParams`] and
+//!   [`CursorParams`] extractors, plus the [`pagination_links`] builders.
+//! - [`relationship`] — [`JsonApiToOne`] and [`JsonApiToMany`] extractors for
+//!   relationship endpoints.
 //! - [`normalize`] — [`not_found`] fallback and [`NormalizeErrorsLayer`] to
 //!   JSON:API-shape framework-generated error responses.
 //! - [`request_id`] — [`RequestIdLayer`] + [`RequestId`] extractor for
 //!   correlation ids on error documents (`errors[].id`) and the `x-request-id`
 //!   response header.
+//! - `validation` (feature `validator`) — `JsonApiValidated` and the
+//!   `validator` error mapping.
+//! - `atomic` (feature `atomic-ops`) — `JsonApiAtomic` and
+//!   `AtomicJsonApiResponse` for the Atomic Operations extension.
+//! - `testing` (feature `testing`) — in-process test helpers and the
+//!   conformance kit.
 //!
 //! The framework-agnostic tower layers from [`jsonapi_http`] and the most-used
 //! [`jsonapi_core`] types are re-exported so handler code can import from
@@ -42,21 +52,37 @@ pub mod validation;
 
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
-pub use atomic::AtomicJsonApiResponse;
+pub use atomic::{AtomicJsonApiResponse, JsonApiAtomic};
+#[cfg(feature = "sqlx")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
+pub use error::SqlxResultExt;
 pub use error::{IntoJsonApiError, JsonApiError, ResultExt};
 pub use extract::{BaseUrl, JsonApi, JsonApiQuery, JsonApiQueryValidated, NegotiatedMediaType};
+#[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
+pub use jsonapi_http::{
+    DEFAULT_MAX_ATOMIC_OPERATIONS, LidMap, deserialize_atomic_body,
+    deserialize_atomic_body_with_limit, operation_pointer,
+};
 pub use normalize::{NormalizeErrorsLayer, NormalizeErrorsService, not_found};
-pub use pagination::{pagination_links, pagination_links_with_base};
+pub use pagination::{
+    CursorParams, OffsetParams, PageNumberParams, pagination_links, pagination_links_with_base,
+};
 pub use relationship::{JsonApiToMany, JsonApiToOne, RelationshipResponse};
 pub use request_id::{RequestId, RequestIdLayer, RequestIdService};
 pub use response::JsonApiResponse;
 #[cfg(feature = "validator")]
 #[cfg_attr(docsrs, doc(cfg(feature = "validator")))]
-pub use validation::from_validation_errors;
+pub use validation::{
+    JsonApiValidated, from_validation_errors, from_validation_errors_for,
+    from_validation_errors_for_body,
+};
 
 // Re-export the framework-agnostic tower layers so axum users get them from one
 // place.
-pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, JsonApiLayer};
+pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, ExplicitMediaType, JsonApiLayer};
+pub use jsonapi_http::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
+pub use jsonapi_http::{IncludeLimitLayer, IncludeLimitService};
 
 /// Re-export the fluent [`ApiError`] builder surface so handlers can construct
 /// JSON:API errors without importing `jsonapi_http` directly.
@@ -69,7 +95,7 @@ pub use jsonapi_http::ClientIdPolicy;
 /// Re-export the compound-document `include` resolver so a handler can
 /// assemble a deduped `included` array from the requested include paths and a
 /// consumer-supplied batch loader.
-pub use jsonapi_http::{IncludeResolver, resolve_includes};
+pub use jsonapi_http::{IncludeLoaders, IncludeResolver, resolve_includes};
 
 /// Re-exports of the [`jsonapi_core`] types most commonly needed to build
 /// handlers, so handler bodies can import from `jsonapi_axum` alone.

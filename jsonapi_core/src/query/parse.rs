@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use percent_encoding::percent_decode_str;
 
+use super::sort_key::{SortDir, SortKey};
 use crate::FieldsetConfig;
 
 /// A single `sort` field with its direction.
@@ -57,6 +58,65 @@ pub struct Query {
 }
 
 impl Query {
+    /// Map the parsed `sort` fields onto a typed [`SortKey`] set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::QueryParse`](crate::Error::QueryParse) with
+    /// `param == "sort"` for a field [`SortKey::from_field`] does not recognise.
+    pub fn sort_keys<K: SortKey>(&self) -> crate::Result<Vec<(K, SortDir)>> {
+        self.sort
+            .iter()
+            .map(|sf| {
+                let key = K::from_field(&sf.field).ok_or_else(|| crate::Error::QueryParse {
+                    param: "sort".into(),
+                    reason: format!(
+                        "cannot sort by `{}`; sortable fields: {}",
+                        sf.field,
+                        K::fields().join(", ")
+                    ),
+                })?;
+                let dir = if sf.descending {
+                    SortDir::Desc
+                } else {
+                    SortDir::Asc
+                };
+                Ok((key, dir))
+            })
+            .collect()
+    }
+
+    /// Reject any `filter[key]` not in `allowed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::QueryParse`](crate::Error::QueryParse) with
+    /// `param == "filter[<key>]"` and reason `unknown filter`.
+    pub fn check_filter_keys(&self, allowed: &[&str]) -> crate::Result<()> {
+        match self.filter.keys().find(|k| !allowed.contains(&k.as_str())) {
+            Some(key) => Err(crate::Error::QueryParse {
+                param: format!("filter[{key}]"),
+                reason: "unknown filter".into(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// First value of `filter[key]`, if present.
+    #[must_use]
+    pub fn filter_one(&self, key: &str) -> Option<&str> {
+        self.filter
+            .get(key)
+            .and_then(|v| v.first())
+            .map(String::as_str)
+    }
+
+    /// All values of `filter[key]` in request order (empty if absent).
+    #[must_use]
+    pub fn filter_all(&self, key: &str) -> &[String] {
+        self.filter.get(key).map_or(&[], Vec::as_slice)
+    }
+
     /// Parse from already-decoded key/value pairs (e.g. an axum/actix param map).
     ///
     /// - Unknown top-level parameters (anything other than `sort`, `include`,

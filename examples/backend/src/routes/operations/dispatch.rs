@@ -4,25 +4,62 @@
 //! `crate::repo::atomic_repo` for the actual SQL. Nothing here touches the
 //! HTTP layer beyond constructing `JsonApiError` values.
 
-use std::collections::HashMap;
-
 use axum::http::StatusCode;
-use jsonapi_axum::{ApiErrorExt, JsonApiError, with_status};
-use jsonapi_core::atomic::OperationRef;
-use jsonapi_core::{Identity, PrimaryData, RelationshipData, Resource, ResourceIdentifier};
+use jsonapi_axum::{ApiErrorExt, JsonApiError, LidMap, SqlxResultExt, with_status};
+use jsonapi_core::{Field, PrimaryData, Relationship, RelationshipData, Resource, ResourceObject};
 use serde_json::Value;
+use validator::Validate;
 
-use crate::repo::atomic_repo;
+use crate::domain::Article;
+use crate::repo::{atomic_repo, comment_repo, tag_repo};
+use crate::resource::conv::article_resource_from_parts;
+use crate::resource::{AuthorResource, NewArticleResource};
+use crate::routes::articles::check_patch_fields;
 use crate::util::{mint_id, now};
 
 use super::AtomicResult;
+
+// ── Result and error helpers ──────────────────────────────────────────────────
+
+/// An operation result whose `data` is the typed resource `value`.
+fn result_with<T: ResourceObject>(value: &T) -> Result<AtomicResult, JsonApiError> {
+    let resource = Resource::from_typed(value)?;
+    Ok(AtomicResult::default().with_data(PrimaryData::Single(Box::new(resource))))
+}
+
+/// An article result carrying its full relationship linkage.
+async fn article_result(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    article: Article,
+) -> Result<AtomicResult, JsonApiError> {
+    let tag_ids = tag_repo::ids_for_article(&mut **tx, &article.id).await?;
+    let comment_ids = comment_repo::ids_for_article(&mut **tx, &article.id).await?;
+    result_with(&article_resource_from_parts(
+        article,
+        &tag_ids,
+        &comment_ids,
+    ))
+}
+
+/// 404 for a `ref` target that does not exist.
+fn not_found(kind: &str, id: &str) -> JsonApiError {
+    JsonApiError::not_found(format!("{kind} `{id}` not found"))
+}
+
+/// Map `RowNotFound` to [`not_found`]; any other error keeps its default mapping.
+fn missing<'a>(kind: &'a str, id: &'a str) -> impl FnOnce(sqlx::Error) -> JsonApiError + 'a {
+    move |e| match e {
+        sqlx::Error::RowNotFound => not_found(kind, id),
+        other => JsonApiError::from(other),
+    }
+}
 
 // ── Per-type operation handlers ───────────────────────────────────────────────
 
 pub(super) async fn add_author(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     resource: &Resource,
-    lid_map: &mut HashMap<String, String>,
+    lid_map: &mut LidMap,
 ) -> Result<AtomicResult, JsonApiError> {
     let name = string_attr(&resource.attributes, "name", "authors")?;
     let email = string_attr(&resource.attributes, "email", "authors")?;
@@ -30,27 +67,14 @@ pub(super) async fn add_author(
     let id = mint_id();
     let ts = now();
 
-    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts)
-        .await
-        .map_err(sqlx_err)?;
+    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts).await?;
 
     // Record lid -> real id so later ops can reference it.
     if let Some(lid) = &resource.lid {
-        lid_map.insert(lid.clone(), author.id.clone());
+        lid_map.insert("authors", lid.clone(), author.id.clone());
     }
 
-    let mut attrs = serde_json::Map::new();
-    attrs.insert("name".into(), Value::String(author.name));
-    attrs.insert("email".into(), Value::String(author.email));
-    attrs.insert("createdAt".into(), Value::String(author.created_at));
-
-    Ok(
-        AtomicResult::default().with_data(PrimaryData::Single(Box::new(
-            Resource::new("authors")
-                .with_id(author.id)
-                .with_attributes(Value::Object(attrs)),
-        ))),
-    )
+    result_with(&AuthorResource::from(author))
 }
 
 pub(super) async fn update_author(
@@ -63,25 +87,9 @@ pub(super) async fn update_author(
 
     let author = atomic_repo::update_author(tx, id, name, email)
         .await
-        .map_err(|e| match e {
-            sqlx::Error::RowNotFound => JsonApiError::from_api_error(
-                with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
-            ),
-            other => sqlx_err(other),
-        })?;
+        .map_err(missing("author", id))?;
 
-    let mut attrs = serde_json::Map::new();
-    attrs.insert("name".into(), Value::String(author.name));
-    attrs.insert("email".into(), Value::String(author.email));
-    attrs.insert("createdAt".into(), Value::String(author.created_at));
-
-    Ok(
-        AtomicResult::default().with_data(PrimaryData::Single(Box::new(
-            Resource::new("authors")
-                .with_id(author.id)
-                .with_attributes(Value::Object(attrs)),
-        ))),
-    )
+    result_with(&AuthorResource::from(author))
 }
 
 pub(super) async fn remove_author(
@@ -90,19 +98,14 @@ pub(super) async fn remove_author(
 ) -> Result<AtomicResult, JsonApiError> {
     atomic_repo::remove_author(tx, id)
         .await
-        .map_err(|e| match e {
-            sqlx::Error::RowNotFound => JsonApiError::from_api_error(
-                with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
-            ),
-            other => sqlx_err(other),
-        })?;
+        .map_err(missing("author", id))?;
     Ok(AtomicResult::default())
 }
 
 pub(super) async fn add_article(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     resource: &Resource,
-    lid_map: &mut HashMap<String, String>,
+    lid_map: &mut LidMap,
 ) -> Result<AtomicResult, JsonApiError> {
     let title = string_attr(&resource.attributes, "title", "articles")?;
     let body = string_attr(&resource.attributes, "body", "articles")?;
@@ -110,37 +113,39 @@ pub(super) async fn add_article(
     // Resolve author identity from relationships.
     let author_id = resolve_author_id(resource, lid_map)?;
 
+    // Run the same field rules `POST /articles` enforces. The pointers are
+    // relative to the operation; the dispatcher scopes them.
+    let new_article = NewArticleResource {
+        id: resource.id.clone(),
+        title,
+        body,
+        author: Relationship::to_one_id("authors", author_id.clone()),
+    };
+    new_article
+        .validate()
+        .map_err(|e| JsonApiError::from_validation_errors_for::<NewArticleResource>(&e))?;
+
     // Honour a client-supplied id; fall back to a server-minted one.
-    let id = resource.id.clone().unwrap_or_else(mint_id);
+    let id = new_article.id.clone().unwrap_or_else(mint_id);
     let ts = now();
 
-    let article = atomic_repo::create_article(tx, &id, &title, &body, &author_id, &ts)
-        .await
-        .map_err(sqlx_err)?;
+    // An unknown author fails the foreign key: answer 404, not the default 409.
+    let article = atomic_repo::create_article(
+        tx,
+        &id,
+        &new_article.title,
+        &new_article.body,
+        &author_id,
+        &ts,
+    )
+    .await
+    .fk_as_not_found()?;
 
     if let Some(lid) = &resource.lid {
-        lid_map.insert(lid.clone(), article.id.clone());
+        lid_map.insert("articles", lid.clone(), article.id.clone());
     }
 
-    let mut attrs = serde_json::Map::new();
-    attrs.insert("title".into(), Value::String(article.title));
-    attrs.insert("body".into(), Value::String(article.body));
-    attrs.insert("createdAt".into(), Value::String(article.created_at));
-    attrs.insert("updatedAt".into(), Value::String(article.updated_at));
-
-    // Build author relationship linkage in the response.
-    let author_rid = ResourceIdentifier::new("authors", article.author_id);
-    let author_rel =
-        jsonapi_core::ResourceRelationship::new(RelationshipData::ToOne(Some(author_rid)));
-
-    Ok(
-        AtomicResult::default().with_data(PrimaryData::Single(Box::new(
-            Resource::new("articles")
-                .with_id(article.id)
-                .with_attributes(Value::Object(attrs))
-                .with_relationship("author", author_rel),
-        ))),
-    )
+    article_result(tx, article).await
 }
 
 pub(super) async fn update_article(
@@ -148,37 +153,30 @@ pub(super) async fn update_article(
     resource: &Resource,
     id: &str,
 ) -> Result<AtomicResult, JsonApiError> {
-    let ts = now();
-    let title = resource.attributes.get("title").and_then(Value::as_str);
-    let body = resource.attributes.get("body").and_then(Value::as_str);
-
-    let article = atomic_repo::update_article(tx, id, title, body, &ts)
+    // As `PATCH /articles/{id}`: a missing article is a 404 whatever the
+    // body holds, so look it up before checking the fields.
+    atomic_repo::article_exists(tx, id)
         .await
-        .map_err(|e| match e {
-            sqlx::Error::RowNotFound => JsonApiError::from_api_error(
-                with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
-            ),
-            other => sqlx_err(other),
-        })?;
+        .map_err(missing("article", id))?;
 
-    let mut attrs = serde_json::Map::new();
-    attrs.insert("title".into(), Value::String(article.title));
-    attrs.insert("body".into(), Value::String(article.body));
-    attrs.insert("createdAt".into(), Value::String(article.created_at));
-    attrs.insert("updatedAt".into(), Value::String(article.updated_at));
+    let title = field_attr(&resource.attributes, "title");
+    let body = field_attr(&resource.attributes, "body");
+    // Same field rules as `PATCH /articles/{id}`; the dispatcher scopes the
+    // pointers to this operation.
+    check_patch_fields(&title, &body)?;
 
-    let author_rid = ResourceIdentifier::new("authors", article.author_id);
-    let author_rel =
-        jsonapi_core::ResourceRelationship::new(RelationshipData::ToOne(Some(author_rid)));
-
-    Ok(
-        AtomicResult::default().with_data(PrimaryData::Single(Box::new(
-            Resource::new("articles")
-                .with_id(article.id)
-                .with_attributes(Value::Object(attrs))
-                .with_relationship("author", author_rel),
-        ))),
+    let ts = now();
+    let article = atomic_repo::update_article(
+        tx,
+        id,
+        title.as_set().map(String::as_str),
+        body.as_set().map(String::as_str),
+        &ts,
     )
+    .await
+    .map_err(missing("article", id))?;
+
+    article_result(tx, article).await
 }
 
 pub(super) async fn remove_article(
@@ -187,12 +185,7 @@ pub(super) async fn remove_article(
 ) -> Result<AtomicResult, JsonApiError> {
     atomic_repo::remove_article(tx, id)
         .await
-        .map_err(|e| match e {
-            sqlx::Error::RowNotFound => JsonApiError::from_api_error(
-                with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
-            ),
-            other => sqlx_err(other),
-        })?;
+        .map_err(missing("article", id))?;
     Ok(AtomicResult::default())
 }
 
@@ -217,78 +210,64 @@ pub(super) fn string_attr(
         })
 }
 
-/// Resolve the author id from an article's relationships, honouring lid -> id mapping.
-pub(super) fn resolve_author_id(
-    resource: &Resource,
-    lid_map: &HashMap<String, String>,
-) -> Result<String, JsonApiError> {
-    let identity = resource
-        .relationships
-        .get("author")
-        .and_then(|r| r.to_one_identity())
-        .ok_or_else(|| {
-            JsonApiError::unprocessable_with_pointer(
-                "/data/relationships/author",
-                "article requires an `author` to-one relationship",
-            )
-        })?;
-
-    match identity {
-        Identity::Id(id) => Ok(id.clone()),
-        Identity::Lid(lid) => lid_map.get(lid).cloned().ok_or_else(|| {
-            JsonApiError::unprocessable_with_pointer(
-                "/data/relationships/author/data/lid",
-                format!(
-                    "unresolved author lid `{lid}`; \
-                     ensure the corresponding `add` operation appears earlier in the request"
-                ),
-            )
-        }),
-        _ => Err(JsonApiError::unprocessable_with_pointer(
-            "/data/relationships/author/data",
-            "author identity must be an id or lid",
-        )),
+/// Read an optional string attribute as a tri-state [`Field`]. A value that is
+/// not a string counts as `Null`, so the field rules reject it.
+fn field_attr(attrs: &Value, key: &str) -> Field<String> {
+    match attrs.get(key) {
+        None => Field::Absent,
+        Some(Value::String(s)) => Field::Set(s.clone()),
+        Some(_) => Field::Null,
     }
 }
 
-/// Resolve the target id from an `OperationRef`, checking both `id` and `lid`.
-pub(super) fn resolve_target_id(
-    op_ref: &OperationRef,
-    lid_map: &HashMap<String, String>,
+/// Resolve the author id from an article's relationships, honouring lid -> id mapping.
+pub(super) fn resolve_author_id(
+    resource: &Resource,
+    lid_map: &LidMap,
 ) -> Result<String, JsonApiError> {
-    match &op_ref.identity {
-        Identity::Id(id) => Ok(id.clone()),
-        Identity::Lid(lid) => lid_map.get(lid).cloned().ok_or_else(|| {
-            // validate_lid_refs should have caught forward references, but
-            // a lid that was introduced as an add but we can't resolve still
-            // needs a clear message.
-            JsonApiError::unprocessable(format!(
-                "lid `{lid}` in target ref could not be resolved to a server id"
-            ))
-        }),
-        _ => Err(JsonApiError::unprocessable(
-            "target ref identity must be an id or lid",
-        )),
+    let identifier = match resource
+        .relationships
+        .get("author")
+        .and_then(|r| r.data.as_ref())
+    {
+        Some(RelationshipData::ToOne(Some(rid))) => rid,
+        _ => {
+            return Err(JsonApiError::unprocessable_with_pointer(
+                "/data/relationships/author",
+                "article requires an `author` to-one relationship",
+            ));
+        }
+    };
+
+    // As `POST /articles`: `LidMap::resolve` returns an `id` whatever its
+    // type, so check the linkage names an author first. The pointers are
+    // relative to the operation; the dispatcher scopes them.
+    if identifier.r#type != "authors" {
+        return Err(JsonApiError::from_api_error(
+            with_status(StatusCode::CONFLICT)
+                .pointer("/data/relationships/author/data/type")
+                .detail(format!(
+                    "relationship linkage type \"{}\" does not match the expected type \"authors\"",
+                    identifier.r#type
+                )),
+        ));
     }
+    lid_map
+        .resolve(identifier)
+        .map_err(|e| JsonApiError::from(Box::new(e.pointer("/data/relationships/author/data/lid"))))
 }
 
 /// Validate a client-supplied resource type string as a JSON:API member name.
 /// Returns 400 when the name is syntactically invalid — distinct from the 422
-/// returned for a valid-but-unsupported type.
-pub(super) fn validate_resource_type(type_str: &str, idx: usize) -> Result<(), JsonApiError> {
+/// returned for a valid-but-unsupported type. `pointer` is the operation-relative
+/// location of the checked member (`/data/type` or `/ref/type`).
+pub(super) fn validate_resource_type(type_str: &str, pointer: &str) -> Result<(), JsonApiError> {
     jsonapi_core::validate_member_name(type_str).map_err(|_| {
         JsonApiError::from_api_error(
             with_status(StatusCode::BAD_REQUEST)
-                .pointer("/data/type")
-                .detail(format!(
-                    "operation {idx}: `{type_str}` is not a valid JSON:API member name"
-                )),
+                .pointer(pointer)
+                .detail(format!("`{type_str}` is not a valid JSON:API member name")),
         )
     })?;
     Ok(())
-}
-
-/// Map a sqlx error to a JSON:API error: `RowNotFound` → 404, all others → 500.
-pub(super) fn sqlx_err(e: sqlx::Error) -> JsonApiError {
-    JsonApiError::from(e)
 }
