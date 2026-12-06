@@ -100,7 +100,8 @@ impl ContentTypeLayer {
 
     /// Advertise the extension URIs this server supports. A request whose
     /// `Content-Type` carries an `ext` URI not listed here is rejected with
-    /// `415` (JSON:API 1.1). With none advertised, any `ext` is rejected.
+    /// `415` (JSON:API 1.1). With none advertised, any `ext` is rejected. Also
+    /// enforced on DELETE when it carries a JSON:API `Content-Type`.
     #[must_use]
     pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.ext.extend(uris.into_iter().map(Into::into));
@@ -289,7 +290,9 @@ impl JsonApiLayer {
     /// Advertise the extension URIs this server supports. They feed both the
     /// `Accept` negotiation and the `Content-Type` check: a request whose
     /// `Content-Type` carries an `ext` URI not listed here gets `415`. A server
-    /// handling atomic operations must advertise `ATOMIC_EXT_URI` here.
+    /// handling atomic operations must advertise `ATOMIC_EXT_URI` here. The
+    /// `Content-Type` rule also applies to DELETE when it carries a JSON:API
+    /// `Content-Type`.
     #[must_use]
     pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.ext.extend(uris.into_iter().map(Into::into));
@@ -437,16 +440,22 @@ where
         let vary_accept = guard.accept.is_some();
 
         Box::pin(async move {
-            // Content-Type describes a request body, so only enforce it for
-            // body-bearing methods; a GET/DELETE without a body must not 415.
-            if let Some(server_ext) = &guard.content_type_ext
-                && request_carries_body(req.method())
-                && let Err(err) = {
-                    let server_ext: Vec<&str> = server_ext.iter().map(String::as_str).collect();
-                    check_content_type_with_ext(req.headers(), &server_ext)
+            // Content-Type describes a request body: POST/PUT/PATCH get the
+            // full check, DELETE only the ext rule and only when it carries a
+            // JSON:API Content-Type, and everything else is skipped.
+            if let Some(server_ext) = &guard.content_type_ext {
+                let server_ext: Vec<&str> = server_ext.iter().map(String::as_str).collect();
+                let result = match ext_check_applies(req.method(), req.headers()) {
+                    // For DELETE the media type already parsed, so only the
+                    // ext rule can fail here.
+                    ExtCheck::Full | ExtCheck::ExtOnly => {
+                        check_content_type_with_ext(req.headers(), &server_ext).map(drop)
+                    }
+                    ExtCheck::Skip => Ok(()),
+                };
+                if let Err(err) = result {
+                    return Ok(reject(&err, vary_accept));
                 }
-            {
-                return Ok(reject(&err, vary_accept));
             }
 
             let mut negotiated = None;
@@ -508,13 +517,30 @@ where
 
 // --- Body helpers --------------------------------------------------------
 
-/// Whether a request method typically carries a body whose `Content-Type`
-/// should be validated.
-fn request_carries_body(method: &http::Method) -> bool {
-    matches!(
+/// How much of the `Content-Type` check applies to a request.
+enum ExtCheck {
+    /// POST/PUT/PATCH: the media type and its `ext` parameter.
+    Full,
+    /// DELETE carrying a JSON:API `Content-Type`: only the `ext` rule.
+    ExtOnly,
+    /// Everything else.
+    Skip,
+}
+
+fn ext_check_applies(method: &http::Method, headers: &http::HeaderMap) -> ExtCheck {
+    if matches!(
         *method,
         http::Method::POST | http::Method::PUT | http::Method::PATCH
-    )
+    ) {
+        ExtCheck::Full
+    } else if *method == http::Method::DELETE
+        && headers.contains_key(header::CONTENT_TYPE)
+        && crate::request::check_content_type(headers).is_ok()
+    {
+        ExtCheck::ExtOnly
+    } else {
+        ExtCheck::Skip
+    }
 }
 
 /// Build a rejection response, boxing its `Bytes` body into [`ResponseBody`].
@@ -786,7 +812,7 @@ mod tests {
     #[test]
     fn content_type_layer_enforces_on_put_and_patch() {
         pollster::block_on(async {
-            // request_carries_body covers POST/PUT/PATCH; guard each here.
+            // The full check covers POST/PUT/PATCH; guard each here.
             for method in ["PUT", "PATCH"] {
                 let svc = ContentTypeLayer::new().layer(ok_service!());
                 let req = request_with(method, &[(header::CONTENT_TYPE, "application/json")]);
@@ -1107,24 +1133,99 @@ mod tests {
         };
     }
 
+    const CT_UNKNOWN_EXT: &str = r#"application/vnd.api+json; ext="https://example.com/unknown""#;
+
+    async fn status_for_ct(method: &str, content_type: Option<&str>) -> StatusCode {
+        let headers: Vec<(header::HeaderName, &str)> = content_type
+            .map(|ct| (header::CONTENT_TYPE, ct))
+            .into_iter()
+            .collect();
+        ContentTypeLayer::new()
+            .ext(["https://a"])
+            .layer(ok_service!())
+            .oneshot(request_to(method, "/articles/1", &headers))
+            .await
+            .unwrap()
+            .status()
+    }
+
     #[test]
-    fn content_type_layer_skips_ext_check_for_bodiless_requests() {
+    fn content_type_layer_skips_ext_check_for_get_and_bodiless_delete() {
         pollster::block_on(async {
-            for method in ["GET", "DELETE"] {
-                let res = ContentTypeLayer::new()
-                    .layer(ok_service!())
-                    .oneshot(request_to(
-                        method,
-                        "/articles/1",
-                        &[(
-                            header::CONTENT_TYPE,
-                            r#"application/vnd.api+json; ext="https://jsonapi.org/ext/atomic""#,
-                        )],
-                    ))
-                    .await
-                    .unwrap();
-                assert_eq!(res.status(), StatusCode::OK, "method {method}");
-            }
+            // GET never carries a body, so its Content-Type is not checked.
+            assert_eq!(
+                status_for_ct("GET", Some(CT_UNKNOWN_EXT)).await,
+                StatusCode::OK
+            );
+            // DELETE without a Content-Type has no body to check.
+            assert_eq!(status_for_ct("DELETE", None).await, StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn delete_with_unknown_ext_is_415() {
+        pollster::block_on(async {
+            assert_eq!(
+                status_for_ct("DELETE", Some(CT_UNKNOWN_EXT)).await,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE
+            );
+            // An advertised ext passes.
+            let res = ContentTypeLayer::new()
+                .ext(["https://example.com/unknown"])
+                .layer(ok_service!())
+                .oneshot(request_to(
+                    "DELETE",
+                    "/articles/1",
+                    &[(header::CONTENT_TYPE, CT_UNKNOWN_EXT)],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn delete_with_plain_non_jsonapi_content_type_passes() {
+        pollster::block_on(async {
+            assert_eq!(
+                status_for_ct("DELETE", Some("text/plain")).await,
+                StatusCode::OK
+            );
+            assert_eq!(
+                status_for_ct("DELETE", Some(JSON_API_MEDIA_TYPE)).await,
+                StatusCode::OK
+            );
+        });
+    }
+
+    #[test]
+    fn delete_without_content_type_passes_ext_layer() {
+        pollster::block_on(async {
+            assert_eq!(status_for_ct("DELETE", None).await, StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn stamp_applies_to_non_explicit_error_responses() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(tower::service_fn(|_req: Request<Full<Bytes>>| async {
+                    let mut res = Response::new(Full::new(Bytes::from_static(b"{}")));
+                    *res.status_mut() = StatusCode::NOT_FOUND;
+                    res.headers_mut().insert(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static(JSON_API_MEDIA_TYPE),
+                    );
+                    Ok::<_, Infallible>(res)
+                }));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+            assert!(content_type_of(&res).contains(PROFILE));
         });
     }
 

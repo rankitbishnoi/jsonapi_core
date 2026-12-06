@@ -160,7 +160,8 @@ Changes for http `0.5.0`.
   to the atomic `Accept`. The new `check_content_type_with_ext(headers,
   server_ext)` is the check, `ContentTypeLayer::ext(..)` advertises the URIs,
   and `JsonApiLayer::ext(..)` now feeds both the `Accept` negotiation and the
-  `Content-Type` check. `check_content_type` is unchanged, and the body
+  `Content-Type` check, including DELETE with a JSON:API body.
+  `check_content_type` is unchanged, and the body
   extractors (`JsonApi<T>`, `JsonApiAtomic`) keep using it: the layer is where
   the rule is enforced. **Upgrading:** a router that serves Atomic Operations
   behind `JsonApiLayer::new()` (or `ContentTypeLayer::new()`) must advertise

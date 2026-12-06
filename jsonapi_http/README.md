@@ -19,7 +19,7 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 |--------|------|------|
 | `request` | `check_content_type` | Validate the request `Content-Type` is `application/vnd.api+json` (→ 415 / 400). |
 | `request` | `check_content_type_with_ext` | Like `check_content_type`, and also reject a `Content-Type` `ext` the server does not advertise (→ 415). |
-| `request` | `negotiate` | Negotiate a response media type from `Accept`: every requested `ext` must be advertised (else 406), requested `profile` URIs are intersected. |
+| `request` | `negotiate` | Negotiate a response media type from `Accept`: an entry asking for an unadvertised `ext` is not acceptable (406 if no other entry is), requested `profile` URIs are intersected. |
 | `request` | `parse_query` | Parse the URI query into a typed `jsonapi_core::Query`. |
 | `request` | `deserialize_body` | Deserialize collected body `Bytes` into a typed `Document<T>`, mapping failures to an `ApiError` with `source.pointer`. |
 | `response` | `document_response` / `json_api_response` | Serialize a `Document` into a JSON:API `http::Response` (200, or any status). |
