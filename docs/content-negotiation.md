@@ -20,6 +20,7 @@ this:
 ## Validating `Content-Type`
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 use jsonapi_core::validate_content_type;
 
 let mt = validate_content_type("application/vnd.api+json")?;
@@ -36,15 +37,34 @@ assert_eq!(mt.profile, vec!["https://example.com/p1".to_string()]);
 // Unknown parameter → 415:
 let err = validate_content_type("application/vnd.api+json; charset=utf-8");
 assert!(err.is_err());
+# Ok(())
+# }
 ```
 
 In a typical web framework:
 
 ```rust
+# use jsonapi_core::validate_content_type;
+# // A stand-in for your framework's header map and response types.
+# struct HeaderMap(std::collections::HashMap<&'static str, &'static str>);
+# impl HeaderMap {
+#     fn get(&self, name: &str) -> Option<&str> { self.0.get(name).copied() }
+# }
+# struct Response;
+# impl Response {
+#     fn status(_code: u16) -> Self { Response }
+#     fn ok() -> Self { Response }
+#     fn header(self, _name: &str, _value: String) -> Self { self }
+#     fn body(self, _body: String) -> Self { self }
+# }
+# fn build_response_body() -> String { String::new() }
+# fn handle(headers: &HeaderMap) -> Response {
 match validate_content_type(headers.get("content-type").unwrap_or("")) {
     Ok(_)  => { /* accept the request */ }
     Err(_) => return Response::status(415),
 }
+# Response::ok()
+# }
 ```
 
 `validate_content_type` accepts any `ext` URI: it parses, it does not know which
@@ -80,6 +100,7 @@ or a wildcard entry requests a plain response — the server's capabilities are
 NOT injected into the result.
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 use jsonapi_core::negotiate_accept;
 
 let response = negotiate_accept(
@@ -90,12 +111,16 @@ let response = negotiate_accept(
 
 println!("Content-Type: {}", response.to_header_value());
 // → application/vnd.api+json
+# Ok(())
+# }
 ```
 
 A client that explicitly requests an extension gets it back (when the server
 supports it), but a bare request yields a plain response:
 
 ```rust
+# use jsonapi_core::negotiate_accept;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 // Client requests ext1 explicitly → server returns it (server supports it):
 let mt = negotiate_accept(
     r#"application/vnd.api+json; ext="https://example.com/ext1""#,
@@ -107,16 +132,22 @@ assert_eq!(mt.ext, vec!["https://example.com/ext1".to_string()]);
 // Bare accept → plain response regardless of server capabilities:
 let mt = negotiate_accept("application/vnd.api+json", &["https://example.com/ext1"], &[])?;
 assert!(mt.ext.is_empty());
+# Ok(())
+# }
 ```
 
 Wildcards also yield a plain response, even when the server has capabilities:
 
 ```rust
+# use jsonapi_core::negotiate_accept;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 let response = negotiate_accept("*/*", &[], &[])?;
 assert_eq!(response.to_header_value(), "application/vnd.api+json");
 
 let mt = negotiate_accept("*/*", &["https://example.com/ext1"], &[])?;
 assert!(mt.ext.is_empty());
+# Ok(())
+# }
 ```
 
 An entry that asks for an `ext` the server does not advertise is not
@@ -124,6 +155,8 @@ acceptable, as JSON:API 1.1 requires. It is skipped like an entry with an
 unknown parameter, so a plain entry or a wildcard beside it still wins:
 
 ```rust
+# use jsonapi_core::negotiate_accept;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 // The only entry needs an extension the server lacks → 406.
 let err = negotiate_accept(
     r#"application/vnd.api+json; ext="https://example.com/unknown""#,
@@ -139,6 +172,8 @@ let mt = negotiate_accept(
     &[],
 )?;
 assert!(mt.ext.is_empty());
+# Ok(())
+# }
 ```
 
 Requested `profile` URIs the server does not advertise are dropped, because
@@ -161,6 +196,8 @@ JSON:API instance in `Accept` carries unknown parameters or an unsupported
   entry wins over a wildcard, then document order is used as a tiebreaker.
 
 ```rust
+# use jsonapi_core::negotiate_accept;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 // Higher q wins — ext1 entry at q=0.9 beats plain at q=0.5:
 let mt = negotiate_accept(
     r#"application/vnd.api+json; ext="https://example.com/ext1"; q=0.9, application/vnd.api+json; q=0.5"#,
@@ -172,6 +209,8 @@ assert_eq!(mt.ext, vec!["https://example.com/ext1".to_string()]);
 // q=0 means not acceptable — returns an error:
 let err = negotiate_accept("application/vnd.api+json; q=0", &[], &[]);
 assert!(err.is_err());
+# Ok(())
+# }
 ```
 
 ## Constructing media types
@@ -188,13 +227,15 @@ let mt = JsonApiMediaType::plain();
 let mt = JsonApiMediaType::with_ext(["https://jsonapi.org/ext/atomic"]);
 ```
 
-For full control, build the struct directly and then `to_header_value()`:
+For full control, start from `JsonApiMediaType::plain()`, set the public `ext`
+and `profile` fields (the struct is `#[non_exhaustive]`, so a struct literal
+does not compile outside the crate), then call `to_header_value()`:
 
 ```rust
-let mt = JsonApiMediaType {
-    ext: vec!["https://example.com/ext1".into()],
-    profile: vec!["https://example.com/p1".into()],
-};
+# use jsonapi_core::JsonApiMediaType;
+let mut mt = JsonApiMediaType::plain();
+mt.ext = vec!["https://example.com/ext1".into()];
+mt.profile = vec!["https://example.com/p1".into()];
 let header = mt.to_header_value();
 // → application/vnd.api+json; ext="https://example.com/ext1"; profile="https://example.com/p1"
 ```
@@ -205,6 +246,8 @@ let header = mt.to_header_value();
 are all present in another's:
 
 ```rust
+# use jsonapi_core::JsonApiMediaType;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 let server = JsonApiMediaType::parse(
     r#"application/vnd.api+json; ext="https://example.com/ext1 https://example.com/ext2""#,
 )?;
@@ -214,6 +257,8 @@ let client = JsonApiMediaType::parse(
 
 assert!(client.is_compatible_with(&server));   // client wants ext1 — server has it
 assert!(!server.is_compatible_with(&client));  // server has more than client offered
+# Ok(())
+# }
 ```
 
 ## Putting it together
@@ -221,6 +266,19 @@ assert!(!server.is_compatible_with(&client));  // server has more than client of
 A handler skeleton:
 
 ```rust
+# // A stand-in for your framework's header map and response types.
+# struct HeaderMap(std::collections::HashMap<&'static str, &'static str>);
+# impl HeaderMap {
+#     fn get(&self, name: &str) -> Option<&str> { self.0.get(name).copied() }
+# }
+# struct Response;
+# impl Response {
+#     fn status(_code: u16) -> Self { Response }
+#     fn ok() -> Self { Response }
+#     fn header(self, _name: &str, _value: String) -> Self { self }
+#     fn body(self, _body: String) -> Self { self }
+# }
+# fn build_response_body() -> String { String::new() }
 use jsonapi_core::{JsonApiMediaType, negotiate_accept, validate_content_type};
 
 fn handle_request(headers: &HeaderMap, body: &[u8]) -> Response {

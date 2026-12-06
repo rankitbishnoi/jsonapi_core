@@ -87,6 +87,7 @@ For non-standard parameters that aren't in the JSON:API spec (API keys,
 implementation-specific filters), use `param`:
 
 ```rust
+# use jsonapi_core::QueryBuilder;
 let qs = QueryBuilder::new()
     .param("api_key", "abc123")
     .include(&["author"])

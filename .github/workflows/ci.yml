@@ -67,6 +67,12 @@ jobs:
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test --workspace --all-features --verbose
+      # The guide's Rust blocks (docs/*.md), compiled and run through the
+      # acceptance crate's doctest harness. `cargo test --workspace` runs them
+      # too; this step names the gate.
+      - name: Test the guide's examples
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        run: cargo test -p acceptance --doc --verbose
       - name: Test jsonapi_axum without debug-errors (sqlx no-leak tests)
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}

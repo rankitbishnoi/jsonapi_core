@@ -36,6 +36,7 @@ let header_value = mt.to_header_value();
 ## The request envelope
 
 ```rust
+# use jsonapi_core::atomic::AtomicOperation;
 pub struct AtomicRequest {
     pub operations: Vec<AtomicOperation>,
 }
@@ -53,6 +54,8 @@ introduced by earlier `add` ops.
 ## The `AtomicOperation` enum
 
 ```rust
+# use jsonapi_core::atomic::OperationTarget;
+# use jsonapi_core::{PrimaryData, Resource};
 pub enum AtomicOperation {
     Add    { target: OperationTarget, data: PrimaryData<Resource> },
     Update { target: OperationTarget, data: PrimaryData<Resource> },
@@ -65,6 +68,7 @@ Tagged on the wire by `op` (`"add"`, `"update"`, `"remove"`).
 `OperationTarget` describes *where* the operation applies:
 
 ```rust
+# use jsonapi_core::atomic::OperationRef;
 #[non_exhaustive]
 pub struct OperationTarget {
     pub r#ref: Option<OperationRef>,
@@ -140,7 +144,12 @@ let req = AtomicRequest::new(vec![
 Before sending — or after receiving — call `validate_lid_refs`:
 
 ```rust
+# use jsonapi_core::atomic::AtomicRequest;
+# fn main() -> Result<(), jsonapi_core::Error> {
+# let req = AtomicRequest::new(vec![]);
 req.validate_lid_refs()?;
+# Ok(())
+# }
 ```
 
 This single check catches:
@@ -164,7 +173,11 @@ is opt-in and explicit.
 ## Serializing
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let req = jsonapi_core::atomic::AtomicRequest::new(vec![]);
 let body = serde_json::to_string_pretty(&req)?;
+# Ok(())
+# }
 ```
 
 The output uses the `atomic:operations` key (per spec):
@@ -184,6 +197,7 @@ The output uses the `atomic:operations` key (per spec):
 ## The response envelope
 
 ```rust
+# use jsonapi_core::{JsonApiObject, Links, Meta, PrimaryData, Resource};
 pub struct AtomicResponse {
     pub results: Vec<AtomicResult>,    // serialized as "atomic:results"
     pub jsonapi: Option<JsonApiObject>,
@@ -202,8 +216,14 @@ pub struct AtomicResult {
 produces an empty `AtomicResult` (`{}`).
 
 ```rust
+# use jsonapi_core::atomic::{AtomicRequest, AtomicResponse};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let req = AtomicRequest::new(vec![]);
+# let body = r#"{"atomic:results": []}"#;
 let resp: AtomicResponse = serde_json::from_str(&body)?;
 assert_eq!(resp.results.len(), req.operations.len());
+# Ok(())
+# }
 ```
 
 ## Putting it together (request flow)

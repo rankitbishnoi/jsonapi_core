@@ -38,6 +38,16 @@ Semantics:
 filter. Use it when you're producing a response from a typed value:
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     body: String,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let article = Article { id: "1".into(), title: "Hello".into(), body: "...".into() };
 use jsonapi_core::{FieldsetConfig, SparseSerializer};
 
 let config = FieldsetConfig::new().fields("articles", &["title"]);
@@ -45,6 +55,8 @@ let json = serde_json::to_value(SparseSerializer::new(&article, &config))?;
 
 assert_eq!(json["attributes"]["title"], "Hello");
 assert!(json["attributes"].get("body").is_none());
+# Ok(())
+# }
 ```
 
 The `SparseSerializer` itself implements `Serialize`, so it composes with

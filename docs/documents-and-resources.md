@@ -13,6 +13,7 @@ defaults to the dynamic [`Resource`], because a compound document's `included`
 array is usually heterogeneous:
 
 ```rust
+# use jsonapi_core::{ApiError, JsonApiObject, Links, Meta, PrimaryData, Resource};
 pub enum Document<P, I = Resource> {
     Data {
         data: PrimaryData<P>,
@@ -77,6 +78,8 @@ rarely name it explicitly.
 a `serde_json::Value` and relationships as a `BTreeMap`:
 
 ```rust
+# use std::collections::BTreeMap;
+# use jsonapi_core::{Links, Meta, ResourceRelationship};
 pub struct Resource {
     pub r#type: String,
     pub id: Option<String>,
@@ -108,6 +111,8 @@ if let Document::Data { data: PrimaryData::Single(widget), .. } = &doc {
 Every typed resource implements `ResourceObject`:
 
 ```rust
+# use serde::{Deserialize, Serialize};
+# use jsonapi_core::TypeInfo;
 pub trait ResourceObject: Serialize + for<'de> Deserialize<'de> {
     fn resource_type(&self) -> &str;
     fn resource_id(&self) -> Option<&str>;
@@ -124,6 +129,13 @@ impl is supported and described in the [Derive Macro Reference](./derive-macro-r
 ## Building a successful document
 
 ```rust
+# #[derive(jsonapi_core::JsonApi)]
+# #[jsonapi(type = "things")]
+# struct MyType {
+#     #[jsonapi(id)]
+#     id: String,
+# }
+# let my_value = MyType { id: "1".into() };
 use jsonapi_core::{Document, PrimaryData};
 
 let doc: Document<MyType> = Document::Data {

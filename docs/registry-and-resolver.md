@@ -21,10 +21,24 @@ Plus one recursive operation:
 In the common case, you get a registry from `Document::registry()`:
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
 use jsonapi_core::{Document, Resource};
 
 let doc: Document<Resource> = serde_json::from_str(json)?;
 let registry = doc.registry()?;
+# Ok(())
+# }
 ```
 
 `registry()` returns `Result<Registry>` because building the registry involves
@@ -35,10 +49,14 @@ You can also build a registry directly from any slice that implements
 `ResourceObject`:
 
 ```rust
+# use jsonapi_core::Resource;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
 use jsonapi_core::Registry;
 
-let included: Vec<Resource> = /* ... */;
+let included: Vec<Resource> = vec![/* ... */];
 let registry = Registry::from_included(&included)?;
+# Ok(())
+# }
 ```
 
 ## Typed lookups by relationship
@@ -47,13 +65,109 @@ If you have a derived struct, the relationship field carries the target type as 
 phantom — so `get` infers the return type:
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
 let author: Person = registry.get(&article.author)?;
+# Ok(())
+# }
 ```
 
 For a to-many relationship:
 
 ```rust
-let comments: Vec<Comment> = registry.get_many(&article.comments_field)?;
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
+let comments: Vec<Comment> = registry.get_many(&article.comments)?;
+# Ok(())
+# }
 ```
 
 `get` and `get_many` both error with:
@@ -71,13 +185,109 @@ When you don't have a typed `Relationship<T>` (e.g. you're working with the
 dynamic `Resource`):
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
 let author: Person = registry.get_by_id("people", "9")?;
+# Ok(())
+# }
 ```
 
 The turbofish form is also handy when the type isn't inferable:
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
 let author = registry.get_by_id::<Person>("people", "9")?;
+# Ok(())
+# }
 ```
 
 ## Bulk fetches
@@ -87,7 +297,55 @@ deserializes as `T`. Resources of the same wire type that fail to deserialize
 as `T` are silently omitted:
 
 ```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+#     #[jsonapi(relationship, type = "comments")]
+#     comments: Relationship<Comment>,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
+# #[derive(Debug, Clone, PartialEq, JsonApi)]
+# #[jsonapi(type = "comments")]
+# struct Comment {
+#     #[jsonapi(id)]
+#     id: String,
+#     body: String,
+#     #[jsonapi(relationship, type = "people")]
+#     author: Relationship<Person>,
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
+# let doc: jsonapi_core::Document<Article> = serde_json::from_str(json)?;
+# let article = match &doc {
+#     jsonapi_core::Document::Data { data: jsonapi_core::PrimaryData::Single(a), .. } => (**a).clone(),
+#     _ => unreachable!(),
+# };
+# let registry = doc.registry()?;
 let everyone: Vec<Person> = registry.get_all("people");
+# Ok(())
+# }
 ```
 
 This is intentional. The registry stores values as `serde_json::Value` and
@@ -102,6 +360,18 @@ with the resolved related resource (recursively), and the JSON:API envelope is
 stripped.
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let json = r#"{
+#   "data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+#     "relationships": {
+#       "author": {"data": {"type": "people", "id": "9"}},
+#       "comments": {"data": [{"type": "comments", "id": "5"}]}}},
+#   "included": [
+#     {"type": "people", "id": "9", "attributes": {"name": "Dan"}},
+#     {"type": "comments", "id": "5", "attributes": {"body": "First"},
+#      "relationships": {"author": {"data": {"type": "people", "id": "9"}}}}
+#   ]
+# }"#;
 use jsonapi_core::{Document, ResolveConfig, Resource};
 
 let doc: Document<Resource> = serde_json::from_str(json)?;
@@ -112,6 +382,8 @@ let data = &value["data"];
 let flat = registry.resolve(data, &ResolveConfig::default());
 assert_eq!(flat["title"], "Hello");
 assert_eq!(flat["author"]["name"], "Dan");
+# Ok(())
+# }
 ```
 
 Behaviour to be aware of:
@@ -150,9 +422,15 @@ let json = r#"{
 let doc: Document<Resource> = serde_json::from_str(json).unwrap();
 let registry = doc.registry().unwrap();
 
-// (a) Typed lookup:
-#[derive(serde::Deserialize)]
-struct Person { name: String }
+// (a) Typed lookup (the stored value is a whole resource, so the target type
+// is a `#[derive(JsonApi)]` struct, not a plain serde struct):
+#[derive(jsonapi_core::JsonApi)]
+#[jsonapi(type = "people")]
+struct Person {
+    #[jsonapi(id)]
+    id: String,
+    name: String,
+}
 
 let person: Person = registry.get_by_id("people", "9").unwrap();
 assert_eq!(person.name, "Dan");

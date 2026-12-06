@@ -25,6 +25,13 @@ pollster = "0.4"
 anyhow = "1"
 sqlx = { version = "0.9", default-features = false }
 validator = { version = "0.20", features = ["derive"] }
+# The book doctest harness (src/lib.rs) compiles the guide's examples, which
+# use these crates directly.
+jsonapi_core = { path = "../jsonapi_core", features = ["derive", "atomic-ops"] }
+jsonapi_http = { path = "../jsonapi_http", features = ["atomic-ops"] }
+jsonapi_openapi = { path = "../jsonapi_openapi", features = ["atomic-ops"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+http = "1"
 
 [lints]
 workspace = true

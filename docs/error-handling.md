@@ -17,6 +17,7 @@ This chapter covers both.
 ## `jsonapi_core::Error`
 
 ```rust
+# use jsonapi_core::Cardinality;
 #[non_exhaustive]
 pub enum Error {
     Json(serde_json::Error),
@@ -167,6 +168,7 @@ fn map_to_http_status(err: &Error) -> u16 {
 `ApiError` mirrors the spec's [error object](https://jsonapi.org/format/#error-objects):
 
 ```rust
+# use jsonapi_core::{ErrorLinks, ErrorSource, Meta};
 pub struct ApiError {
     pub id: Option<String>,
     pub links: Option<ErrorLinks>,
@@ -194,6 +196,8 @@ let err = ApiError::new()
 Wrap one or more in `Document::Errors`:
 
 ```rust
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let err = jsonapi_core::ApiError::new();
 use jsonapi_core::{Document, Resource};
 
 let doc: Document<Resource> = Document::Errors {
@@ -203,6 +207,8 @@ let doc: Document<Resource> = Document::Errors {
     links: None,
 };
 let body = serde_json::to_string(&doc)?;
+# Ok(())
+# }
 ```
 
 ## A typical translation layer

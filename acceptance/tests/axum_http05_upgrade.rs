@@ -504,7 +504,11 @@ fn unadvertised_non_atomic_ext_is_415_on_post_and_delete() {
                 .unwrap()
         };
         let (status, _, doc) = pollster::block_on(send(router(JsonApiLayer::new()), request()));
-        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method}: {doc}");
+        assert_eq!(
+            status,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "{method}: {doc}"
+        );
         // Advertising the extension admits it.
         let advertised = JsonApiLayer::new().ext(["https://example.com/ext/version"]);
         let (status, _, doc) = pollster::block_on(send(router(advertised), request()));

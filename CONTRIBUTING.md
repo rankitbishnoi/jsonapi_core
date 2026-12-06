@@ -53,6 +53,8 @@ cargo audit --deny warnings
 
 # The guide under docs/ (mdbook and mdbook-linkcheck)
 mdbook-linkcheck --standalone docs && mdbook build docs
+# The guide's Rust blocks, compiled as doctests of the acceptance crate
+cargo test -p acceptance --doc
 ```
 
 The `sqlx` line runs without `debug-errors` so the no-leak tests are
