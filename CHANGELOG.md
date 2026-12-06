@@ -76,8 +76,6 @@ Changes for core `1.1.0`.
 
 ### Upgrading from core 1.0
 
-The http 0.5 Upgrading list repeats the 406 note on purpose, for http users.
-
 - `negotiate_accept` answers 406 when every JSON:API `Accept` entry asks for an
   unadvertised `ext`. Advertise every `ext` your clients request on
   `AcceptLayer` / `JsonApiLayer`, atomic included. An atomic server behind
@@ -178,12 +176,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   server_ext)` is the check, `ContentTypeLayer::ext(..)` advertises the URIs,
   and `JsonApiLayer::ext(..)` now feeds both the `Accept` negotiation and the
   `Content-Type` check, including DELETE with a JSON:API body.
-  `check_content_type` is unchanged, and the body
-  extractors (`JsonApi<T>`, `JsonApiAtomic`) keep using it: the layer is where
-  the rule is enforced. **Upgrading:** a router that serves Atomic Operations
-  behind `JsonApiLayer::new()` (or `ContentTypeLayer::new()`) must advertise
-  the extension with `.ext([ATOMIC_EXT_URI])`
-  (`jsonapi_core::atomic::ATOMIC_EXT_URI`).
+  `check_content_type` is unchanged, and the body extractors (`JsonApi<T>`,
+  `JsonApiAtomic`) keep using it: the layer is where the rule is enforced. See
+  Upgrading for atomic servers.
 - **`jsonapi_http`: an unknown include path names the `include` parameter.** It
   still answers `400`, now with `source.parameter: "include"` (it had no
   `source`), matching `IncludeLimitLayer`.
@@ -411,6 +406,10 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
 - With feature `testing`, `assert_json_api_content_type` no longer accepts a
   `Content-Type` that merely starts with `application/vnd.api+json` (such as
   `application/vnd.api+jsonx`).
+- Any `ext` URI in a request `Content-Type` that the layer does not advertise
+  is now `415`, on `POST` / `PUT` / `PATCH` and on a `DELETE` with a JSON:API
+  `Content-Type`. List every extension you accept with `.ext([..])` on
+  `JsonApiLayer` or `ContentTypeLayer`.
 - Atomic Operations servers: advertise the extension with
   `.ext([ATOMIC_EXT_URI])` on `JsonApiLayer` (or on both `AcceptLayer` and
   `ContentTypeLayer`). Without it, core `1.1` answers `406` to
@@ -419,9 +418,6 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   applies to http 0.4 apps once `cargo update` pulls in core `1.1.0`; the same
   `.ext([ATOMIC_EXT_URI])` on `AcceptLayer` / `JsonApiLayer` fixes it there.
   This note repeats the core one on purpose, for http users.
-- Atomic requests over 100 operations are now 413; raise with
-  `JsonApiAtomic<N>` (or call `deserialize_atomic_body_with_limit` with your
-  own cap).
 - An unknown include path's `400` now carries `source.parameter: "include"`.
   Update clients and tests that expected no `source`.
 - `NormalizeErrorsLayer` now keeps the inner response's non-representation

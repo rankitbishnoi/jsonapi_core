@@ -445,3 +445,69 @@ fn validate_lid_refs_rejects_wrong_type_ref() {
     assert!(parse("articles").validate_lid_refs().is_ok());
     assert!(parse("people").validate_lid_refs().is_err());
 }
+
+#[test]
+fn normalize_rewrites_lookalike_and_passes_upper_case_through() {
+    async fn lookalike() -> Response {
+        (
+            StatusCode::CONFLICT,
+            [(header::CONTENT_TYPE, "application/vnd.api+jsonx")],
+            "taken",
+        )
+            .into_response()
+    }
+    async fn upper() -> Response {
+        (
+            StatusCode::CONFLICT,
+            [(header::CONTENT_TYPE, "APPLICATION/VND.API+JSON")],
+            r#"{"errors":[{"status":"409","title":"mine"}]}"#,
+        )
+            .into_response()
+    }
+    let router = || {
+        Router::new()
+            .route("/lookalike", get(lookalike))
+            .route("/upper", get(upper))
+            .layer(NormalizeErrorsLayer::new())
+    };
+    let (status, headers, doc) = get_json(router(), "/lookalike");
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/vnd.api+json");
+    assert_eq!(doc["errors"][0]["detail"], "taken", "{doc}");
+
+    let (status, headers, doc) = get_json(router(), "/upper");
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(headers[header::CONTENT_TYPE], "APPLICATION/VND.API+JSON");
+    assert_eq!(doc["errors"][0]["title"], "mine", "{doc}");
+}
+
+#[test]
+fn unadvertised_non_atomic_ext_is_415_on_post_and_delete() {
+    async fn gone() -> StatusCode {
+        StatusCode::NO_CONTENT
+    }
+    let router = |layer: JsonApiLayer| {
+        Router::new()
+            .route("/articles", post(write).delete(gone))
+            .layer(layer)
+    };
+    let ext = r#"application/vnd.api+json; ext="https://example.com/ext/version""#;
+    for method in ["POST", "DELETE"] {
+        let request = || {
+            Request::builder()
+                .method(method)
+                .uri("/articles")
+                .header(header::CONTENT_TYPE, ext)
+                .body(Body::from(
+                    r#"{"data":{"type":"articles","id":"1","attributes":{"title":"t"}}}"#,
+                ))
+                .unwrap()
+        };
+        let (status, _, doc) = pollster::block_on(send(router(JsonApiLayer::new()), request()));
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method}: {doc}");
+        // Advertising the extension admits it.
+        let advertised = JsonApiLayer::new().ext(["https://example.com/ext/version"]);
+        let (status, _, doc) = pollster::block_on(send(router(advertised), request()));
+        assert!(status.is_success(), "{method}: {status} {doc}");
+    }
+}
