@@ -11,6 +11,8 @@
 /// `#[sort(case = "snake_case")]` on the enum to change it.
 ///
 /// ```
+/// # #[cfg(feature = "derive")]
+/// # fn main() -> Result<(), jsonapi_core::Error> {
 /// use jsonapi_core::{Query, SortDir, SortKey};
 ///
 /// #[derive(SortKey, Debug, PartialEq)]
@@ -26,7 +28,10 @@
 ///     vec![(ArticleSort::CreatedAt, SortDir::Desc), (ArticleSort::Title, SortDir::Asc)]
 /// );
 /// assert_eq!(ArticleSort::fields(), &["createdAt", "title"]);
-/// # Ok::<(), jsonapi_core::Error>(())
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "derive"))]
+/// # fn main() {}
 /// ```
 pub trait SortKey: Sized {
     /// Map a wire field name (without the leading `-`) to a key.
