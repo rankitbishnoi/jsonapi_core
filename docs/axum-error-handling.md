@@ -128,7 +128,7 @@ found and still becomes a `500`: the outer error type decides.
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `409` (`SqlxResultExt::fk_as_not_found` turns it into `404`), not-null / check violation → `422`, else `500`. |
-| `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |
+| `debug-errors` | Include the raw `detail` in an `internal` `500`, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (local debugging only). |
 
 ```toml
 jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
@@ -168,16 +168,27 @@ article.validate()
 
 `NormalizeErrorsLayer` rewrites any `>= 400` response whose `Content-Type` is not
 `application/vnd.api+json` into a JSON:API error document with the same status.
-Responses that are already JSON:API pass through untouched.
+Responses that are already JSON:API (that media type exactly, optionally followed
+by parameters such as `ext`) pass through untouched. A lookalike such as
+`application/vnd.api+jsonx` is rewritten.
 
 - **Headers.** The rewritten response keeps the inner response's headers, such as
-  `Retry-After`, `Allow`, `WWW-Authenticate` and `X-RateLimit-*`. It drops the
-  ones that describe the old body: every `Content-*` header, `Transfer-Encoding`,
-  `ETag` and `Last-Modified`. `Content-Type` is always `application/vnd.api+json`.
-- **`detail`.** If the inner body is a JSON object with a string `message`, that
-  string is the `detail`. Any other body, including JSON with no string
-  `message`, becomes the trimmed body text. An empty or non-UTF-8 body gives no
-  `detail`.
+  `Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+  `Content-Security-Policy` and `Content-Security-Policy-Report-Only`. It drops
+  the ones that describe the old body: every other `Content-*` header,
+  `Transfer-Encoding`, `ETag` and `Last-Modified`. `Content-Type` is always
+  `application/vnd.api+json`.
+- **`detail` on a 4xx.** The layer reads at most 16 KiB of the inner body. If the
+  body is a JSON object with a non-blank string `message`, that string is the
+  `detail`. Any other body, including JSON with no non-blank string `message`,
+  becomes the trimmed body text. A body over 16 KiB, a body that fails while
+  streaming, and an empty or non-UTF-8 body give no `detail`.
+- **`detail` on a 5xx.** The layer does not read the body and sets no `detail`,
+  so internal text such as a SQL error is never echoed. With the `debug-errors`
+  feature on, a 5xx body becomes `detail` the same way as a 4xx; use that for
+  local debugging only.
+- **Slow bodies.** The layer has no timer. Wrap the app in tower-http's
+  `TimeoutLayer` to bound how long a slow inner body can hold the request.
 
 ## Correlation / request ids
 

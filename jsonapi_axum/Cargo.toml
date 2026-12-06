@@ -52,8 +52,9 @@ anyhow = ["dep:anyhow"]
 # `From<sqlx::Error> for JsonApiError`: unique/FK → 409, not-null/check → 422, RowNotFound → 404, else 500;
 # `SqlxResultExt::fk_as_not_found` maps FK → 404 for create/update handlers (G12).
 sqlx = ["dep:sqlx"]
-# Include the raw error text in an `internal` 500's `detail`. Off by default so
-# internal messages never leak to clients; enable only for local debugging.
+# Include the raw error text in an `internal` 500's `detail`, and let
+# NormalizeErrorsLayer fold a 5xx body into `detail`. Off by default so internal
+# messages never leak to clients; enable only for local debugging.
 debug-errors = []
 # Let `RequestIdLayer::generate` mint a UUID when no upstream request id exists (G13).
 uuid = ["dep:uuid"]

@@ -170,13 +170,20 @@ Changes for http `0.5.0`.
 - **`jsonapi_http`: an unknown include path names the `include` parameter.** It
   still answers `400`, now with `source.parameter: "include"` (it had no
   `source`), matching `IncludeLimitLayer`.
-- **`jsonapi_axum`: `NormalizeErrorsLayer` keeps the inner response's headers
-  and uses a JSON `message` as `detail`.** Headers such as `Retry-After`,
-  `Allow`, `WWW-Authenticate` and `X-RateLimit-*` are kept; the
-  representation headers (`Content-*`, `Transfer-Encoding`, `ETag`,
-  `Last-Modified`) are not. A JSON body's non-blank string `message` becomes
-  `detail` instead of the raw JSON text; a blank one falls back to the body
-  text.
+- **`jsonapi_axum`: `NormalizeErrorsLayer` keeps the inner response's headers,
+  uses a JSON `message` as `detail`, and no longer echoes 5xx bodies.** Headers
+  such as `Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+  `Content-Security-Policy` and `Content-Security-Policy-Report-Only` are kept;
+  the representation headers (other `Content-*`, `Transfer-Encoding`, `ETag`,
+  `Last-Modified`) are not. On a 4xx the layer reads at most 16 KiB of the
+  body: a JSON body's non-blank string `message` becomes `detail` instead of
+  the raw JSON text, a blank one falls back to the body text, and a body over
+  the cap or one that fails while streaming gives no `detail`. On a 5xx the
+  body is not read and there is no `detail` unless the `debug-errors` feature
+  is on. Only `application/vnd.api+json` exactly (optionally with parameters)
+  counts as already JSON:API, so a lookalike such as
+  `application/vnd.api+jsonx` is now rewritten. The layer has no timer; wrap
+  the app in tower-http's `TimeoutLayer` to bound slow bodies.
 
 ### Added
 
@@ -380,9 +387,13 @@ Changes for http `0.5.0`.
 - An unknown include path's `400` now carries `source.parameter: "include"`.
   Update clients and tests that expected no `source`.
 - `NormalizeErrorsLayer` now keeps the inner response's non-representation
-  headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*` and so
-  on), and a JSON body's string `message` becomes `detail` in place of the raw
-  JSON text. Update tests that matched the old header set or `detail`.
+  headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`, CSP
+  and so on), and a JSON body's string `message` becomes `detail` in place of
+  the raw JSON text. A 4xx body over 16 KiB gives no `detail`. Update tests
+  that matched the old header set or `detail`.
+- 5xx responses rewritten by `NormalizeErrorsLayer` no longer carry the inner
+  body text as `detail`. Enable `debug-errors` to get it back while debugging,
+  and log the inner error in your app instead.
 - `links_with_base` and `pagination_links_with_base` no longer double a mount
   prefix: when the path part of `base` is a whole-segment prefix of the request
   path, it is not repeated, so `https://h/api` with `/api/articles` gives

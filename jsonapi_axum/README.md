@@ -273,6 +273,22 @@ errors.push(with_status(unprocessable).pointer("/data/attributes/body").detail("
 let response: JsonApiError = errors.into(); // one 422 document, two members
 ```
 
+### Framework-generated errors
+
+`NormalizeErrorsLayer` rewrites any `>= 400` response whose `Content-Type` is not exactly
+`application/vnd.api+json` (parameters allowed) into a JSON:API error document with the same
+status, and `not_found` is a `Router::fallback` that answers `404` as one.
+
+- It keeps the inner headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
+  `Content-Security-Policy`, `Content-Security-Policy-Report-Only`) and drops the ones that
+  describe the old body: other `Content-*` headers, `Transfer-Encoding`, `ETag`, `Last-Modified`.
+- On a 4xx it reads at most 16 KiB of the body. A JSON object's non-blank string `message`
+  becomes `detail`; any other body becomes its trimmed text. A body over 16 KiB, a stream
+  error, or an empty or non-UTF-8 body gives no `detail`.
+- On a 5xx it does not read the body and sets no `detail`, unless the `debug-errors` feature
+  is on.
+- It has no timer; wrap the app in tower-http's `TimeoutLayer` to bound slow bodies.
+
 ### Correlation / request ids
 
 `RequestIdLayer` makes every error response traceable: it resolves a correlation id, echoes it
@@ -308,7 +324,7 @@ A handler can read the resolved id with the `RequestId` extractor.
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`; also `JsonApiValidated<T>`. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
-| `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
+| `debug-errors` | Include the raw `detail` in an `internal` `500`, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |
 | `atomic-ops` | Atomic Operations: the `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`, plus re-exports of `LidMap`, `deserialize_atomic_body` and `operation_pointer`. Enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |
 | `testing` | In-process test utilities (`jsonapi_axum::testing`) — request builder, `Router::send`, fluent response assertions. |

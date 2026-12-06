@@ -144,10 +144,13 @@ helpers make those spec-shaped too:
 - **`NormalizeErrorsLayer`** — rewrites any `>= 400` response whose
   `Content-Type` is not `application/vnd.api+json` into a JSON:API error
   document with the same status. It keeps the inner response's headers
-  (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`) except `Content-*`,
-  `Transfer-Encoding`, `ETag` and `Last-Modified`, and uses a JSON body's string
-  `message` as `detail` (any other body becomes its trimmed text). Responses that
-  are already JSON:API pass through untouched.
+  (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`, CSP) except the
+  other `Content-*` headers, `Transfer-Encoding`, `ETag` and `Last-Modified`. On a
+  4xx it reads at most 16 KiB of the body and uses a JSON body's non-blank string
+  `message` as `detail` (any other body becomes its trimmed text); a 5xx gets no
+  `detail` unless the `debug-errors` feature is on. Responses that are already
+  JSON:API pass through untouched. See
+  [Framework-generated errors](./axum-error-handling.md#framework-generated-errors).
 
 ```rust,ignore
 use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, not_found};
