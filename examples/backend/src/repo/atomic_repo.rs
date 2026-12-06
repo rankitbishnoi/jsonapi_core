@@ -106,6 +106,15 @@ pub async fn create_article(
 /// Update an article's `title` and/or `body` (both optional), refresh
 /// `updated_at`, and return the refreshed row. Returns `RowNotFound` when the
 /// article does not exist.
+/// `RowNotFound` when no article has `id`.
+pub async fn article_exists(conn: &mut SqliteConnection, id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM articles WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map(drop)
+}
+
 pub async fn update_article(
     conn: &mut SqliteConnection,
     id: &str,

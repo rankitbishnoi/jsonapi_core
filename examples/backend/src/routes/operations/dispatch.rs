@@ -153,6 +153,12 @@ pub(super) async fn update_article(
     resource: &Resource,
     id: &str,
 ) -> Result<AtomicResult, JsonApiError> {
+    // As `PATCH /articles/{id}`: a missing article is a 404 whatever the
+    // body holds, so look it up before checking the fields.
+    atomic_repo::article_exists(tx, id)
+        .await
+        .map_err(missing("article", id))?;
+
     let title = field_attr(&resource.attributes, "title");
     let body = field_attr(&resource.attributes, "body");
     // Same field rules as `PATCH /articles/{id}`; the dispatcher scopes the

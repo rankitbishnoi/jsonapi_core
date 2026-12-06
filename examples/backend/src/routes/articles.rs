@@ -302,6 +302,7 @@ pub(crate) fn check_patch_fields(
     if !title_ok {
         errors.push(
             with_status(StatusCode::UNPROCESSABLE_ENTITY)
+                .code("length")
                 .pointer("/data/attributes/title")
                 .detail("title must be 1..=200 chars"),
         );
@@ -314,6 +315,7 @@ pub(crate) fn check_patch_fields(
     if !body_ok {
         errors.push(
             with_status(StatusCode::UNPROCESSABLE_ENTITY)
+                .code("length")
                 .pointer("/data/attributes/body")
                 .detail("body must not be empty"),
         );

@@ -549,3 +549,42 @@ async fn atomic_update_article_empty_body_is_422_at_operation() {
         "/atomic:operations/0/data/attributes/body"
     );
 }
+
+#[tokio::test]
+async fn atomic_update_missing_article_with_bad_fields_is_404() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "nope" },
+                      "data": { "type": "articles", "id": "nope", "attributes": { "body": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn atomic_update_422_carries_a_code() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "art-01" },
+                      "data": { "type": "articles", "id": "art-01", "attributes": { "title": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.errors()[0]["code"], "length");
+}
