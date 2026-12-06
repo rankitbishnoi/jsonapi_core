@@ -118,6 +118,7 @@ fn extension_registry_validates_includes() {
         };
         let (status, json) = fetch(app(), "/articles?include=bogus").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["errors"][0]["source"]["parameter"], "include");
         assert!(
             json["errors"][0]["detail"]
                 .as_str()

@@ -729,7 +729,7 @@ mod tests {
             let response = validated_router().oneshot(request).await.unwrap();
             let (status, json) = status_of(response).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
-            assert_eq!(json["errors"][0]["source"]["parameter"], Value::Null);
+            assert_eq!(json["errors"][0]["source"]["parameter"], "include");
             assert!(
                 json["errors"][0]["detail"]
                     .as_str()

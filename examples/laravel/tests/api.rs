@@ -192,8 +192,10 @@ async fn unknown_include_is_400(app: Application) {
     assert!(body["errors"].is_array(), "{body}");
     let detail = body["errors"][0]["detail"].as_str().unwrap_or_default();
     assert!(detail.contains("bogus"), "{body}");
-    // The crates don't set `source.parameter` for an unknown include yet.
-    assert!(body["errors"][0]["source"]["parameter"].is_null(), "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["parameter"], "include",
+        "{body}"
+    );
 }
 
 #[laravel::test(app = common::create)]

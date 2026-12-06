@@ -175,8 +175,8 @@ The type registry is a Laravel service, registered once:
 Source: `examples/laravel/src/app.rs`. Handlers take it as `Inject<TypeRegistry>`
 and pass it to `JsonApiQueryValidated::from_query`, as in the `index` snippet
 above. An unknown include path then answers `400`; `unknown_include_is_400`
-checks that the detail names the bad path. The crates do not set
-`source.parameter` for it yet, and the test asserts it is `null`.
+checks that the detail names the bad path and that `source.parameter` is
+`"include"`.
 
 `links_with_base` wants the origin alone, but `resource_self_links` needs the
 `/api` prefix as well, so the example has a small helper:
