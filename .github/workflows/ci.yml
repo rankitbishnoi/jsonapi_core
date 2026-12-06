@@ -95,6 +95,8 @@ jobs:
       # each library on its own default features so a default-feature build
       # (what most users get) is exercised too.
       - name: Test each library with its default features
+        # A bash loop; the Windows runner's default shell is PowerShell.
+        shell: bash
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: |
