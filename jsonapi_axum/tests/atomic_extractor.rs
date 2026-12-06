@@ -180,3 +180,43 @@ async fn lid_map_ref_error_scoped_by_at_operation() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(pointer(&doc), "/atomic:operations/2/ref/lid");
 }
+
+#[tokio::test]
+async fn plain_json_content_type_415_names_atomic_type() {
+    let (status, doc, _) = send(router(), "/ops", "application/json", valid_body()).await;
+    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let detail = doc["errors"][0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(r#"ext="https://jsonapi.org/ext/atomic""#),
+        "{detail}"
+    );
+}
+
+async fn capped_ops(JsonApiAtomic(request): JsonApiAtomic<2>) -> String {
+    request.operations.len().to_string()
+}
+
+fn remove_ops(n: usize) -> String {
+    json!({"atomic:operations": (0..n)
+        .map(|i| json!({"op": "remove", "ref": {"type": "people", "id": i.to_string()}}))
+        .collect::<Vec<_>>()})
+    .to_string()
+}
+
+#[tokio::test]
+async fn route_level_operation_cap() {
+    let app = Router::new().route("/ops", post(capped_ops));
+    let (status, _, text) = send(app.clone(), "/ops", ATOMIC, remove_ops(2)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let (status, doc, _) = send(app, "/ops", ATOMIC, remove_ops(3)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(pointer(&doc), "/atomic:operations");
+}
+
+#[tokio::test]
+async fn default_operation_cap_is_100() {
+    let (status, _, text) = send(router(), "/ops", ATOMIC, remove_ops(100)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let (status, _, _) = send(router(), "/ops", ATOMIC, remove_ops(101)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}

@@ -192,8 +192,12 @@ Changes for http `0.5.0`.
   `anyhow::Error` is still a `500`.
 - `jsonapi_http`: feature `atomic-ops` (also enabled by `jsonapi_axum`'s
   `atomic-ops`) and module `jsonapi_http::atomic`. `deserialize_atomic_body`
-  parses an Atomic Operations body into an `AtomicRequest`, answering `400`
-  with `source.pointer` `/atomic:operations` or `/atomic:operations/{i}`;
+  parses an Atomic Operations body into an `AtomicRequest`, deserializing each
+  operation once and answering `400` with `source.pointer`
+  `/atomic:operations` or `/atomic:operations/{i}`. It accepts at most
+  `DEFAULT_MAX_ATOMIC_OPERATIONS` (100) operations; a longer array is `413` at
+  `/atomic:operations` with detail `at most 100 operations per request`.
+  `deserialize_atomic_body_with_limit(body, max_operations)` takes its own cap;
   `scope_error_pointers` / `scope_error_pointers_in_bytes` re-point an error
   document at one operation; `operation_pointer` and
   `ATOMIC_OPERATIONS_POINTER`.
@@ -206,7 +210,13 @@ Changes for http `0.5.0`.
   extractor for Atomic Operations. It requires the atomic `Content-Type`
   (`415` otherwise, including when any other `ext` URI is present; a `profile`
   may accompany it), checks query parameter names, honours the body limit
-  (`413`) and parses the body with `deserialize_atomic_body`.
+  (`413`) and parses the body with `deserialize_atomic_body_with_limit`. Its
+  const parameter caps the operations per request:
+  `JsonApiAtomic<const MAX_OPERATIONS: usize = 100>`, so `JsonApiAtomic<500>`
+  raises the cap on one route and a longer array is `413`. Every `415` it
+  answers, including to a plain `application/json` or
+  `application/vnd.api+json` `Content-Type`, names the atomic media type in
+  its `detail`.
   `JsonApiError::at_operation(idx)` re-points an error at
   `/atomic:operations/{idx}/...` without touching status or headers.
   `LidMap`, `deserialize_atomic_body` and `operation_pointer` are re-exported.
@@ -360,6 +370,9 @@ Changes for http `0.5.0`.
   and http `0.5` answers `415` to the atomic `Content-Type`. The `406` also
   applies to http 0.4 apps once `cargo update` pulls in core `1.1.0`; the same
   `.ext([ATOMIC_EXT_URI])` on `AcceptLayer` / `JsonApiLayer` fixes it there.
+- Atomic requests over 100 operations are now 413; raise with
+  `JsonApiAtomic<N>` (or call `deserialize_atomic_body_with_limit` with your
+  own cap).
 - An unknown include path's `400` now carries `source.parameter: "include"`.
   Update clients and tests that expected no `source`.
 - `NormalizeErrorsLayer` now keeps the inner response's non-representation

@@ -13,7 +13,10 @@ use http::{HeaderValue, StatusCode, header};
 
 use jsonapi_core::atomic::AtomicRequest;
 use jsonapi_core::{ATOMIC_EXT_URI, AtomicResponse, Error, JsonApiMediaType};
-use jsonapi_http::{ExplicitMediaType, check_content_type, deserialize_atomic_body};
+use jsonapi_http::{
+    DEFAULT_MAX_ATOMIC_OPERATIONS, ExplicitMediaType, check_content_type,
+    deserialize_atomic_body_with_limit,
+};
 
 use crate::error::JsonApiError;
 use crate::extract::check_names;
@@ -27,12 +30,45 @@ use crate::extract::check_names;
 /// Behind `JsonApiLayer`/`ContentTypeLayer`, advertise `ATOMIC_EXT_URI` there,
 /// or the layer answers 415/406 first.
 ///
+/// Every `415` names the atomic media type in its `detail`, so the client
+/// learns what the route expects.
+///
 /// A body that is not a valid envelope, or an invalid operation, is a `400`
 /// whose `source.pointer` is `/atomic:operations` or `/atomic:operations/{i}`.
+///
+/// `MAX_OPERATIONS` caps the number of operations per request (default
+/// [`DEFAULT_MAX_ATOMIC_OPERATIONS`], 100). A longer `atomic:operations` array
+/// is a `413` with `source.pointer` `/atomic:operations`, answered before any
+/// operation is deserialized. Raise or lower it per route with
+/// `JsonApiAtomic<N>`.
+///
+/// ```no_run
+/// use axum::Router;
+/// use axum::routing::post;
+/// use jsonapi_axum::{AtomicJsonApiResponse, JsonApiAtomic};
+/// use jsonapi_core::{AtomicResponse, AtomicResult};
+///
+/// async fn ops(JsonApiAtomic(req): JsonApiAtomic) -> AtomicJsonApiResponse {
+///     let results = req.operations.iter().map(|_| AtomicResult::default()).collect();
+///     AtomicJsonApiResponse(AtomicResponse::new(results))
+/// }
+///
+/// // A bulk route that accepts up to 500 operations.
+/// async fn bulk(JsonApiAtomic(req): JsonApiAtomic<500>) -> AtomicJsonApiResponse {
+///     let results = req.operations.iter().map(|_| AtomicResult::default()).collect();
+///     AtomicJsonApiResponse(AtomicResponse::new(results))
+/// }
+///
+/// let app: Router = Router::new()
+///     .route("/operations", post(ops))
+///     .route("/bulk", post(bulk));
+/// ```
 #[derive(Debug, Clone)]
-pub struct JsonApiAtomic(pub AtomicRequest);
+pub struct JsonApiAtomic<const MAX_OPERATIONS: usize = DEFAULT_MAX_ATOMIC_OPERATIONS>(
+    pub AtomicRequest,
+);
 
-impl<S> FromRequest<S> for JsonApiAtomic
+impl<S, const MAX_OPERATIONS: usize> FromRequest<S> for JsonApiAtomic<MAX_OPERATIONS>
 where
     S: Send + Sync,
 {
@@ -54,8 +90,7 @@ where
         if !req.headers().contains_key(header::CONTENT_TYPE) {
             return Err(mismatch());
         }
-        let media =
-            check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+        let media = check_content_type(req.headers()).map_err(|_| mismatch())?;
         // JSON:API 1.1: a server MUST answer 415 for any ext URI it does not
         // support, so the atomic URI must be the only one.
         if media.ext.is_empty() || media.ext.iter().any(|ext| ext != ATOMIC_EXT_URI) {
@@ -67,7 +102,8 @@ where
             JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
         })?;
 
-        let request = deserialize_atomic_body(&bytes).map_err(JsonApiError::from)?;
+        let request = deserialize_atomic_body_with_limit(&bytes, MAX_OPERATIONS)
+            .map_err(JsonApiError::from)?;
         Ok(JsonApiAtomic(request))
     }
 }

@@ -272,7 +272,28 @@ the outer layer answers `415` or `406` first.
 The extractor answers `415` unless the `Content-Type` carries the atomic `ext` and no other
 `ext` URI (a `profile` may sit alongside it), `400` for an unknown query
 parameter, `413` past the body limit, and `400` with `source.pointer`
-`/atomic:operations` or `/atomic:operations/{i}` for a malformed body.
+`/atomic:operations` or `/atomic:operations/{i}` for a malformed body. Every
+`415` detail names the atomic media type, so the client sees what the route
+expects.
+
+A request may hold at most 100 operations by default
+(`jsonapi_http::DEFAULT_MAX_ATOMIC_OPERATIONS`). A longer `atomic:operations`
+array is a `413` with `source.pointer` `/atomic:operations` and detail
+`at most 100 operations per request`, answered before any operation is
+deserialized, so the client can split the batch. Set the cap per route with the
+extractor's const parameter:
+
+```rust,ignore
+// Up to 500 operations on this route.
+async fn bulk(JsonApiAtomic(request): JsonApiAtomic<500>) -> AtomicJsonApiResponse {
+    // ...
+}
+```
+
+Outside axum, `jsonapi_http::deserialize_atomic_body(body)` applies the default
+cap and `deserialize_atomic_body_with_limit(body, max_operations)` takes your
+own. Both deserialize each operation once and accept an empty
+`atomic:operations` array.
 `JsonApiError::at_operation(idx)` rewrites an error's pointers to
 `/atomic:operations/{idx}/...` and leaves status and headers alone; calling it
 twice does not double the prefix.

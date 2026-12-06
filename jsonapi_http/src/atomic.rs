@@ -8,7 +8,6 @@ use std::collections::HashMap;
 
 use jsonapi_core::atomic::{AtomicOperation, AtomicRequest, OperationRef};
 use jsonapi_core::{ApiError, Error, Identity, ResourceIdentifier};
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::error::{ApiErrorExt, to_api_error, with_status};
@@ -100,39 +99,70 @@ fn bad_request(pointer: impl Into<String>, detail: impl Into<String>) -> Box<Api
     )
 }
 
-/// Parse an Atomic Operations request body.
+/// Default cap on the number of operations in one Atomic Operations request,
+/// used by [`deserialize_atomic_body`].
+pub const DEFAULT_MAX_ATOMIC_OPERATIONS: usize = 100;
+
+/// Parse an Atomic Operations request body, allowing at most
+/// [`DEFAULT_MAX_ATOMIC_OPERATIONS`] operations.
 ///
-/// Every failure is a `400` whose `source.pointer` locates the problem:
-/// `/atomic:operations` for a body that is not JSON, not an object with an
-/// `atomic:operations` array, or fails whole-request deserialization, and
-/// `/atomic:operations/{i}` for the first operation that fails to deserialize
-/// or that [`AtomicRequest::validate_lid_refs`] rejects.
+/// Same as [`deserialize_atomic_body_with_limit`] with the default cap.
 ///
 /// # Errors
 ///
-/// Returns the boxed [`ApiError`] described above.
+/// See [`deserialize_atomic_body_with_limit`].
 pub fn deserialize_atomic_body(body: &[u8]) -> Result<AtomicRequest, Box<ApiError>> {
+    deserialize_atomic_body_with_limit(body, DEFAULT_MAX_ATOMIC_OPERATIONS)
+}
+
+/// Parse an Atomic Operations request body holding at most `max_operations`
+/// operations.
+///
+/// Each operation is deserialized once, in order. An empty
+/// `atomic:operations` array is accepted.
+///
+/// # Errors
+///
+/// Returns a boxed [`ApiError`]:
+///
+/// - `413` with `source.pointer` `/atomic:operations` and detail
+///   `at most {max_operations} operations per request` when the array holds
+///   more than `max_operations` operations. This is checked before any
+///   operation is deserialized.
+/// - `400` with `source.pointer` `/atomic:operations` for a body that is not
+///   JSON, or not an object with an `atomic:operations` array.
+/// - `400` with `source.pointer` `/atomic:operations/{i}` for the first
+///   operation that fails to deserialize or that
+///   [`AtomicRequest::validate_lid_refs`] rejects.
+pub fn deserialize_atomic_body_with_limit(
+    body: &[u8],
+    max_operations: usize,
+) -> Result<AtomicRequest, Box<ApiError>> {
     let value: Value = serde_json::from_slice(body)
         .map_err(|e| bad_request(ATOMIC_OPERATIONS_POINTER, e.to_string()))?;
 
-    let operations = value
-        .get("atomic:operations")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            bad_request(
-                ATOMIC_OPERATIONS_POINTER,
-                "request body must be an object with an `atomic:operations` array",
-            )
-        })?;
+    let Value::Object(mut envelope) = value else {
+        return Err(bad_envelope());
+    };
+    let Some(Value::Array(operations)) = envelope.remove("atomic:operations") else {
+        return Err(bad_envelope());
+    };
 
-    for (index, operation) in operations.iter().enumerate() {
-        if let Err(e) = AtomicOperation::deserialize(operation) {
-            return Err(bad_request(operation_pointer(index), e.to_string()));
-        }
+    if operations.len() > max_operations {
+        return Err(Box::new(
+            with_status(http::StatusCode::PAYLOAD_TOO_LARGE)
+                .pointer(ATOMIC_OPERATIONS_POINTER)
+                .detail(format!("at most {max_operations} operations per request")),
+        ));
     }
 
-    let request: AtomicRequest = serde_json::from_value(value)
-        .map_err(|e| bad_request(ATOMIC_OPERATIONS_POINTER, e.to_string()))?;
+    let mut parsed = Vec::with_capacity(operations.len());
+    for (index, operation) in operations.into_iter().enumerate() {
+        let operation = serde_json::from_value::<AtomicOperation>(operation)
+            .map_err(|e| bad_request(operation_pointer(index), e.to_string()))?;
+        parsed.push(operation);
+    }
+    let request = AtomicRequest::new(parsed);
 
     if let Err(err) = request.validate_lid_refs() {
         let pointer = match &err {
@@ -143,6 +173,13 @@ pub fn deserialize_atomic_body(body: &[u8]) -> Result<AtomicRequest, Box<ApiErro
     }
 
     Ok(request)
+}
+
+fn bad_envelope() -> Box<ApiError> {
+    bad_request(
+        ATOMIC_OPERATIONS_POINTER,
+        "request body must be an object with an `atomic:operations` array",
+    )
 }
 
 /// Maps client-local `lid`s to the server ids assigned while executing an
@@ -379,6 +416,35 @@ mod tests {
         let err = deserialize_atomic_body(&body(json!([update, add_op("x")]))).unwrap_err();
         assert_eq!(err.status.as_deref(), Some("400"));
         assert_eq!(pointer_of(&err), Some("/atomic:operations/0"));
+    }
+
+    fn ops(n: usize) -> Vec<u8> {
+        serde_json::to_vec(&json!({"atomic:operations":
+            (0..n)
+                .map(|i| json!({"op":"remove","ref":{"type":"a","id":i.to_string()}}))
+                .collect::<Vec<_>>()}))
+        .unwrap()
+    }
+
+    #[test]
+    fn atomic_operation_limit_boundary() {
+        assert!(deserialize_atomic_body_with_limit(&ops(3), 3).is_ok());
+        let err = deserialize_atomic_body_with_limit(&ops(4), 3).unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("413"));
+        assert_eq!(pointer_of(&err), Some("/atomic:operations"));
+        assert_eq!(
+            err.detail.as_deref(),
+            Some("at most 3 operations per request")
+        );
+        assert!(deserialize_atomic_body_with_limit(&ops(0), 3).is_ok());
+    }
+
+    #[test]
+    fn default_limit_is_100() {
+        assert_eq!(DEFAULT_MAX_ATOMIC_OPERATIONS, 100);
+        assert!(deserialize_atomic_body(&ops(100)).is_ok());
+        let err = deserialize_atomic_body(&ops(101)).unwrap_err();
+        assert_eq!(err.status.as_deref(), Some("413"));
     }
 
     #[test]

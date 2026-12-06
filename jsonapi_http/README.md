@@ -84,7 +84,7 @@ negotiation and the `Content-Type` check: a request `Content-Type` carrying an
 
 | Feature | Adds |
 |---------|------|
-| `atomic-ops` | `jsonapi_http::atomic`: `deserialize_atomic_body` (400 with `/atomic:operations[/i]` pointers), `scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`, `ATOMIC_OPERATIONS_POINTER`, `LidMap` (resolve `lid`s to server ids, 400 on an unknown `lid`). Forwards to `jsonapi_core/atomic-ops`. |
+| `atomic-ops` | `jsonapi_http::atomic`: `deserialize_atomic_body` (400 with `/atomic:operations[/i]` pointers; 413 at `/atomic:operations` past `DEFAULT_MAX_ATOMIC_OPERATIONS`, 100), `deserialize_atomic_body_with_limit(body, max_operations)` (same with your own cap), `scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`, `ATOMIC_OPERATIONS_POINTER`, `LidMap` (resolve `lid`s to server ids, 400 on an unknown `lid`). Forwards to `jsonapi_core/atomic-ops`. |
 
 ## Scope
 

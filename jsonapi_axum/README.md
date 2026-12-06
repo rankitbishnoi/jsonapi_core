@@ -23,7 +23,7 @@ can back adapters for other frameworks.
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
-| `JsonApiAtomic` | Extract an Atomic Operations request (`415` unless the atomic `ext` is the only `ext` present, `400` at `/atomic:operations/{i}`); pair with `JsonApiError::at_operation` and `LidMap` (feature `atomic-ops`). |
+| `JsonApiAtomic` | Extract an Atomic Operations request (`415` unless the atomic `ext` is the only `ext` present, `400` at `/atomic:operations/{i}`, `413` past 100 operations; `JsonApiAtomic<N>` sets the cap per route); pair with `JsonApiError::at_operation` and `LidMap` (feature `atomic-ops`). |
 | `testing::ConformanceCheck` | One-call JSON:API conformance probes against a `Router` (feature `testing`). |
 
 ## Install
