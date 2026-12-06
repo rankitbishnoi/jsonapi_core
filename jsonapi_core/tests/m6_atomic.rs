@@ -219,3 +219,55 @@ fn validate_lid_refs_catches_dangling_ref() {
     }]);
     assert!(req.validate_lid_refs().is_err());
 }
+
+#[test]
+fn lid_ref_with_wrong_type_is_rejected() {
+    // A `lid` is scoped by type: `people`/`a` was never introduced, only
+    // `articles`/`a`.
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+        {"op": "update", "ref": {"type": "people", "lid": "a"},
+         "data": {"type": "people", "lid": "a", "attributes": {}}}
+    ]}))
+    .unwrap();
+    let err = req.validate_lid_refs().unwrap_err();
+    match err {
+        jsonapi_core::Error::InvalidAtomicOperation { index, reason } => {
+            assert_eq!(index, 1);
+            assert_eq!(
+                reason,
+                "ref `people`/`a` not introduced by an earlier `add`"
+            );
+        }
+        other => panic!("expected InvalidAtomicOperation, got {other:?}"),
+    }
+}
+
+#[test]
+fn lid_ref_with_matching_type_is_accepted() {
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+        {"op": "update", "ref": {"type": "articles", "lid": "a"},
+         "data": {"type": "articles", "lid": "a", "attributes": {}}}
+    ]}))
+    .unwrap();
+    req.validate_lid_refs().unwrap();
+}
+
+#[test]
+fn lid_reused_across_types_is_still_a_duplicate() {
+    // Duplicate detection stays keyed by `lid` alone (D7).
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+        {"op": "add", "data": {"type": "people", "lid": "a", "attributes": {}}}
+    ]}))
+    .unwrap();
+    let err = req.validate_lid_refs().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            jsonapi_core::Error::InvalidAtomicOperation { index: 1, .. }
+        ),
+        "{err:?}"
+    );
+}

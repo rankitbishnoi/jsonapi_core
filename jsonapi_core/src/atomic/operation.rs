@@ -212,15 +212,23 @@ impl<'de> Deserialize<'de> for OperationRef {
 
 impl AtomicRequest {
     /// Check that every `lid` referenced by an operation is introduced by a
-    /// strictly earlier `add` operation, that no `lid` is introduced twice,
-    /// and that no operation targets both `ref` and `href`.
+    /// strictly earlier `add` operation of the same `type`, that no `lid` is
+    /// introduced twice, and that no operation targets both `ref` and `href`.
+    ///
+    /// A `ref` matches on the `(type, lid)` pair: `{"type": "people", "lid":
+    /// "a"}` does not resolve to an earlier `add` of `articles`/`a`. Duplicate
+    /// detection is keyed by `lid` alone, so the same `lid` cannot be
+    /// introduced for two different types in one request.
     ///
     /// Returns `Error::InvalidAtomicOperation` at the first offending index.
     ///
     /// Serialization and deserialization of `AtomicRequest` remain infallible
     /// with respect to `lid` semantics; pre-flight validation is opt-in.
     pub fn validate_lid_refs(&self) -> crate::Result<()> {
-        let mut introduced: HashSet<String> = HashSet::new();
+        // `(type, lid)` pairs that a `ref` may name.
+        let mut introduced: HashSet<(String, String)> = HashSet::new();
+        // Every `lid` introduced so far, whatever its type, for duplicates.
+        let mut introduced_lids: HashSet<String> = HashSet::new();
 
         for (index, op) in self.operations.iter().enumerate() {
             let target = op.target();
@@ -234,23 +242,27 @@ impl AtomicRequest {
 
             if let Some(r) = &target.r#ref
                 && let Identity::Lid(lid) = &r.identity
-                && !introduced.contains(lid)
+                && !introduced.contains(&(r.r#type.clone(), lid.clone()))
             {
                 return Err(crate::Error::InvalidAtomicOperation {
                     index,
-                    reason: format!("ref.lid `{lid}` not introduced by an earlier `add`"),
+                    reason: format!(
+                        "ref `{}`/`{lid}` not introduced by an earlier `add`",
+                        r.r#type
+                    ),
                 });
             }
 
             if let AtomicOperation::Add { data, .. } = op {
                 for resource in primary_data_resources(data) {
-                    if let Some(lid) = &resource.lid
-                        && !introduced.insert(lid.clone())
-                    {
-                        return Err(crate::Error::InvalidAtomicOperation {
-                            index,
-                            reason: format!("duplicate `lid` introduction: `{lid}`"),
-                        });
+                    if let Some(lid) = &resource.lid {
+                        if !introduced_lids.insert(lid.clone()) {
+                            return Err(crate::Error::InvalidAtomicOperation {
+                                index,
+                                reason: format!("duplicate `lid` introduction: `{lid}`"),
+                            });
+                        }
+                        introduced.insert((resource.r#type.clone(), lid.clone()));
                     }
                 }
             }

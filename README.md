@@ -270,6 +270,10 @@ to it require a major-version bump (`2.0.0`); new functionality ships in minor
 releases and fixes in patch releases, per SemVer. A detailed changelog
 accompanies every release so each upgrade has a clear migration path.
 
+Conformance fixes that reject or correct input or output the JSON:API
+specification forbids, and fixes for panics, may ship in a minor release. Each
+is listed under *Changed* with an *Upgrading* note.
+
 ### Changelog
 
 See [`CHANGELOG.md`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md) for a release-by-release record.

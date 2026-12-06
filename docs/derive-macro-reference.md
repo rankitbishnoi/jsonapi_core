@@ -65,6 +65,14 @@ When `case = "..."` is set:
 | `PascalCase` | `PublishedAt` | `FirstName` |
 | `none` (default) | `published_at` | `firstName` |
 
+### Raw identifiers
+
+A raw-identifier field uses its name without the `r#` prefix: `r#match` goes on
+the wire as `match`, and `r#match_day` under `case = "camelCase"` as `matchDay`.
+`#` is not legal in a JSON:API member name. Core 1.0 emitted the raw spelling
+(`r#match`, or its case conversion such as `rMatchDay`); deserialization still
+accepts those keys, so payloads written by 1.0 stay readable.
+
 ## Compile-time errors
 
 The macro emits a compile error when:

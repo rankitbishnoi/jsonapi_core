@@ -60,6 +60,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// name (camelCase, snake_case, kebab-case, PascalCase). This handles servers with
 /// inconsistent casing. Output casing is controlled by `#[jsonapi(case = "...")]`.
 ///
+/// A raw-identifier field drops the `r#` prefix on the wire: `r#match` is
+/// written as `match`. The `r#match` spelling that core 1.0 wrote is still
+/// accepted on input.
+///
 /// # Compile-Time Validation
 ///
 /// The macro rejects invalid usage at compile time:

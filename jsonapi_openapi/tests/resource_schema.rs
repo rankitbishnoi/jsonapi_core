@@ -201,14 +201,16 @@ struct Raw {
 }
 
 #[test]
-fn raw_identifier_attribute_does_not_panic_and_follows_core_wire_name() {
-    use jsonapi_core::ResourceObject;
-    // `wire_member` is keyed by the unraw'd ident; the wire name it returns is
-    // whatever jsonapi_core serializes, which the schema must mirror.
-    let wire = Raw::wire_member("type").expect("wire member for r#type").1;
-    let s = schema_of::<Raw>();
-    assert!(
-        s["properties"]["attributes"]["properties"][wire].is_object(),
-        "{s}"
+fn raw_identifier_attribute_uses_unraw_wire_name() {
+    use jsonapi_core::{FieldKind, ResourceObject};
+    // jsonapi_core serializes `r#type` as `type`; the schema must use the same
+    // key and must not mention the raw `r#type` spelling.
+    assert_eq!(
+        Raw::wire_member("type"),
+        Some((FieldKind::Attribute, "type"))
     );
+    let s = schema_of::<Raw>();
+    let attrs = &s["properties"]["attributes"];
+    assert!(attrs["properties"]["type"].is_object(), "{s}");
+    assert!(attrs["properties"].get("r#type").is_none(), "{s}");
 }

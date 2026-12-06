@@ -147,7 +147,11 @@ This single check catches:
 
 - Any `ref.lid` that wasn't introduced by a strictly earlier `add` (forward
   reference).
-- Any `lid` that's introduced **twice** in the same request.
+- Any `ref` whose `type` differs from the `add` that introduced its `lid`. A
+  `lid` is scoped by type, so `{"type": "people", "lid": "a"}` does not match
+  an earlier `add` of `{"type": "articles", "lid": "a"}`.
+- Any `lid` that's introduced **twice** in the same request, even for two
+  different types.
 - Any `OperationTarget` that has both `ref` and `href` set.
 
 Failures return `Error::InvalidAtomicOperation { index, reason }`, where

@@ -33,15 +33,17 @@ Changes for core `1.1.0`.
   (406) when every JSON:API entry in `Accept` asks for an extension the server
   does not advertise**, as JSON:API 1.1 requires; it used to drop the extension
   and answer with the plain media type. A wildcard entry still yields the plain
-  media type. **Upgrading:** advertise every `ext` your clients request on
-  `AcceptLayer` / `JsonApiLayer`, atomic included. An atomic server behind
-  `JsonApiLayer::new()` or `AcceptLayer::new()` without
-  `.ext([ATOMIC_EXT_URI])` now answers `406` to
-  `Accept: application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`; it
-  used to answer `200`. This also reaches `jsonapi_http` 0.4 and
-  `jsonapi_axum` 0.4 apps after a plain `cargo update`, because they depend on
-  `jsonapi_core = "1"`; the fix there is the same `.ext([ATOMIC_EXT_URI])` on
-  `AcceptLayer` / `JsonApiLayer`.
+  media type.
+- `jsonapi_core_derive`: **`#[derive(JsonApi)]` serializes a raw-identifier
+  field under its name without `r#`**: `r#match` is now `"match"`, where 1.0
+  wrote `"r#match"`, which is not a legal member name. With `case = ".."` the
+  conversion runs on the unprefixed name (`r#match_day` → `matchDay`, was
+  `rMatchDay`). Deserialization still accepts the 1.0 spellings.
+- `jsonapi_core`: **`AtomicRequest::validate_lid_refs` matches a `ref.lid` on
+  both `type` and `lid`**. A `ref` whose `type` differs from the `add` that
+  introduced the `lid` is now `Error::InvalidAtomicOperation` (400); 1.0
+  accepted it. Introducing the same `lid` twice is still rejected, even for two
+  different types.
 
 ### Added
 
@@ -68,6 +70,25 @@ Changes for core `1.1.0`.
 
 ### Upgrading from core 1.0
 
+The http 0.5 Upgrading list repeats the 406 note on purpose, for http users.
+
+- `negotiate_accept` answers 406 when every JSON:API `Accept` entry asks for an
+  unadvertised `ext`. Advertise every `ext` your clients request on
+  `AcceptLayer` / `JsonApiLayer`, atomic included. An atomic server behind
+  `JsonApiLayer::new()` or `AcceptLayer::new()` without
+  `.ext([ATOMIC_EXT_URI])` now answers `406` to
+  `Accept: application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`; it
+  used to answer `200`. This also reaches `jsonapi_http` 0.4 and
+  `jsonapi_axum` 0.4 apps after a plain `cargo update`, because they depend on
+  `jsonapi_core = "1"`; the fix there is the same `.ext([ATOMIC_EXT_URI])` on
+  `AcceptLayer` / `JsonApiLayer`.
+- Raw-identifier fields now serialize without `r#` (`"match"`, not
+  `"r#match"`; under `case = ".."`, `matchDay`, not `rMatchDay`). Clients that
+  read the old key must switch to the new one. Bodies that still send the old
+  key deserialize as before.
+- `validate_lid_refs` rejects a `ref` whose `type` does not match the `add`
+  that introduced its `lid`. Send the same `type` in the `ref` as in the
+  `add`.
 - `OffsetPage::resolve` and `PaginationLinks` no longer panic (debug) or wrap
   (release) on `u64::MAX` values: `PageWindow::number` saturates at
   `u64::MAX`, and a page-number `next` link is omitted when `number + 1` would

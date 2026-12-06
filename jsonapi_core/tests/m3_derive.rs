@@ -1237,3 +1237,82 @@ fn wire_member_maps_renamed_attribute_and_relationship() {
         Some((FieldKind::Relationship, "comments"))
     );
 }
+
+// ============================================================
+// Raw identifiers: the wire name drops the `r#` prefix
+// ============================================================
+
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "games")]
+struct Game {
+    #[jsonapi(id)]
+    id: String,
+    r#match: String,
+}
+
+#[test]
+fn raw_identifier_serializes_unraw() {
+    let game = Game {
+        id: "1".into(),
+        r#match: "x".into(),
+    };
+    let v = serde_json::to_value(&game).unwrap();
+    assert_eq!(v["attributes"]["match"], "x");
+    assert!(v["attributes"].get("r#match").is_none(), "{v}");
+    assert_eq!(Game::field_names(), &["match"]);
+    assert_eq!(
+        Game::wire_member("match"),
+        Some((jsonapi_core::FieldKind::Attribute, "match"))
+    );
+}
+
+#[test]
+fn raw_identifier_old_spelling_still_deserializes() {
+    // core 1.0 serialized raw-identifier fields as `r#match`; payloads written
+    // by it must stay readable.
+    let old = serde_json::json!({
+        "type": "games",
+        "id": "1",
+        "attributes": {"r#match": "x"}
+    });
+    let game: Game = serde_json::from_value(old).unwrap();
+    assert_eq!(game.r#match, "x");
+
+    let new = serde_json::json!({
+        "type": "games",
+        "id": "1",
+        "attributes": {"match": "y"}
+    });
+    let game: Game = serde_json::from_value(new).unwrap();
+    assert_eq!(game.r#match, "y");
+}
+
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "fixtures", case = "camelCase")]
+struct Fixture {
+    #[jsonapi(id)]
+    id: String,
+    r#match_day: String,
+}
+
+#[test]
+fn raw_identifier_with_case_conversion_uses_unraw_name() {
+    let fixture = Fixture {
+        id: "1".into(),
+        r#match_day: "x".into(),
+    };
+    let v = serde_json::to_value(&fixture).unwrap();
+    assert_eq!(v["attributes"], serde_json::json!({"matchDay": "x"}));
+
+    // core 1.0 ran the case conversion over the raw spelling, which gave
+    // `rMatchDay`; that key still deserializes.
+    for key in ["rMatchDay", "r#match_day", "match_day"] {
+        let old = serde_json::json!({
+            "type": "fixtures",
+            "id": "1",
+            "attributes": {key: "y"}
+        });
+        let fixture: Fixture = serde_json::from_value(old).unwrap();
+        assert_eq!(fixture.r#match_day, "y", "key {key}");
+    }
+}
