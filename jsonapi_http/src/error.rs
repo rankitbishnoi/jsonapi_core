@@ -86,7 +86,8 @@ pub fn status_for(err: &Error) -> StatusCode {
 /// `detail` (the error's `Display`). Where the variant identifies the source of
 /// the problem, `source` is populated:
 ///
-/// - query-parameter errors set `source.parameter`;
+/// - query-parameter errors, including an unknown `include` path, set
+///   `source.parameter`;
 /// - document-body errors that carry a `location` set `source.pointer` as an
 ///   RFC 6901 JSON pointer (e.g. `/data/attributes/title`, `/data/type`,
 ///   `/data/relationships/author`).
@@ -105,6 +106,10 @@ fn source_for(err: &Error) -> Option<ErrorSource> {
     let pointer = match err {
         Error::QueryParse { param, .. } => {
             return Some(ErrorSource::parameter(param.clone()));
+        }
+        // An include path that doesn't resolve is a fault in `?include=`.
+        Error::InvalidIncludePath { .. } => {
+            return Some(ErrorSource::parameter("include"));
         }
         // `location` is the resource path; the offending value is its `type`.
         Error::TypeMismatch { location, .. } => format!("{}/type", location_to_pointer(location)),
@@ -612,6 +617,25 @@ mod tests {
         assert_eq!(
             api.source.as_ref().and_then(|s| s.parameter.as_deref()),
             Some("sort")
+        );
+    }
+
+    #[test]
+    fn to_api_error_sets_include_parameter_for_invalid_include_path() {
+        let api = to_api_error(&Error::InvalidIncludePath {
+            path: "author.nope".into(),
+            segment: "nope".into(),
+            type_name: "people".into(),
+        });
+        assert_eq!(
+            api.source.as_ref().and_then(|s| s.parameter.as_deref()),
+            Some("include")
+        );
+        assert!(
+            api.source
+                .as_ref()
+                .and_then(|s| s.pointer.as_deref())
+                .is_none()
         );
     }
 

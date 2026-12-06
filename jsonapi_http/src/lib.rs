@@ -58,7 +58,9 @@ pub use layer::{AcceptLayer, ContentTypeLayer, GuardService, JsonApiLayer};
 pub use linkage::{linkage_id, linkage_ids};
 pub use marker::ExplicitMediaType;
 pub use query_names::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
-pub use request::{check_content_type, deserialize_body, negotiate, parse_query};
+pub use request::{
+    check_content_type, check_content_type_with_ext, deserialize_body, negotiate, parse_query,
+};
 pub use response::{
     content_type_value, document_response, json_api_response, json_api_response_filtered,
     try_document_response, try_json_api_response, try_json_api_response_filtered,

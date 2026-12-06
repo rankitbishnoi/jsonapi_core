@@ -27,6 +27,22 @@ version, and older headings refer to that shared version.
 
 Changes for core `1.1.0`.
 
+### Changed
+
+- `jsonapi_core`: **`negotiate_accept` now answers `AllMediaTypesUnsupportedParams`
+  (406) when every JSON:API entry in `Accept` asks for an extension the server
+  does not advertise**, as JSON:API 1.1 requires; it used to drop the extension
+  and answer with the plain media type. A wildcard entry still yields the plain
+  media type. **Upgrading:** advertise every `ext` your clients request on
+  `AcceptLayer` / `JsonApiLayer`, atomic included. An atomic server behind
+  `JsonApiLayer::new()` or `AcceptLayer::new()` without
+  `.ext([ATOMIC_EXT_URI])` now answers `406` to
+  `Accept: application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`; it
+  used to answer `200`. This also reaches `jsonapi_http` 0.4 and
+  `jsonapi_axum` 0.4 apps after a plain `cargo update`, because they depend on
+  `jsonapi_core = "1"`; the fix there is the same `.ext([ATOMIC_EXT_URI])` on
+  `AcceptLayer` / `JsonApiLayer`.
+
 ### Added
 
 - `jsonapi_core`: the `SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
@@ -92,6 +108,29 @@ Changes for http `0.5.0`.
   dependency moves from `jsonapi_core = "1"` to `"1.1"`, and `jsonapi_axum`
   now enables axum's `original-uri` feature (see the pagination extractors
   below).
+- **`jsonapi_http`, `jsonapi_axum`: a request whose `Content-Type` carries an
+  `ext` URI the server does not advertise now answers `415`**, as JSON:API 1.1
+  requires; it used to pass. So an atomic server without
+  `.ext([ATOMIC_EXT_URI])` answers `415` to the atomic `Content-Type` and `406`
+  to the atomic `Accept`. The new `check_content_type_with_ext(headers,
+  server_ext)` is the check, `ContentTypeLayer::ext(..)` advertises the URIs,
+  and `JsonApiLayer::ext(..)` now feeds both the `Accept` negotiation and the
+  `Content-Type` check. `check_content_type` is unchanged, and the body
+  extractors (`JsonApi<T>`, `JsonApiAtomic`) keep using it: the layer is where
+  the rule is enforced. **Upgrading:** a router that serves Atomic Operations
+  behind `JsonApiLayer::new()` (or `ContentTypeLayer::new()`) must advertise
+  the extension with `.ext([ATOMIC_EXT_URI])`
+  (`jsonapi_core::atomic::ATOMIC_EXT_URI`).
+- **`jsonapi_http`: an unknown include path names the `include` parameter.** It
+  still answers `400`, now with `source.parameter: "include"` (it had no
+  `source`), matching `IncludeLimitLayer`.
+- **`jsonapi_axum`: `NormalizeErrorsLayer` keeps the inner response's headers
+  and uses a JSON `message` as `detail`.** Headers such as `Retry-After`,
+  `Allow`, `WWW-Authenticate` and `X-RateLimit-*` are kept; the
+  representation headers (`Content-*`, `Transfer-Encoding`, `ETag`,
+  `Last-Modified`) are not. A JSON body's non-blank string `message` becomes
+  `detail` instead of the raw JSON text; a blank one falls back to the body
+  text.
 
 ### Added
 
@@ -177,8 +216,8 @@ Changes for http `0.5.0`.
   `CursorParams<DEFAULT, MAX>` extractors with a per-route default and maximum
   page size, and `window` / `page` / `size` / `links` / `links_with_base`
   accessors. Links use the original request URI (`axum::extract::OriginalUri`)
-  when present, so under `Router::nest` they keep the mount prefix and the
-  `base` passed to `links_with_base` should be the origin only.
+  when present, so under `Router::nest` they keep the mount prefix; pass
+  `links_with_base` the same base as `resource_self` (see Fixed).
   `jsonapi_axum` now enables axum's `original-uri` feature.
 - `jsonapi_axum`: `JsonApiTestResponse` assertions (feature `testing`):
   `assert_resource`, `assert_collection_len`, `assert_contains_resource`,
@@ -201,6 +240,11 @@ Changes for http `0.5.0`.
   `Resource::from_typed` (failure becomes `E` through
   `From<jsonapi_core::Error>`), a type with no loader yields no resources, and
   the value is `Send + Sync` so it can sit in axum state behind an `Arc`.
+- `jsonapi_axum` (feature `testing`): `ConformanceCheck::unknown_route(path)`
+  sets the path the unknown-route check probes, for apps that serve JSON:API
+  under a prefix.
+- `jsonapi_http`: `check_content_type_with_ext(headers, server_ext)` and
+  `ContentTypeLayer::ext(..)` (see Changed).
 
 ### Fixed
 
@@ -208,6 +252,11 @@ Changes for http `0.5.0`.
   `testing`) compares the media-type essence exactly (case-insensitively,
   parameters ignored) instead of a prefix match, so `application/vnd.api+jsonx`
   now fails it.
+- `jsonapi_axum`: `links_with_base` on the pagination extractors and the
+  released `pagination_links_with_base` no longer repeat a mount prefix that is
+  in both the base and the request path (`https://h/api` + `/api/articles` was
+  `https://h/api/api/articles`). One `BaseUrl` value now serves self links and
+  pagination links.
 
 ### Performance
 
@@ -219,8 +268,9 @@ Changes for http `0.5.0`.
 
 - Change your requirements to `jsonapi_axum = "0.5"` (or
   `jsonapi_http = "0.5"`) and `jsonapi_core = "1.1"`. A `"0.4"` requirement
-  does not match `0.5.0`, so `cargo update` alone will not move you. Core
-  `1.1.0` is additive, and an existing `"1"` requirement already accepts it.
+  does not match `0.5.0`, so `cargo update` alone will not move you. An
+  existing `jsonapi_core = "1"` requirement already accepts core `1.1.0`, so a
+  `cargo update` brings in its `406` change (below) even on http 0.4.
 - Replace a bare `ContentTypeLayer` value with `ContentTypeLayer::new()` (or
   `ContentTypeLayer::default()`).
 - Requests with an unknown all-lowercase query parameter (for example
@@ -243,6 +293,24 @@ Changes for http `0.5.0`.
 - With feature `testing`, `assert_json_api_content_type` no longer accepts a
   `Content-Type` that merely starts with `application/vnd.api+json` (such as
   `application/vnd.api+jsonx`).
+- Atomic Operations servers: advertise the extension with
+  `.ext([ATOMIC_EXT_URI])` on `JsonApiLayer` (or on both `AcceptLayer` and
+  `ContentTypeLayer`). Without it, core `1.1` answers `406` to
+  `Accept: application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`,
+  and http `0.5` answers `415` to the atomic `Content-Type`. The `406` also
+  applies to http 0.4 apps once `cargo update` pulls in core `1.1.0`; the same
+  `.ext([ATOMIC_EXT_URI])` on `AcceptLayer` / `JsonApiLayer` fixes it there.
+- An unknown include path's `400` now carries `source.parameter: "include"`.
+  Update clients and tests that expected no `source`.
+- `NormalizeErrorsLayer` now keeps the inner response's non-representation
+  headers (`Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*` and so
+  on), and a JSON body's string `message` becomes `detail` in place of the raw
+  JSON text. Update tests that matched the old header set or `detail`.
+- `links_with_base` and `pagination_links_with_base` no longer double a mount
+  prefix: when the path part of `base` is a whole-segment prefix of the request
+  path, it is not repeated, so `https://h/api` with `/api/articles` gives
+  `https://h/api/articles`. Pass the same base as `resource_self`. A base with
+  no path (just scheme and host) gives the same links as before.
 
 ## [openapi-Unreleased]
 

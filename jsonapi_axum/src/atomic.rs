@@ -24,6 +24,9 @@ use crate::extract::check_names;
 /// names, buffers the body and parses it into an [`AtomicRequest`], rejecting
 /// with a JSON:API error document (415 / 400 / 413) on failure.
 ///
+/// Behind `JsonApiLayer`/`ContentTypeLayer`, advertise `ATOMIC_EXT_URI` there,
+/// or the layer answers 415/406 first.
+///
 /// A body that is not a valid envelope, or an invalid operation, is a `400`
 /// whose `source.pointer` is `/atomic:operations` or `/atomic:operations/{i}`.
 #[derive(Debug, Clone)]

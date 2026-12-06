@@ -101,8 +101,11 @@ pub enum Error {
     #[error("no acceptable JSON:API media type found in Accept header")]
     NoAcceptableMediaType,
 
-    /// All JSON:API entries in Accept have unsupported parameters (406 semantics).
-    #[error("all JSON:API media type instances in Accept have unsupported parameters")]
+    /// Every JSON:API entry in Accept has an unsupported parameter or asks for
+    /// an extension the server does not advertise (406 semantics).
+    #[error(
+        "all JSON:API media type instances in Accept have unsupported parameters or extensions"
+    )]
     AllMediaTypesUnsupportedParams,
 
     /// A request query parameter could not be parsed.

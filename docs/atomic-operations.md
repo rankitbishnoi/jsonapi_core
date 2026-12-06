@@ -257,7 +257,15 @@ async fn operations(JsonApiAtomic(request): JsonApiAtomic) -> Result<(), JsonApi
 }
 ```
 
-It answers `415` unless the `Content-Type` carries the atomic `ext` and no other
+If the router sits behind `JsonApiLayer` or `ContentTypeLayer`, advertise the
+extension on it with `.ext([ATOMIC_EXT_URI])`; otherwise the layer answers `415`
+to the atomic `Content-Type` and `406` to an atomic `Accept` before the
+extractor runs. Every guard layer a request passes through must advertise the
+extension. A global `JsonApiLayer::new()` plus
+`route_layer(JsonApiLayer::new().ext([ATOMIC_EXT_URI]))` still fails, because
+the outer layer answers `415` or `406` first.
+
+The extractor answers `415` unless the `Content-Type` carries the atomic `ext` and no other
 `ext` URI (a `profile` may sit alongside it), `400` for an unknown query
 parameter, `413` past the body limit, and `400` with `source.pointer`
 `/atomic:operations` or `/atomic:operations/{i}` for a malformed body.

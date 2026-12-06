@@ -186,6 +186,17 @@ use jsonapi_axum::check_query_param_names;
 check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
 ```
 
+A `Content-Type` that carries an `ext` URI the server does not support is also a
+`415`, but the extractors cannot know the server's extensions, so the guard layers
+enforce that rule: advertise them with `.ext([..])` on `JsonApiLayer` or
+`ContentTypeLayer`. A router with `JsonApiAtomic` needs
+`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`; without it the layer answers `415`
+before the extractor runs. Every guard layer a request passes through must
+advertise the extension. A global `JsonApiLayer::new()` plus
+`route_layer(JsonApiLayer::new().ext([ATOMIC_EXT_URI]))` still fails, because
+the outer layer answers `415` or `406` first, the same trap as the query
+parameter names above.
+
 You can also supply the allowlist as an extension added outside the layers; every
 layer merges it with its own list, and the extractors see it even with no layer:
 
@@ -225,7 +236,9 @@ async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Artic
   it never fails. Pass it to `JsonApiResponse::media_type` to echo negotiated
   `ext` / `profile` back on the response.
 - **`BaseUrl`** pulls your application's base URL from state (via `FromRef`), for
-  building `self` / `related` links and the `Location` header. Without state,
+  building `self` / `related` links and the `Location` header. Give it the origin
+  plus the mount prefix (`https://api.example.com/api`); that one value serves
+  `resource_self*` and every `links_with_base`. Without state,
   use `Extension<BaseUrl>` (see [Apps without state](#apps-without-state)).
   Unlike the state-based `BaseUrl`, `Extension<BaseUrl>` is not infallible: it
   answers `500` when no `Extension` layer supplies the value.

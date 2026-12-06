@@ -72,6 +72,11 @@ fn unknown_include_path_is_rejected_with_400_naming_the_segment() {
                 .contains("bogus"),
             "detail must name the offending include segment"
         );
+        assert_eq!(
+            response.errors()[0]["source"]["parameter"],
+            "include",
+            "an unknown include path must name the include parameter"
+        );
     });
 }
 
@@ -108,6 +113,11 @@ fn stateless_registry_rejects_unknown_include() {
                 .unwrap()
                 .contains("bogus"),
             "detail must name the offending include segment"
+        );
+        assert_eq!(
+            response.errors()[0]["source"]["parameter"],
+            "include",
+            "an unknown include path must name the include parameter"
         );
     });
 }
