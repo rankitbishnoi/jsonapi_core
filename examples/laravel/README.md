@@ -93,9 +93,9 @@ document. `respond::invalid_input_to_json_api` turns Laravel's field errors into
 | `self` links | Works | `BaseUrl` is `APP_URL` plus `/api`. `resource_self_links` and `links_with_base` both use it. |
 | Unknown `/api` route as JSON:API 404 | Needs a workaround | Group middleware only runs on matched routes, so `routes.rs` adds a fallback that returns `jsonapi_axum::not_found`. |
 | 429 from `Throttle` | Not observed | `NormalizeErrorsLayer` keeps `Retry-After` and the `X-RateLimit-*` headers and uses Laravel's `message` as `detail` (covered by its unit tests). Not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
-| Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) | Model metadata is not public yet, so resources are written by hand. |
-| OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) | Packages cannot read the route table or validation rules yet. |
+| 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#476](https://github.com/laravel/rust-framework/pull/476), an open PR adding `Errors::render_json` for custom global JSON error envelopes (it closes #465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
+| Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/pull/690) (PR) | Model metadata is not public yet, so resources are written by hand. |
+| OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/pull/369) (PR) | Packages cannot read the route table or validation rules yet. |
 
 ### Observed behaviour
 

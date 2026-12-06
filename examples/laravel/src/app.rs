@@ -27,7 +27,8 @@ pub fn configure() -> ApplicationBuilder {
             // responses from inside the group, such as a `Throttle` 429, into
             // JSON:API documents. Laravel renders a 405 or 413 outside the
             // group, so those stay Laravel JSON or HTML until
-            // laravel/rust-framework#465.
+            // laravel/rust-framework PR #476 lands
+            // (https://github.com/laravel/rust-framework/pull/476).
             middleware.api(|api| {
                 api.append(layer(NormalizeErrorsLayer::new()))
                     .append(layer(JsonApiLayer::new()))

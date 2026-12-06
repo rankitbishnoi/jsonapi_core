@@ -2,7 +2,7 @@
 
 use axum::body::Body;
 use jsonapi_axum::{ApiErrorExt, JsonApiError, with_status};
-use jsonapi_core::ResourceObject;
+use jsonapi_core::{FieldKind, ResourceObject};
 use laravel::validation::InvalidInput;
 
 /// Turn any axum response, such as a `JsonApiResponse` or a `JsonApiError`,
@@ -30,18 +30,30 @@ pub fn json_api_error(error: JsonApiError) -> laravel::Error {
 /// Map Laravel validation errors to a JSON:API `422` document, one error per
 /// message, each with a `source.pointer`.
 ///
-/// A key that names one of `T`'s relationships points at
-/// `/data/relationships/<name>`. Any other key is an attribute path: Laravel's
-/// dot notation (`address.city`) becomes `/data/attributes/address/city`.
+/// The first dot segment of a key is looked up with `T::wire_member`, so the
+/// pointer uses the member name that goes over the wire. A relationship gives
+/// `/data/relationships/<wire>`. An attribute gives `/data/attributes/<wire>`,
+/// and Laravel's dot notation for the rest (`address.city`) becomes further
+/// pointer segments. A key `T` doesn't know keeps its own spelling as an
+/// attribute path.
 ///
 /// This is a prototype of a function a `jsonapi_laravel` adapter would own.
 pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApiError {
-    let relationships = T::type_info().relationships;
     let errors = e.errors().iter().flat_map(|(field, messages)| {
-        let pointer = if relationships.iter().any(|(name, _)| name == field) {
-            format!("/data/relationships/{field}")
-        } else {
-            format!("/data/attributes/{}", field.replace('.', "/"))
+        let (first, rest) = field.split_once('.').unwrap_or((field.as_str(), ""));
+        let pointer = match T::wire_member(first) {
+            Some((FieldKind::Relationship, wire)) => {
+                format!("/data/relationships/{wire}")
+            }
+            Some((FieldKind::Attribute, wire)) => {
+                let mut pointer = format!("/data/attributes/{wire}");
+                if !rest.is_empty() {
+                    pointer.push('/');
+                    pointer.push_str(&rest.replace('.', "/"));
+                }
+                pointer
+            }
+            _ => format!("/data/attributes/{}", field.replace('.', "/")),
         };
         messages.iter().map(move |message| {
             with_status(http::StatusCode::UNPROCESSABLE_ENTITY)
@@ -59,8 +71,23 @@ mod tests {
     use super::*;
     use crate::resources::ArticleResource;
 
+    /// A resource whose wire names differ from its Rust field names.
+    #[derive(Debug, Clone, jsonapi_core::JsonApi)]
+    #[jsonapi(type = "posts", case = "camelCase")]
+    struct Fixture {
+        #[jsonapi(id)]
+        id: String,
+        published_at: String,
+        #[jsonapi(relationship, type = "people")]
+        author: Option<jsonapi_core::Relationship<crate::resources::PersonResource>>,
+    }
+
     async fn pointers(input: &InvalidInput) -> Vec<String> {
-        let response = invalid_input_to_json_api::<ArticleResource>(input).into_response();
+        pointers_for::<ArticleResource>(input).await
+    }
+
+    async fn pointers_for<T: ResourceObject>(input: &InvalidInput) -> Vec<String> {
+        let response = invalid_input_to_json_api::<T>(input).into_response();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .expect("the body is readable");
@@ -88,5 +115,25 @@ mod tests {
     async fn dotted_attribute_key_becomes_a_nested_pointer() {
         let input = InvalidInput::new().with("address.city", "bad city");
         assert_eq!(pointers(&input).await, ["/data/attributes/address/city"]);
+    }
+
+    #[tokio::test]
+    async fn invalid_input_uses_wire_names() {
+        let input = InvalidInput::new()
+            .with("published_at", "bad")
+            .with("author", "required");
+        assert_eq!(
+            pointers_for::<Fixture>(&input).await,
+            ["/data/attributes/publishedAt", "/data/relationships/author"]
+        );
+    }
+
+    #[tokio::test]
+    async fn nested_key_uses_the_wire_name_of_its_first_segment() {
+        let input = InvalidInput::new().with("published_at.zone", "bad");
+        assert_eq!(
+            pointers_for::<Fixture>(&input).await,
+            ["/data/attributes/publishedAt/zone"]
+        );
     }
 }

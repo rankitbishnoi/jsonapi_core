@@ -77,7 +77,7 @@ async fn unknown_api_route_is_json_api_404(app: Application) {
 // Laravel renders the 405 in its own error handler, outside the `api` group,
 // so `NormalizeErrorsLayer` never sees it, and its error type is private, so
 // the app can't register a renderer for it.
-#[ignore = "needs laravel/rust-framework#465"]
+#[ignore = "needs laravel/rust-framework PR #476 (https://github.com/laravel/rust-framework/pull/476)"]
 #[laravel::test(app = common::create)]
 async fn wrong_method_is_json_api_405(app: Application) {
     let response = app.put("/api/articles").header("accept", JSON_API).await;
@@ -90,7 +90,7 @@ async fn wrong_method_is_json_api_405(app: Application) {
 
 // `LimitBody` fails the request before the handler runs. Laravel renders that
 // error outside the `api` group, as for the 405 above.
-#[ignore = "needs laravel/rust-framework#465"]
+#[ignore = "needs laravel/rust-framework PR #476 (https://github.com/laravel/rust-framework/pull/476)"]
 #[laravel::test(app = common::create)]
 async fn oversized_body_is_json_api_413(app: Application) {
     // 3 MB, over Laravel's default 2 MB `LimitBody`.
@@ -263,6 +263,51 @@ async fn create_without_author_is_422(app: Application) {
         .assert_status(422)
         .assert_header("content-type", JSON_API)
         .assert_json_path("errors.0.source.pointer", "/data/relationships/author/data");
+}
+
+#[laravel::test(app = common::create)]
+async fn unknown_author_is_404(app: Application) {
+    let response = json_api_body(app.post("/api/articles"), &new_article("t", "999999")).await;
+
+    response
+        .assert_status(404)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path(
+            "errors.0.source.pointer",
+            "/data/relationships/author/data/id",
+        );
+}
+
+#[laravel::test(app = common::create)]
+async fn wrong_author_type_is_409(app: Application) {
+    let body = serde_json::json!({
+        "data": {
+            "type": "articles",
+            "attributes": { "title": "Notes" },
+            "relationships": { "author": { "data": { "type": "tags", "id": "1" } } }
+        }
+    });
+    let response = json_api_body(app.post("/api/articles"), &body).await;
+
+    response
+        .assert_status(409)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path(
+            "errors.0.source.pointer",
+            "/data/relationships/author/data/type",
+        );
+}
+
+#[laravel::test(app = common::create)]
+async fn unknown_filter_is_400(app: Application) {
+    let response = app
+        .get("/api/articles?filter[foo]=x")
+        .header("accept", JSON_API)
+        .await;
+
+    response
+        .assert_status(400)
+        .assert_header("content-type", JSON_API);
 }
 
 #[laravel::test(app = common::create)]
