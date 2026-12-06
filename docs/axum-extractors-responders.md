@@ -234,6 +234,11 @@ full resource. `jsonapi_axum` has matching extractors and a responder:
   payload; `null` clears the relationship. An array payload is rejected `400`.
 - **`JsonApiToMany(pub Vec<ResourceIdentifier>)`** — extracts a to-many payload.
   A `null` or object payload is rejected `400`.
+- **`JsonApiAtomic(pub AtomicRequest)`** (feature `atomic-ops`) — extracts an
+  Atomic Operations request. `415` unless the `Content-Type` carries the atomic
+  `ext`; a malformed body is `400` at `/atomic:operations/{i}`. Use
+  `JsonApiError::at_operation(idx)` to scope a per-operation error. See
+  [Atomic Operations](atomic-operations.md).
 - **`RelationshipResponse`** — a responder for a linkage document, with the same
   fluent `status` / `media_type` plus `links` and `meta`:
 

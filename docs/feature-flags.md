@@ -39,6 +39,17 @@ jsonapi_core = { version = "1", features = ["atomic-ops"] }
 
 This is off by default because most JSON:API consumers don't need batching.
 
+`jsonapi_http` and `jsonapi_axum` have their own `atomic-ops` feature:
+
+- `jsonapi_http`'s enables `jsonapi_core/atomic-ops` and adds the
+  `jsonapi_http::atomic` module: `deserialize_atomic_body`,
+  `scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`,
+  `LidMap` and `ATOMIC_OPERATIONS_POINTER`.
+- `jsonapi_axum`'s enables both `jsonapi_core/atomic-ops` and
+  `jsonapi_http/atomic-ops` and adds the `AtomicJsonApiResponse` responder, the
+  `JsonApiAtomic` extractor and `JsonApiError::at_operation`, and re-exports
+  `LidMap`, `deserialize_atomic_body` and `operation_pointer`.
+
 ## Combining features
 
 | Combo | What you get |

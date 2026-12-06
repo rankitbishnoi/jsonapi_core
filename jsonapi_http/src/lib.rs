@@ -16,12 +16,22 @@
 //!   typed body) into typed values.
 //! - [`response`] — build a JSON:API [`http::Response`] from a document.
 //! - [`linkage_ids`] / [`linkage_id`] — relationship-endpoint linkage type checks.
+//! - [`mod@include`] / [`include_loaders`] — assemble a compound document's
+//!   `included` array; `IncludeLoaders` builds a resolver from per-type closures.
+//! - [`include_limit`] — `tower` layer bounding `include` depth and path count.
 //! - [`layer`] — `tower` layers that reject non-conforming requests early.
+//! - `atomic` (feature `atomic-ops`) — parse an Atomic Operations request body
+//!   and scope error pointers to an operation.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
+pub mod atomic;
 pub mod error;
 pub mod id;
 pub mod include;
+pub mod include_limit;
+pub mod include_loaders;
 pub mod layer;
 mod linkage;
 mod marker;
@@ -29,6 +39,12 @@ pub mod query_names;
 pub mod request;
 pub mod response;
 
+#[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
+pub use atomic::{
+    ATOMIC_OPERATIONS_POINTER, LidMap, deserialize_atomic_body, operation_pointer,
+    scope_error_pointers, scope_error_pointers_in_bytes,
+};
 pub use error::{
     ApiErrorExt, ApiErrors, api_error_for_status, error_response, error_response_for,
     error_response_for_status, stamp_error_ids, stamp_error_ids_in_bytes, status_for, to_api_error,
@@ -36,6 +52,8 @@ pub use error::{
 };
 pub use id::{ClientIdPolicy, check_client_id, check_id_matches, id_conflict};
 pub use include::{IncludeResolver, resolve_includes};
+pub use include_limit::{IncludeLimitLayer, IncludeLimitService};
+pub use include_loaders::IncludeLoaders;
 pub use layer::{AcceptLayer, ContentTypeLayer, GuardService, JsonApiLayer};
 pub use linkage::{linkage_id, linkage_ids};
 pub use marker::ExplicitMediaType;

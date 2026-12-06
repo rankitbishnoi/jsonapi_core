@@ -107,6 +107,23 @@ impl JsonApiError {
         )
     }
 
+    /// Re-point every error in this response at operation `idx` of an Atomic
+    /// Operations request: a relative `source.pointer` (`/data/attributes/name`)
+    /// becomes `/atomic:operations/{idx}/data/attributes/name`, a missing or root
+    /// pointer becomes `/atomic:operations/{idx}`, and `source.parameter` is
+    /// kept. An already-scoped pointer is left alone, so calling this twice does
+    /// not double-prefix. Status and headers are unchanged. Delegates to
+    /// [`jsonapi_http::scope_error_pointers_in_bytes`].
+    #[cfg(feature = "atomic-ops")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
+    #[must_use]
+    pub fn at_operation(mut self, idx: usize) -> Self {
+        let scoped =
+            jsonapi_http::scope_error_pointers_in_bytes(self.response.body(), idx).into_owned();
+        *self.response.body_mut() = Bytes::from(scoped);
+        self
+    }
+
     /// Build a **500 Internal Server Error** JSON:API error.
     ///
     /// The `detail` you pass is treated as internal, potentially sensitive text:
