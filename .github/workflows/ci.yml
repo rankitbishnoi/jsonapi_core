@@ -77,6 +77,14 @@ jobs:
       - name: Test the guide's examples
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
         run: cargo test -p acceptance --doc --verbose
+      # These examples assert their own output, so running them catches a
+      # behaviour regression; the openapi one runs with and without atomic-ops.
+      - name: Run the jsonapi_http and jsonapi_openapi examples
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+        run: |
+          cargo run -p jsonapi_http --example tower_service
+          cargo run -p jsonapi_openapi --example openapi_spec
+          cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
       - name: Test jsonapi_axum without debug-errors (sqlx no-leak tests)
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
         env:
