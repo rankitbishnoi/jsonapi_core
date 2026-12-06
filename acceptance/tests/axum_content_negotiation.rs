@@ -131,10 +131,9 @@ fn negotiated_ext_is_echoed_on_the_response_content_type() {
 }
 
 #[test]
-fn unadvertised_ext_is_dropped_yielding_a_plain_response() {
+fn unadvertised_ext_yields_406_error_document() {
     pollster::block_on(async {
-        // A requested ext the server does not advertise is dropped (not a 406);
-        // the response falls back to a plain JSON:API Content-Type.
+        // A requested ext the server does not advertise is not acceptable.
         let request = Request::builder()
             .uri("/articles")
             .header(
@@ -143,9 +142,10 @@ fn unadvertised_ext_is_dropped_yielding_a_plain_response() {
             )
             .body(Body::empty())
             .unwrap();
-        let (status, content_type, _) = read(app().oneshot(request).await.unwrap()).await;
+        let (status, content_type, json) = read(app().oneshot(request).await.unwrap()).await;
 
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(json["errors"][0]["status"], "406");
         assert_eq!(content_type.as_deref(), Some(JSON_API));
     });
 }

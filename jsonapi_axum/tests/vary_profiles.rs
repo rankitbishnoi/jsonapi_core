@@ -90,3 +90,24 @@ async fn relationship_response_stamping_respects_explicit() {
     let (_, plain, _) = content_type("/rel-explicit").await;
     assert_eq!(plain, "application/vnd.api+json");
 }
+
+#[test]
+fn unsupported_accept_ext_is_406() {
+    pollster::block_on(async {
+        let request = Request::builder()
+            .uri("/implicit")
+            .header(
+                header::ACCEPT,
+                "application/vnd.api+json; ext=\"https://example.com/ext/unknown\"",
+            )
+            .body(Body::empty())
+            .unwrap();
+        let response = app().oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/vnd.api+json"
+        );
+    });
+}

@@ -60,7 +60,7 @@ so the `?` operator works when interleaving with serde calls. It is
 | `UnsupportedMediaTypeParam` | `validate_content_type` saw a non-`ext`/non-`profile` parameter. |
 | `MediaTypeParse` | Syntactically broken media-type header. |
 | `NoAcceptableMediaType` | `negotiate_accept` found nothing JSON:API in the Accept header. |
-| `AllMediaTypesUnsupportedParams` | All JSON:API entries in Accept had unsupported params (406). |
+| `AllMediaTypesUnsupportedParams` | Every JSON:API entry in Accept had an unsupported parameter or an `ext` the server does not advertise (406). |
 | `Structure` | Document structure rule violated (e.g. data + errors both present). |
 | `QueryParse` | `Query::from_query_string` / `from_pairs` hit a malformed parameter (carries the offending `param`). |
 | `InvalidIncludePath` | `TypeRegistry::validate_include_paths` couldn't resolve a hop. |

@@ -682,19 +682,10 @@ mod tests {
     }
 
     #[test]
-    fn accept_layer_drops_unadvertised_ext() {
+    fn accept_layer_rejects_unadvertised_ext_with_406() {
         pollster::block_on(async {
-            // Server advertises nothing; a requested ext is dropped, yielding a
-            // plain (empty-ext) negotiated media type rather than a 406.
-            let inner = tower::service_fn(|req: Request<Full<Bytes>>| async move {
-                let ext = req
-                    .extensions()
-                    .get::<JsonApiMediaType>()
-                    .map(|m| m.ext.join(","))
-                    .unwrap_or_else(|| "MISSING".to_string());
-                Ok::<_, Infallible>(Response::new(Full::new(Bytes::from(ext))))
-            });
-            let svc = AcceptLayer::new().layer(inner);
+            // Server advertises nothing; a requested ext is not acceptable.
+            let svc = AcceptLayer::new().layer(ok_service!());
             let req = request_with(
                 "GET",
                 &[(
@@ -704,8 +695,14 @@ mod tests {
             );
             let res = svc.oneshot(req).await.unwrap();
 
-            assert_eq!(res.status(), StatusCode::OK);
-            assert_eq!(body_string(res).await, "", "requested ext must be dropped");
+            assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
+            assert_eq!(
+                res.headers().get(header::CONTENT_TYPE).unwrap(),
+                JSON_API_MEDIA_TYPE
+            );
+            let body = body_string(res).await;
+            let doc: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(doc["errors"][0]["status"], "406");
         });
     }
 

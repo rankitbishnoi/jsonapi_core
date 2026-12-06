@@ -127,6 +127,18 @@ async fn plain_json_body_is_415(app: Application) {
 }
 
 #[laravel::test(app = common::create)]
+async fn unsupported_accept_ext_is_406(app: Application) {
+    app.get("/api/articles")
+        .header(
+            "accept",
+            "application/vnd.api+json; ext=\"https://example.com/ext/unknown\"",
+        )
+        .await
+        .assert_status(406)
+        .assert_header("content-type", JSON_API);
+}
+
+#[laravel::test(app = common::create)]
 async fn bracket_query_reaches_extractor(app: Application) {
     // `"ab"` is not the first article, so an ignored filter returns `"a b"`.
     app.get("/api/articles?filter[title]=ab")

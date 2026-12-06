@@ -386,6 +386,5 @@ These match the Known gaps in the example's README.
 |-----|--------|
 | 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) |
 | 429 from `Throttle` may lose headers | Read from `NormalizeErrorsLayer`'s code (`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the folded body), not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| Unsupported `ext` in `Accept` | `jsonapi_core` drops an `Accept` `ext` it does not support and answers with the plain media type; JSON:API 1.1 asks for `406`. Not yet decided in this repository. |
 | Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) |
 | No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) |
