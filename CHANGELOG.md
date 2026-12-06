@@ -25,7 +25,11 @@ version, and older headings refer to that shared version.
 
 ## [Unreleased]
 
-Changes for core `1.1.0`.
+## [http-Unreleased]
+
+## [openapi-Unreleased]
+
+## [1.1.0] — 2026-12-06
 
 ### Changed
 
@@ -126,9 +130,9 @@ Changes for core `1.1.0`.
   `u64::MAX`, and a page-number `next` link is omitted when `number + 1` would
   not fit, or an offset `next` link when `offset + limit` would not fit.
 
-## [http-Unreleased]
+## [http-0.5.0] — 2026-12-06
 
-Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
+Requires `jsonapi_core` 1.1.
 
 ### Changed
 
@@ -526,12 +530,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `https://h/api/articles`. Pass the same base as `resource_self`. A base with
   no path (just scheme and host) gives the same links as before.
 
-## [openapi-Unreleased]
+## [openapi-0.1.0] — 2026-12-06
 
-Changes for openapi `0.1.0`, the first release of the OpenAPI line. It is
-released under an `openapi-v<version>` tag; rename this heading to
-`[openapi-0.1.0] — <date>` before tagging. It depends on `jsonapi_core = "1.1"`,
-so core `1.1.0` must be on crates.io first.
+The first release of the OpenAPI line. Requires `jsonapi_core` 1.1.
 
 ### Added
 
@@ -1156,9 +1157,9 @@ Initial release.
 - `Error` enum with structured variants for registry, member-name, media-type,
   document-structure, and include-path failures.
 
-[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
-[http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...HEAD
-[openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.1.0...HEAD
+[http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.5.0...HEAD
+[openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/openapi-v0.1.0...HEAD
 [1.1.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...v1.1.0
 [http-0.5.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...http-v0.5.0
 [openapi-0.1.0]: https://github.com/rankitbishnoi/jsonapi_core/tree/openapi-v0.1.0
