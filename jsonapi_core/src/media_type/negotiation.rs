@@ -205,8 +205,9 @@ pub fn validate_content_type(header: &str) -> crate::Result<JsonApiMediaType> {
 ///
 /// The returned media type reflects the *chosen* entry's requested `ext` and
 /// `profile`. Every requested `ext` must be advertised in `server_ext`, while
-/// requested `profile` URIs are intersected with `server_profile`. A bare entry or a wildcard requests no
-/// extensions or profiles, so it yields an empty result (a plain response).
+/// requested `profile` URIs are intersected with `server_profile`. A bare
+/// entry or a wildcard requests no extensions or profiles, so it yields an
+/// empty result (a plain response).
 ///
 /// A JSON:API entry that requests any `ext` URI the server does not advertise
 /// (or that cannot be written into a header) is not acceptable, as JSON:API 1.1

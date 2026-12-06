@@ -234,5 +234,14 @@ proptest! {
         if !wildcard && entries.iter().any(|(_, _, q)| *q > 0) && all_disqualified {
             prop_assert!(matches!(res, Err(Error::AllMediaTypesUnsupportedParams)));
         }
+        // Positive side: with no wildcard, one qualified JSON:API entry (q > 0
+        // and every ext advertised) is enough, and the chosen ext is advertised.
+        let any_qualified = entries
+            .iter()
+            .any(|(e, with_ext, q)| *q > 0 && (!*with_ext || server.contains(e)));
+        if !wildcard && any_qualified {
+            let m = res.as_ref().expect("a qualified entry must be accepted");
+            prop_assert!(m.ext.iter().all(|e| server.contains(&e.as_str())));
+        }
     }
 }

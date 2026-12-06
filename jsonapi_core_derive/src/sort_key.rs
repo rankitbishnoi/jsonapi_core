@@ -98,15 +98,16 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
-/// Reject names `Query::sort_keys` could never receive: the parser splits on
-/// `,` and strips one leading `-` as the descending marker.
+/// Reject names that cannot be told apart in a `sort` value: the parser splits
+/// on `,`, and a leading `-` is indistinguishable from the descending marker
+/// (`sort=--x` yields `-x`, descending).
 fn validate_sort_name(name: &str, span: proc_macro2::Span) -> syn::Result<()> {
     let reason = if name.is_empty() {
         "must not be empty"
     } else if name.contains(',') {
         "must not contain ','"
     } else if name.starts_with('-') {
-        "must not start with '-'"
+        "must not start with '-' (a leading '-' is indistinguishable from the descending marker)"
     } else {
         return Ok(());
     };

@@ -123,7 +123,8 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// | `#[sort(alias = "y")]` | variant | Extra name accepted by `from_field`, not listed in `fields()`; repeatable |
 ///
 /// `rename` and `alias` values must be non-empty, contain no `,` and not start
-/// with `-` (the parser never produces such names); dots are allowed for
+/// with `-` (a leading `-` is indistinguishable from the descending marker:
+/// `sort=--x` yields `-x`, descending); dots are allowed for
 /// relationship paths. Duplicate names (including aliases) and non-fieldless
 /// enums are compile errors.
 ///
