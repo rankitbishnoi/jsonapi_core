@@ -8,16 +8,20 @@ serialized.
 
 ## Install
 
-```sh
-cargo add jsonapi_openapi
+```toml
+[dependencies]
+jsonapi_openapi = "0.1"
+# For #[derive(JsonApi)] and Relationship (the derive feature is on by default):
+jsonapi_core = "1.1"
+serde_json = "1"
 ```
 
 The crate re-exports `utoipa` as `jsonapi_openapi::utoipa`, so you do not need
 a separate `utoipa` dependency to build an `OpenApi`. You still need
 `jsonapi_core` (with the `derive` feature) for `#[derive(JsonApi)]` and
 `Relationship`, and `serde_json` for the serialization step in the example.
-Enable the `atomic-ops` feature for
-the Atomic Operations documents and media type.
+Enable the `atomic-ops` feature for the Atomic Operations documents and media
+type.
 
 ## Example
 

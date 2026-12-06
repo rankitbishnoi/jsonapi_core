@@ -53,8 +53,9 @@ This is off by default because most JSON:API consumers don't need batching.
 ## `jsonapi_openapi`
 
 `jsonapi_openapi` has one feature, `atomic-ops`, off by default. It adds
-`AtomicRequestDocument`, `AtomicResponseDocument`, `ATOMIC_MEDIA_TYPE` and
-`atomic_request_body`. It does not enable `jsonapi_core/atomic-ops`.
+`AtomicRequestDocument`, `AtomicResponseDocument`, `ATOMIC_MEDIA_TYPE`,
+`atomic_request_body` and `atomic_response`. It does not enable
+`jsonapi_core/atomic-ops`.
 
 ```toml
 [dependencies]

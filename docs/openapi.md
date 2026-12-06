@@ -4,8 +4,12 @@
 using [`utoipa`](https://docs.rs/utoipa) 6. It is a separate crate: `jsonapi_core`
 has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi` (a minor bump while it is 0.x).
 
-```sh
-cargo add jsonapi_openapi
+```toml
+[dependencies]
+jsonapi_openapi = "0.1"
+# For #[derive(JsonApi)] and Relationship (the derive feature is on by default):
+jsonapi_core = "1.1"
+serde_json = "1"
 ```
 
 ## Deriving a schema
@@ -171,9 +175,9 @@ families:
 
 With the `atomic-ops` feature, `AtomicRequestDocument` and
 `AtomicResponseDocument` describe `atomic:operations` and `atomic:results`,
-`ATOMIC_MEDIA_TYPE` is the media type with the extension, and
+`ATOMIC_MEDIA_TYPE` is the media type with the extension,
 `atomic_request_body()` is a ready-made request body, and
-`atomic_response(description)` a ready-made response keyed by the same media
+`atomic_response(description)` is a ready-made response keyed by the same media
 type (what `AtomicJsonApiResponse` sends). See
 [Feature Flags](./feature-flags.md).
 
