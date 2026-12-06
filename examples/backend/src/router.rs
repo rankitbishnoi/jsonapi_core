@@ -1,6 +1,6 @@
 use axum::Router;
-use axum::http::Method;
-use axum::http::header::{ACCEPT, CONTENT_TYPE};
+use axum::http::header::{ACCEPT, CONTENT_TYPE, LOCATION, VARY};
+use axum::http::{HeaderName, Method};
 use axum::routing::get;
 use jsonapi_axum::{
     IncludeLimitLayer, JsonApiLayer, NormalizeErrorsLayer, RequestIdLayer, not_found,
@@ -84,14 +84,16 @@ fn build_cors(origins: &[String]) -> CorsLayer {
         Method::GET,
         Method::POST,
         Method::PATCH,
-        Method::PUT,
         Method::DELETE,
         Method::OPTIONS,
     ];
     let headers = [CONTENT_TYPE, ACCEPT];
     let base = CorsLayer::new()
         .allow_methods(methods)
-        .allow_headers(headers);
+        .allow_headers(headers)
+        // Without this the browser hides these from `fetch`, and the inspector
+        // could not show `X-Request-Id`, `Location` or `Vary`.
+        .expose_headers([HeaderName::from_static("x-request-id"), LOCATION, VARY]);
     if origins.is_empty() {
         base.allow_origin(tower_http::cors::Any)
     } else {

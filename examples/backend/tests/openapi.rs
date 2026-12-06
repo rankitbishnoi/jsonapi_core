@@ -297,3 +297,12 @@ async fn relationship_endpoint_components_match_wire() {
         .assert_status(StatusCode::OK);
     assert_component_valid(&doc, "AuthorResourceToOneDocument", author.json());
 }
+
+#[tokio::test]
+async fn openapi_is_stable_across_requests() {
+    let app = support::app().await;
+    let get = || TestRequest::get("/openapi.json").build();
+    let a = app.clone().send(get()).await;
+    let b = app.send(get()).await;
+    assert_eq!(a.json(), b.json());
+}

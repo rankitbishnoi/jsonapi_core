@@ -13,15 +13,10 @@ async fn get_single_article_has_self_link_and_type() {
                 .build(),
         )
         .await;
-    let res = res
-        .assert_status(StatusCode::OK)
-        .assert_json_api_content_type();
-    assert_eq!(res.json()["data"]["type"], "articles");
-    assert_eq!(res.json()["data"]["id"], "art-01");
-    assert_eq!(
-        res.json()["links"]["self"],
-        "http://api.test/articles/art-01"
-    );
+    res.assert_status(StatusCode::OK)
+        .assert_json_api_content_type()
+        .assert_resource("articles", "art-01")
+        .assert_link_eq("self", "http://api.test/articles/art-01");
 }
 
 #[tokio::test]

@@ -78,6 +78,11 @@ jobs:
           workspaces: examples -> examples/target
       - name: Test backend
         run: cargo test -p jsonapi-showcase-backend
+      # The lockfile is untracked; the build above generated the one CI uses.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit showcase dependencies for known advisories
+        run: cargo audit --deny warnings
 
   frontend:
     name: frontend build (examples)
@@ -125,3 +130,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # The lockfile is untracked; the build above generated the one CI uses.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit Laravel example dependencies for known advisories
+        run: cargo audit --deny warnings

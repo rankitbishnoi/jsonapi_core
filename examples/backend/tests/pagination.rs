@@ -13,10 +13,11 @@ async fn page_number_first_page_has_next_and_last_no_prev() {
                 .build(),
         )
         .await;
-    let res = res.assert_status(StatusCode::OK);
-    assert_eq!(res.json()["data"].as_array().unwrap().len(), 5);
-    assert!(res.json()["links"]["next"].is_string());
-    assert!(res.json()["links"]["last"].is_string());
+    let res = res
+        .assert_status(StatusCode::OK)
+        .assert_collection_len(5)
+        .assert_link("next")
+        .assert_link("last");
     assert!(res.json()["links"].get("prev").is_none());
 }
 

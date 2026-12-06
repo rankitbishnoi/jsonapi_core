@@ -1,5 +1,7 @@
 //! OpenAPI 3.1 description of the showcase API, served at `GET /openapi.json`.
 
+use std::sync::OnceLock;
+
 use axum::Json;
 use axum::response::IntoResponse;
 use jsonapi_openapi::utoipa::openapi::path::{
@@ -263,7 +265,11 @@ pub fn spec() -> OpenApi {
         .build()
 }
 
-/// `GET /openapi.json`.
+/// `GET /openapi.json`. The document is built once and reused.
 pub async fn openapi_json() -> impl IntoResponse {
-    Json(spec())
+    static SPEC: OnceLock<serde_json::Value> = OnceLock::new();
+    Json(
+        SPEC.get_or_init(|| serde_json::to_value(spec()).expect("spec serializes"))
+            .clone(),
+    )
 }

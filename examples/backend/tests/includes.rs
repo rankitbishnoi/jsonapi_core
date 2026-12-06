@@ -13,17 +13,13 @@ async fn include_author_and_tags_produces_compound_document() {
                 .build(),
         )
         .await;
-    let res = res.assert_status(StatusCode::OK);
-    let included = res.json()["included"]
-        .as_array()
-        .expect("included array")
-        .clone();
-    let types: Vec<&str> = included
-        .iter()
-        .map(|r| r["type"].as_str().unwrap())
-        .collect();
-    assert!(types.contains(&"authors"));
-    assert!(types.contains(&"tags"));
+    let res = res
+        .assert_status(StatusCode::OK)
+        .assert_resource("articles", "art-01")
+        .assert_included("authors", "a1")
+        .assert_included("tags", "t-rust")
+        .assert_included("tags", "t-api");
+    let included = res.json()["included"].as_array().expect("included array");
     // art-01: 1 author + 2 tags = 3 unique included resources, deduped by (type, id)
     assert_eq!(included.len(), 3);
 }

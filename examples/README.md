@@ -5,7 +5,16 @@ A full-stack feature tour of `jsonapi_core` / `jsonapi_axum`:
 - **Backend** — an axum JSON:API server backed by an embedded SQLite database (no external
   services). Exercises compound documents, sparse fieldsets, sort/filter, three pagination
   strategies, `Field<T>` partial updates, relationship endpoints, atomic operations, content-type
-  negotiation, and per-request tracing IDs.
+  negotiation (with `Vary: Accept` on responses), and per-request tracing IDs. It also shows:
+  - `IncludeLimitLayer`, which answers 400 for an `include` deeper than 3 segments or with more
+    than 20 paths;
+  - `SortKey`, deriving the allowed `sort` fields for `/articles`;
+  - `JsonApiValidated`, which turns `validator` failures into 422 errors with pointers;
+  - `NormalizeErrorsLayer`, which rewrites non-JSON:API errors (unknown routes, framework
+    rejections) into JSON:API error documents;
+  - a conformance test (`backend/tests/conformance.rs`) that checks responses against the
+    JSON:API document rules;
+  - an OpenAPI 3.1 document built with `jsonapi_openapi` and served at `GET /openapi.json`.
 - **Frontend** — a Leptos CSR single-page app that drives every endpoint and captures the raw
   `application/vnd.api+json` exchange in a **persistent, self-captured inspector panel** (method,
   URL, request/response headers, pretty-printed body, status, duration, `X-Request-Id`). The
@@ -36,7 +45,7 @@ Laravel models on SQLite. It is a separate Cargo workspace on Rust 1.99. See
 
 ### Prerequisites
 
-- **Rust** (edition 2024, `rustc` ≥ 1.94) — https://rustup.rs
+- **Rust** (edition 2024, `rustc` ≥ 1.94.1) — https://rustup.rs
 - For the **frontend** only, add the WASM target and the build tools:
 
   ```sh
@@ -95,7 +104,7 @@ Each page maps to one crate feature and fires the real call(s) behind it:
 | **Pagination** | Page-number (`/articles`), offset (`/articles/offset`), cursor (`/articles/cursor`) — compare the `links` object per strategy |
 | **Includes** | Transitive compound documents (`?include=author,comments.author,tags`) |
 | **Sparse fieldsets** | `?fields[articles]=…&fields[authors]=…` shrinking the payload |
-| **Sort & filter** | `?sort=-created_at,title` and `?filter[author]=…` |
+| **Sort & filter** | `?sort=-createdAt,title` (`created_at` is accepted as an alias for `createdAt`) and `?filter[author]=…` |
 | **Create / edit** | Typed `NewArticleResource` create, and a `Field<T>` PATCH — unchecked fields are *absent* on the wire (true partial update) |
 | **Relationships** | To-one author (GET/PATCH) and to-many tags (GET/POST/DELETE) |
 | **Errors** | Trigger `415` / `406` / `404` / `422` (multi-error aggregation) and inspect the `errors` array + pointers |
@@ -147,7 +156,7 @@ Resolved in this order (see `frontend/src/config.rs`):
 | `GET` | `/health` | Meta-only `Document`, content-type negotiation |
 | `GET` | `/articles` | Page-number pagination, includes, sparse fieldsets, sort, filter |
 | `GET` | `/articles/offset` | Offset/limit pagination, includes, sparse fieldsets; fixed order, so `sort` is a 400 |
-| `GET` | `/articles/cursor` | Cursor-based pagination (opaque stable cursor), includes, sparse fieldsets; fixed order, so `sort` is a 400 |
+| `GET` | `/articles/cursor` | Cursor-based pagination (the cursor is the last article id), includes, sparse fieldsets; fixed order, so `sort` is a 400 |
 | `POST` | `/articles` | Resource creation, client-supplied or server-generated ID |
 | `GET` | `/articles/{id}` | Single resource fetch, compound document with `?include=` |
 | `PATCH` | `/articles/{id}` | Partial update via `Field<T>` (absent fields left unchanged); sent fields follow POST's rules (title 1..=200 chars, non-empty body, no `null`), else 422 |
@@ -158,7 +167,8 @@ Resolved in this order (see `frontend/src/config.rs`):
 | `DELETE` | `/articles/{id}/relationships/tags` | Remove tags |
 | `GET` | `/articles/{id}/relationships/author` | To-one relationship document |
 | `PATCH` | `/articles/{id}/relationships/author` | Replace author |
-| `POST` | `/operations` | Atomic operations extension (bulk create/update/delete) |
+| `POST` | `/operations` | Atomic operations extension (bulk create/update/delete); an error's `source.pointer` carries the operation index, and `detail` does not repeat it |
+| `GET` | `/openapi.json` | OpenAPI 3.1 document built with `jsonapi_openapi`; served outside `JsonApiLayer` |
 
 Every response carries an `X-Request-Id` header (via `RequestIdLayer`).
 

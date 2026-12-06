@@ -1,0 +1,7 @@
+target/
+**/target/
+*.local.md
+.superpowers/
+examples/laravel/.env
+examples/laravel/storage/
+.git/
