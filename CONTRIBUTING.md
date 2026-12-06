@@ -57,6 +57,11 @@ cargo audit --deny warnings
 mdbook-linkcheck --standalone docs && mdbook build docs
 # The guide's Rust blocks, compiled as doctests of the acceptance crate
 cargo test -p acceptance --doc
+
+# The crate examples that assert their own output
+cargo run -p jsonapi_http --example tower_service
+cargo run -p jsonapi_openapi --example openapi_spec
+cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
 ```
 
 The `sqlx` line runs without `debug-errors` so the no-leak tests are
@@ -151,11 +156,14 @@ user can now do.
 2. Point the Unreleased footer references at the new tags. For example,
    `[openapi-Unreleased]` becomes `compare/openapi-v0.1.0...HEAD`, and
    `[openapi-0.1.0]` stays a `tree/openapi-v0.1.0` link.
-3. Push `vX.Y.Z` and wait for its publish job to finish. The HTTP and OpenAPI
+3. Update the supported-versions table in `SECURITY.md` so each line names the
+   version being released (for example `latest 1.x (1.2)`), and add a row for
+   a new line. Commit it with the CHANGELOG change.
+4. Push `vX.Y.Z` and wait for its publish job to finish. The HTTP and OpenAPI
    lines depend on the new core version being on crates.io.
-4. Then push `http-vX.Y.Z` and `openapi-vX.Y.Z`. They are independent of each
+5. Then push `http-vX.Y.Z` and `openapi-vX.Y.Z`. They are independent of each
    other.
-5. Check that each GitHub release body came from the CHANGELOG (no fallback
+6. Check that each GitHub release body came from the CHANGELOG (no fallback
    warning in the `github-release` job).
 
 ## Reporting security issues

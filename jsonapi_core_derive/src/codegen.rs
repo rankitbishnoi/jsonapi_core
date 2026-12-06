@@ -265,7 +265,13 @@ fn gen_resource_object(
                     &[#((#rel_name_tokens, #rel_target_tokens)),*],
                 )
                 .with_required_attributes(&[#(#required_attr_strs),*])
-                .with_required_attribute_aliases(&[#(#required_alias_lists),*])
+            }
+
+            fn required_attribute_aliases() -> &'static [&'static [&'static str]]
+            where
+                Self: Sized,
+            {
+                &[#(#required_alias_lists),*]
             }
 
             fn wire_member(

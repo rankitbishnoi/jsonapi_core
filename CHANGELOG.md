@@ -84,17 +84,16 @@ Changes for core `1.1.0`.
   link when `offset + limit` would not fit.
 - `jsonapi_core`: `AtomicRequest::validate_lid_refs` no longer rejects adding a
   resource created earlier in the request to a relationship by its `lid`; it
-  used to count the linkage `lid` as a second introduction. Linkage `lid`s in
-  relationship `add` / `update` operations, and the `lid` in an `update`'s
-  resource, are now checked as references to an earlier `add` of the same
-  type.
+  used to count the linkage `lid` as a second introduction. An operation
+  targets a relationship when its `ref` names a `relationship` or its `href`
+  path ends in `/relationships/<name>`. Linkage `lid`s in such `add` /
+  `update` operations, and the `lid` in an `update`'s resource, are now
+  checked as references to an earlier `add` of the same type; only an `add`
+  that creates a resource introduces a `lid`.
 - `jsonapi_core`: `validate_content_type`, `JsonApiMediaType::parse` and
   `negotiate_accept` match media-type parameter names case-insensitively, as
   RFC 9110 requires: `Ext=` is no longer `415`, and `Q=0.5` is a weight, not
   an unknown parameter.
-- `jsonapi_core`: `TypeInfo` equality ignores the hidden alias lists, so a
-  derived `TypeInfo` equals a hand-built one with the same public fields, as
-  in 1.0.
 
 ### Upgrading from core 1.0
 
@@ -151,10 +150,13 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   implementation-specific and passes when it is a valid JSON:API member name;
   any other (`_`, `-x`, `a$b`, an empty name such as `[x]` or `?=1`) is
   rejected with reason `invalid query parameter name`, as JSON:API 1.1
-  requires. The `[...]` suffix is checked too: one or more bracket groups,
-  each empty or a legal member name, with nothing after the last `]`, so
-  `filter[a$b]`, `filter[a.b]`, `filter[x` and `page[x]y` are rejected the same
-  way while `filter[author][name]` passes. A
+  requires. The `[...]` suffix is checked too: one or more bracket groups
+  with nothing after the last `]`, each empty or a legal member name, so
+  `page[a$b]`, `fields[a.b]`, `filter[x` and `page[x]y` are rejected the same
+  way. Groups inside `filter[...]` skip the member-name check, because
+  JSON:API leaves filter semantics to the server: `filter[author.name]` and
+  `filter[author][name]` both pass; validate filter keys with
+  `check_filter_keys`. A
   misused family is rejected the same way: a
   bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or `include` with
   a `[...]` suffix. Allow such names with `allow_query_params` on any of the
@@ -410,7 +412,6 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   in both the base and the request path (`https://h/api` + `/api/articles` was
   `https://h/api/api/articles`). One `BaseUrl` value now serves self links and
   pagination links.
-
 - `jsonapi_axum`: `RequestIdLayer` stamps an error document only when the
   `Content-Type` essence is `application/vnd.api+json` (in any case; it was a
   prefix match, so `application/vnd.api+jsonx` was stamped). It reads at most
@@ -452,10 +453,12 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `filter`, so read the value from the request `Uri`. A name with a non-`a-z`
   character must be a valid JSON:API member name or be allowlisted (for
   example jQuery's `_` or Google's `_gl`).
-- Each `[...]` group in a query parameter name must be empty or a legal
-  member name, so a dotted key such as `filter[author.name]` is now `400`.
-  Send `filter[author][name]` instead, or list `filter` in
-  `allow_query_params` to accept any bracket content.
+- Outside the `filter` family, each `[...]` group in a query parameter name
+  must be empty or a legal member name, so a key such as `page[x.y]` or
+  `fields[a.b]` is now `400`. List the base name in `allow_query_params` to
+  accept any bracket content. `filter[...]` groups may hold any key
+  (`filter[author.name]` still passes); validate them with
+  `check_filter_keys`.
 - `RequestIdLayer` ignores a client request id longer than 128 characters or
   containing spaces or control characters. Clients that send such ids no
   longer see them echoed or stamped into `errors[].id`; send a shorter

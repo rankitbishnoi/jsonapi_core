@@ -11,13 +11,8 @@
 ///
 /// Marked `#[non_exhaustive]`: construct via [`TypeInfo::new`] so that
 /// additional metadata fields can be added without a breaking change.
-///
-/// Equality compares the public fields only, so a derived `TypeInfo` equals
-/// one built by hand with [`TypeInfo::new`] and
-/// [`with_required_attributes`](Self::with_required_attributes) from the
-/// same values, as in core 1.0.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypeInfo {
     /// The JSON:API type string (e.g. "articles").
     pub type_name: &'static str,
@@ -33,28 +28,7 @@ pub struct TypeInfo {
     /// manual `TypeInfo::new(...)` caller that does not opt in via
     /// [`with_required_attributes`](Self::with_required_attributes).
     pub required_attribute_names: &'static [&'static str],
-    /// For each entry of `required_attribute_names`, at the same index, every
-    /// key the derived deserializer accepts for it (its fuzzy aliases). An
-    /// entry that is missing or empty means the exact wire name only, which
-    /// is what manual impls get. Set by `#[derive(JsonApi)]`; not public API.
-    #[doc(hidden)]
-    pub required_attribute_aliases: &'static [&'static [&'static str]],
 }
-
-// Hand-written so that the hidden `required_attribute_aliases`, which only
-// the derive sets, does not take part: comparing it would make a derived
-// `TypeInfo` unequal to a hand-built one with the same public fields, which
-// core 1.0 treated as equal.
-impl PartialEq for TypeInfo {
-    fn eq(&self, other: &Self) -> bool {
-        self.type_name == other.type_name
-            && self.field_names == other.field_names
-            && self.relationships == other.relationships
-            && self.required_attribute_names == other.required_attribute_names
-    }
-}
-
-impl Eq for TypeInfo {}
 
 impl TypeInfo {
     /// Build a [`TypeInfo`]. Intended for use by `#[derive(JsonApi)]`-generated
@@ -75,7 +49,6 @@ impl TypeInfo {
             field_names,
             relationships,
             required_attribute_names: &[],
-            required_attribute_aliases: &[],
         }
     }
 
@@ -83,26 +56,9 @@ impl TypeInfo {
     /// as required (attributes that are not `Option`, `Vec` or `Field<T>`).
     /// Returns the same [`TypeInfo`]
     /// with the field set; intended to be chained on top of [`new`](Self::new).
-    ///
-    /// It replaces any earlier list, so the `Document` pre-pass then checks
-    /// each new name by its exact wire key.
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
         self.required_attribute_names = names;
-        // An alias list matches the old names by index; drop it.
-        self.required_attribute_aliases = &[];
-        self
-    }
-
-    /// Attach, per required attribute, the keys the derived deserializer
-    /// accepts. Used by `#[derive(JsonApi)]`-generated code; not public API.
-    #[doc(hidden)]
-    #[must_use]
-    pub const fn with_required_attribute_aliases(
-        mut self,
-        aliases: &'static [&'static [&'static str]],
-    ) -> Self {
-        self.required_attribute_aliases = aliases;
         self
     }
 }
@@ -227,6 +183,22 @@ mod tests {
         assert_eq!(info.type_name, "articles");
         assert_eq!(info.field_names, &["title", "body", "author"]);
         assert_eq!(info.relationships, &[("author", "people")]);
+    }
+
+    // Pins a v1.0.0 use: a `const TypeInfo` as a `match` pattern needs
+    // structural (derived) `PartialEq`/`Eq`.
+    #[test]
+    fn const_type_info_works_as_match_pattern() {
+        const ARTICLES: TypeInfo = TypeInfo::new("articles", &["title"], &[]);
+        const PEOPLE: TypeInfo = TypeInfo::new("people", &["name"], &[]);
+        let pick = |info: TypeInfo| match info {
+            ARTICLES => 1,
+            PEOPLE => 2,
+            _ => 0,
+        };
+        assert_eq!(pick(TypeInfo::new("articles", &["title"], &[])), 1);
+        assert_eq!(pick(TypeInfo::new("people", &["name"], &[])), 2);
+        assert_eq!(pick(TypeInfo::new("tags", &[], &[])), 0);
     }
 
     #[test]

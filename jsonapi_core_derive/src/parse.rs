@@ -251,8 +251,10 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             }
             _ => (None, vec![]),
         };
-        // Only a raw identifier (`r#type`, `r#id`) can reach these names
-        // without `rename`; an explicit `rename` is taken as intended.
+        // Flag a field whose wire name is `type` or `id` without `rename`: a
+        // raw identifier (`r#type`) or a `case` conversion (`Type` under
+        // `snake_case`) can produce one. An explicit `rename` is taken as
+        // intended.
         let reserved_wire_name =
             rename.is_none() && matches!(wire_name.as_deref(), Some("type" | "id"));
 

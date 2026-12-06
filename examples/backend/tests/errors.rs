@@ -104,3 +104,26 @@ async fn create_article_with_existing_id_is_409() {
         .await;
     res.assert_api_error(StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn request_timeout_is_a_json_api_408() {
+    // A handler that never finishes, behind the app's common layers with a
+    // short timeout. The timeout answers 408; it must arrive as a JSON:API
+    // error document, with the JSON:API media type and a request id.
+    let slow = axum::Router::new().route(
+        "/slow",
+        axum::routing::get(std::future::pending::<&'static str>),
+    );
+    let app = jsonapi_showcase_backend::router::common_layers(
+        slow,
+        std::time::Duration::from_millis(20),
+        &[],
+    );
+    let res = app
+        .send(TestRequest::get("/slow").build())
+        .await
+        .assert_json_api_content_type()
+        .assert_api_error(StatusCode::REQUEST_TIMEOUT);
+    let errors = res.errors();
+    assert!(errors[0]["id"].is_string(), "request id stamped: {errors}");
+}

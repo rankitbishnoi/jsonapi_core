@@ -15,10 +15,13 @@ use crate::openapi;
 use crate::routes;
 use crate::state::AppState;
 
+/// How long a request may take, body read included, before it gets `408`.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Build the application router with all routes and middleware layers.
 pub fn build_router(state: AppState) -> Router {
     // Read cors_origins before state is moved into `.with_state`.
-    let cors = build_cors(&state.cors_origins);
+    let cors_origins = state.cors_origins.clone();
 
     let api = Router::new()
         .route("/health", get(routes::health::health))
@@ -64,27 +67,41 @@ pub fn build_router(state: AppState) -> Router {
     // `/openapi.json` is merged OUTSIDE `JsonApiLayer`: OpenAPI tooling (Swagger
     // UI, codegen) sends `Accept: application/json`, which the JSON:API
     // content-negotiation guard would answer with 406.
-    //
+    let app = Router::new()
+        .route("/openapi.json", get(openapi::openapi_json))
+        .merge(api);
+    common_layers(app, REQUEST_TIMEOUT, &cors_origins).with_state(state)
+}
+
+/// Wrap `router` in the layers every route gets: trace, error normalization,
+/// the request `timeout`, request ids and CORS (from `cors_origins`, see
+/// [`build_cors`]).
+pub fn common_layers<S>(router: Router<S>, timeout: Duration, cors_origins: &[String]) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
     // Layers applied last-added = outermost. CORS must be OUTERMOST so that
     // responses short-circuited by inner layers (e.g. JsonApiLayer's 415/406
     // content-negotiation guard) still receive `Access-Control-Allow-Origin`;
     // otherwise the browser blocks those error responses as CORS failures.
     // Order from innermost to outermost: IncludeLimit, JsonApi (api routes
-    // only), then Trace, NormalizeErrors, Timeout, RequestId, CORS (all
-    // routes). The timeout sits outside NormalizeErrors so it also bounds the
-    // error-body read that layer does.
-    Router::new()
-        .route("/openapi.json", get(openapi::openapi_json))
-        .merge(api)
+    // only), then Trace, NormalizeErrors, Timeout, NormalizeErrors, RequestId,
+    // CORS (all routes). The timeout sits outside the first NormalizeErrors
+    // so it also bounds the error-body read that layer does. Its own `408` has
+    // an empty, non-JSON:API body, so a second NormalizeErrors outside it turns
+    // that into a JSON:API error document. Everything else reaching the second
+    // one is already JSON:API and passes through untouched, so it never reads
+    // a body the timeout does not cover.
+    router
         .layer(TraceLayer::new_for_http())
         .layer(NormalizeErrorsLayer::new())
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(30),
+            timeout,
         ))
+        .layer(NormalizeErrorsLayer::new())
         .layer(RequestIdLayer::new().generate())
-        .layer(cors)
-        .with_state(state)
+        .layer(build_cors(cors_origins))
 }
 
 /// Build a [`CorsLayer`] from the configured allowed origins.

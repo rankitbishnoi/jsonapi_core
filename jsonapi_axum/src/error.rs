@@ -65,7 +65,7 @@ use jsonapi_http::{
 /// [`ApiError`] or a detail string has no source.
 #[derive(Debug, Clone)]
 pub struct JsonApiError {
-    // Boxed so `JsonApiError` stays pointer-sized: `http::Response<Bytes>` is large
+    // Boxed so `JsonApiError` stays small: `http::Response<Bytes>` is large
     // (its `HeaderMap` alone is well over the `clippy::result_large_err` threshold),
     // and this type is routinely used as a `Result<_, JsonApiError>` Err arm and as
     // an `IncludeResolver::Error`. Boxing keeps those results cheap to move.

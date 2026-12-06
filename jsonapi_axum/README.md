@@ -127,7 +127,9 @@ Every JSON:API extractor rejects an unknown all-lowercase query parameter with a
 than `a`-`z` (`fooBar`, `foo_bar`) pass when they are valid JSON:API member names; others
 (`_`, `-x`) are a `400` unless allowlisted. A bare `page`, `filter` or `fields`, or a `sort`
 / `include` with brackets, is a `400` too; list the bare name to accept it, and read its
-value from the request `Uri` (core does not parse a bare `page` / `filter`).
+value from the request `Uri` (core does not parse a bare `page` / `filter`). Each `[...]`
+group must be empty or a valid member name, except inside `filter[...]`, where any key
+(`filter[author.name]`) passes and the app validates it with `check_filter_keys`.
 
 Each layer merges its list into any allowlist already on the request, so an outer
 `axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` or a route-level
@@ -304,6 +306,8 @@ status, and `not_found` is a `Router::fallback` that answers `404` as one.
   is on.
 - It has no timer. Add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
   `NormalizeErrorsLayer`, so the timeout covers the body read; or use `ResponseBodyTimeoutLayer`.
+  The timeout's own `408` has an empty, non-JSON:API body; add a second `NormalizeErrorsLayer`
+  outside the timeout to shape it too.
 
 ### Correlation / request ids
 

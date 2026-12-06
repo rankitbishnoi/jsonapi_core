@@ -244,7 +244,9 @@ by parameters such as `ext`) pass through untouched. A lookalike such as
 - **Slow bodies.** The layer has no timer. Add
   `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
   `NormalizeErrorsLayer`, so the timeout covers the body read; or use
-  `ResponseBodyTimeoutLayer`.
+  `ResponseBodyTimeoutLayer`. The timeout's own `408` then has an empty,
+  non-JSON:API body; add a second `NormalizeErrorsLayer` outside the timeout
+  to shape it, as the showcase in `examples/backend` does.
 
 ## Correlation / request ids
 

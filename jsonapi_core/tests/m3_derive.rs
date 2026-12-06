@@ -1322,20 +1322,12 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
 // pre-pass accepts both.
 #[test]
 fn raw_identifier_fields_are_in_required_attribute_names() {
-    let game = Game::type_info();
-    assert_eq!(game.required_attribute_names, &["match"]);
-    assert!(
-        game.required_attribute_aliases[0].contains(&"r#match"),
-        "{:?}",
-        game.required_attribute_aliases
-    );
-    let fixture = Fixture::type_info();
-    assert_eq!(fixture.required_attribute_names, &["matchDay"]);
-    assert!(
-        fixture.required_attribute_aliases[0].contains(&"rMatchDay"),
-        "{:?}",
-        fixture.required_attribute_aliases
-    );
+    assert_eq!(Game::type_info().required_attribute_names, &["match"]);
+    let game = Game::required_attribute_aliases();
+    assert!(game[0].contains(&"r#match"), "{game:?}");
+    assert_eq!(Fixture::type_info().required_attribute_names, &["matchDay"]);
+    let fixture = Fixture::required_attribute_aliases();
+    assert!(fixture[0].contains(&"rMatchDay"), "{fixture:?}");
 }
 
 #[test]
@@ -1522,12 +1514,11 @@ fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
     Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
 }
 
-// `TypeInfo` equality ignores the hidden alias lists, so a derived value
-// equals a hand-built one with the same public fields (as in core 1.0).
+// A derived `TypeInfo` equals one built by hand from the same values, as in
+// core 1.0: the derive's alias lists live on `ResourceObject`, not here.
 #[test]
 fn derived_type_info_equals_hand_built_type_info() {
     let derived = CamelUser::type_info();
-    assert!(!derived.required_attribute_aliases.is_empty());
     let hand_built = jsonapi_core::TypeInfo::new("users", &["firstName", "lastName"], &[])
         .with_required_attributes(&["firstName", "lastName"]);
     assert_eq!(derived, hand_built);
@@ -1538,10 +1529,12 @@ fn derived_type_info_equals_hand_built_type_info() {
     );
 }
 
+// A hand-built `const TypeInfo` used as a `match` arm matches the derived
+// value, as it did on core 1.0.
 #[test]
-fn replacing_required_attributes_drops_the_derived_alias_lists() {
-    let derived = CamelUser::type_info();
-    assert!(!derived.required_attribute_aliases.is_empty());
-    let replaced = derived.with_required_attributes(&["lastName"]);
-    assert!(replaced.required_attribute_aliases.is_empty());
+fn hand_built_const_type_info_matches_the_derived_value_in_a_match() {
+    const USERS: jsonapi_core::TypeInfo =
+        jsonapi_core::TypeInfo::new("users", &["firstName", "lastName"], &[])
+            .with_required_attributes(&["firstName", "lastName"]);
+    assert!(matches!(CamelUser::type_info(), USERS));
 }
