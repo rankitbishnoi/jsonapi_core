@@ -120,3 +120,8 @@ async fn api_is_conformant() {
         .assert_passed();
 }
 ```
+
+The unknown-route probe requests `/__conformance_no_such_route__`. If your app
+serves JSON:API under a prefix such as `/api`, that root path gets the
+framework's plain `404`, so set a path inside the prefix with
+`.unknown_route("/api/__conformance_no_such_route__")`.

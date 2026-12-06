@@ -342,27 +342,16 @@ prototype of something a `jsonapi_laravel` adapter would own.
 ## Testing with the conformance kit
 
 `jsonapi_axum::testing::ConformanceCheck` drives an axum `Router`. The test
-turns the Laravel application into a router, moves every request under `/api`,
-where the routes and middleware live, and runs the kit:
+turns the Laravel application into a router and points the kit at the `/api`
+paths, including the unknown-route probe:
 
 ```rust,ignore
-let laravel = app.clone().into_router();
-let router = axum::Router::new().fallback_service(tower::util::MapRequest::new(
-    laravel,
-    |mut request: axum::http::Request<Body>| {
-        let path = request
-            .uri()
-            .path_and_query()
-            .map_or("/", |p| p.as_str())
-            .to_owned();
-        *request.uri_mut() = format!("/api{path}").parse().expect("a valid URI");
-        request
-    },
-));
+let router = app.clone().into_router();
 
 ConformanceCheck::new(router)
-    .collection("/articles")
-    .resource("/articles/{id}", "1")
+    .collection("/api/articles")
+    .resource("/api/articles/{id}", "1")
+    .unknown_route("/api/__conformance_no_such_route__")
     .create_body(new_article("Notes", "1"))
     .patch_body(serde_json::json!({
         "data": { "type": "articles", "id": "1", "attributes": { "title": "Renamed" } }
@@ -372,10 +361,9 @@ ConformanceCheck::new(router)
     .assert_passed();
 ```
 
-Source: `examples/laravel/tests/api.rs`, `conformance_kit_passes`. The kit's
-unknown-route probe uses a root path, which is why the rewrite is needed. Each
-test gets a fresh in-memory SQLite database. See
-[Testing axum Handlers](./axum-testing.md) for the kit itself.
+Source: `examples/laravel/tests/api.rs`, `conformance_kit_passes`. Each test gets a
+fresh in-memory SQLite database. See [Testing axum Handlers](./axum-testing.md)
+for the kit itself.
 
 ## Known gaps and upstream issues
 

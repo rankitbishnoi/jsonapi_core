@@ -166,3 +166,29 @@ async fn resource_path_without_id_placeholder_is_skipped_not_failed() {
         .expect("PatchIdMismatch skipped");
     assert!(reason.contains("{id}"), "{reason}");
 }
+
+fn prefixed_only() -> Router {
+    Router::new().nest(
+        "/api",
+        Router::new()
+            .route("/articles", get(list))
+            .with_state(Store::default())
+            .fallback(not_found),
+    )
+}
+
+#[tokio::test]
+async fn unknown_route_probe_uses_configured_path() {
+    let report = ConformanceCheck::new(prefixed_only()).run().await;
+    assert!(
+        failed(&report).contains(&Check::UnknownRoute),
+        "{:?}",
+        report.failures
+    );
+
+    let report = ConformanceCheck::new(prefixed_only())
+        .unknown_route("/api/__nope__")
+        .run()
+        .await;
+    assert!(report.is_ok(), "{:?}", report.failures);
+}
