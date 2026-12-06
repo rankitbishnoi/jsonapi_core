@@ -172,3 +172,60 @@ fn schema_level_validation_error_points_at_data() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(doc["errors"][0]["source"]["pointer"], "/data", "{doc}");
 }
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi)]
+#[jsonapi(type = "people")]
+struct Person {
+    #[jsonapi(id)]
+    id: String,
+    #[allow(dead_code)]
+    name: String,
+}
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi)]
+#[jsonapi(type = "articles")]
+struct Article {
+    #[jsonapi(id)]
+    id: String,
+    #[allow(dead_code)]
+    title: String,
+    #[jsonapi(relationship, type = "people")]
+    #[allow(dead_code)]
+    author: jsonapi_core::Relationship<Person>,
+}
+
+async fn validated_list(
+    axum::Extension(registry): axum::Extension<std::sync::Arc<jsonapi_core::TypeRegistry>>,
+    jsonapi_axum::JsonApiQuery(query): jsonapi_axum::JsonApiQuery,
+) -> Result<StatusCode, JsonApiError> {
+    jsonapi_axum::JsonApiQueryValidated::<Article>::from_query(query, &registry)?;
+    Ok(StatusCode::OK)
+}
+
+#[test]
+fn unknown_include_path_names_the_include_parameter() {
+    let mut registry = jsonapi_core::TypeRegistry::new();
+    registry.register::<Article>().register::<Person>();
+    let registry = std::sync::Arc::new(registry);
+    let get = |uri: &'static str| {
+        let router = Router::new()
+            .route("/articles", axum::routing::get(validated_list))
+            .layer(axum::Extension(registry.clone()));
+        pollster::block_on(async move {
+            let response = router
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        })
+    };
+    let (status, doc) = get("/articles?include=bogus");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(doc["errors"][0]["source"]["parameter"], "include", "{doc}");
+    assert_eq!(get("/articles?include=author").0, StatusCode::OK);
+}
