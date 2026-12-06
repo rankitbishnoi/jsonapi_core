@@ -38,7 +38,9 @@ Changes for core `1.1.0`.
   field under its name without `r#`**: `r#match` is now `"match"`, where 1.0
   wrote `"r#match"`, which is not a legal member name. With `case = ".."` the
   conversion runs on the unprefixed name (`r#match_day` → `matchDay`, was
-  `rMatchDay`). Deserialization still accepts the 1.0 spellings.
+  `rMatchDay`). Deserialization still accepts the 1.0 spellings. A body that
+  omits such a field is `Error::Json` (400), not `MissingAttribute` (422), and
+  the field is no longer in `TypeInfo::required_attribute_names`.
 - `jsonapi_core`: **`AtomicRequest::validate_lid_refs` matches a `ref.lid` on
   both `type` and `lid`**. A `ref` whose `type` differs from the `add` that
   introduced the `lid` is now `Error::InvalidAtomicOperation` (400); 1.0
@@ -64,6 +66,10 @@ Changes for core `1.1.0`.
 
 ### Fixed
 
+- `jsonapi_core`: `Document::from_slice` / `from_value` accept a required
+  attribute under any of its fuzzy aliases (`created_at` or `created-at` for a
+  `createdAt` field); the required-attribute pre-pass answered
+  `MissingAttribute` (422) although the derived deserializer accepts them.
 - `jsonapi_core`: `OffsetPage::resolve` and page-number `next` links saturate
   instead of overflowing on `u64::MAX` page values (debug builds panicked,
   release builds wrapped).

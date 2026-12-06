@@ -1318,8 +1318,9 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
 }
 
 // Raw-identifier fields stay out of `required_attribute_names`: the
-// `Document` pre-pass checks the exact wire key, which would reject the 1.0
-// spellings. A missing key is still caught by the field's own deserializer.
+// `Document` pre-pass checks the wire key and its fuzzy aliases, and the 1.0
+// spellings (`rMatchDay`, `r#match`) normalise differently, so it would
+// reject them. A missing key is still caught by the field's own deserializer.
 #[test]
 fn raw_identifier_fields_are_not_in_required_attribute_names() {
     assert_eq!(Game::type_info().required_attribute_names, &[] as &[&str]);
@@ -1368,4 +1369,49 @@ fn raw_identifier_missing_through_document_still_errors() {
     // serde's `missing_field`, not the 422 `MissingAttribute` pre-pass.
     assert!(matches!(err, jsonapi_core::Error::Json(_)), "{err:?}");
     assert!(err.to_string().contains("missing field `match`"), "{err}");
+}
+
+// The `Document` required-attribute pre-pass accepts the same fuzzy aliases
+// as the derived deserializer (README "Fuzzy deserialization").
+#[test]
+fn document_accepts_required_attribute_under_fuzzy_alias() {
+    for body in [
+        &br#"{"data":{"type":"users","id":"1","attributes":{"first_name":"A","last_name":"B"}}}"#[..],
+        &br#"{"data":{"type":"users","id":"1","attributes":{"first-name":"A","last-name":"B"}}}"#[..],
+        &br#"{"data":{"type":"users","id":"1","attributes":{"FirstName":"A","lastName":"B"}}}"#[..],
+    ] {
+        let doc = Document::<CamelUser>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(user),
+                ..
+            } => assert_eq!(
+                (user.first_name.as_str(), user.last_name.as_str()),
+                ("A", "B")
+            ),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+    let value = serde_json::json!({
+        "data": {"type": "users", "id": "1", "attributes": {"first_name": "A", "last_name": "B"}}
+    });
+    Document::<CamelUser>::from_value(value).unwrap();
+}
+
+#[test]
+fn document_still_rejects_missing_required_attribute() {
+    let err = Document::<CamelUser>::from_slice(
+        br#"{"data":{"type":"users","id":"1","attributes":{"first_name":"A"}}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            jsonapi_core::Error::MissingAttribute {
+                attribute: "lastName",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }

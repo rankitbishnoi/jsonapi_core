@@ -839,7 +839,13 @@ fn check_resource_full(
         match obj.get("attributes") {
             Some(serde_json::Value::Object(attrs)) => {
                 for &required in info.required_attribute_names {
-                    if !attrs.contains_key(required) {
+                    // The derived deserializer also accepts the camel, snake,
+                    // kebab and Pascal spellings of a name, which all
+                    // normalise to the same string.
+                    let wanted = normalise_member_name(required);
+                    if !attrs.contains_key(required)
+                        && !attrs.keys().any(|key| normalise_member_name(key) == wanted)
+                    {
                         return Err(crate::Error::MissingAttribute {
                             resource_type: info.type_name,
                             attribute: required,
@@ -869,6 +875,16 @@ fn check_resource_full(
     }
 
     Ok(())
+}
+
+/// A member name reduced to its ASCII letters and digits, lowercased, so the
+/// fuzzy-alias spellings of one name (`createdAt`, `created_at`, `created-at`,
+/// `CreatedAt`) compare equal.
+fn normalise_member_name(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 fn check_relationship(

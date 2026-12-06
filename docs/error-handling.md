@@ -68,7 +68,7 @@ so the `?` operator works when interleaving with serde calls. It is
 | `UnexpectedDocumentShape` | Caller used an accessor like `Document::into_single` on a document of the wrong shape. |
 | `TypeMismatch` | `Document::from_*` pre-pass: wire `data.type` ≠ `#[jsonapi(type = "...")]`. |
 | `MalformedRelationship` | `Document::from_*` pre-pass: relationship value isn't an object, or its `data` is structurally invalid. |
-| `MissingAttribute` | `Document::from_*` pre-pass: a required (non-`Option`, non-`Vec`) attribute is absent on the primary resource. |
+| `MissingAttribute` | `Document::from_*` pre-pass: a required (non-`Option`, non-`Vec`) attribute is absent on the primary resource, under its wire name and under every fuzzy alias. |
 | `FullLinkageViolation` | `Document::from_*` pre-pass: a resource in the wire `included` array is referenced by no resource identifier object in the document (JSON:API full-linkage rule). |
 
 ### Typed parse errors
