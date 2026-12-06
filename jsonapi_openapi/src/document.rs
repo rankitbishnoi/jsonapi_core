@@ -277,6 +277,7 @@ impl ToSchema for ErrorDocument {
 
 /// Atomic Operations request document.
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub struct AtomicRequestDocument;
 
 #[cfg(feature = "atomic-ops")]
@@ -323,6 +324,7 @@ impl ToSchema for AtomicRequestDocument {
 
 /// Atomic Operations response document.
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub struct AtomicResponseDocument;
 
 #[cfg(feature = "atomic-ops")]

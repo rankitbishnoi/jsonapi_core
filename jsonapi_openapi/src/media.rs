@@ -9,6 +9,7 @@ pub const JSON_API_MEDIA_TYPE: &str = "application/vnd.api+json";
 
 /// The JSON:API media type with the Atomic Operations extension.
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub const ATOMIC_MEDIA_TYPE: &str =
     "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
 
@@ -46,6 +47,7 @@ pub fn error_response(description: &str) -> Response {
 /// This is the media type `AtomicJsonApiResponse` sends. The caller must also
 /// `register::<AtomicResponseDocument>` so the referenced component exists.
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub fn atomic_response(description: &str) -> Response {
     ResponseBuilder::new()
         .description(description)
@@ -58,6 +60,7 @@ pub fn atomic_response(description: &str) -> Response {
 
 /// A required request body for an Atomic Operations request.
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub fn atomic_request_body() -> RequestBody {
     RequestBodyBuilder::new()
         .required(Some(Required::True))

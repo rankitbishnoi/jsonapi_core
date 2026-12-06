@@ -103,6 +103,7 @@
 //! `atomic-ops` adds `AtomicRequestDocument`, `AtomicResponseDocument`,
 //! `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response`.
 #![deny(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
 mod media;
@@ -110,6 +111,7 @@ pub mod params;
 mod resource;
 
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub use document::{AtomicRequestDocument, AtomicResponseDocument};
 pub use document::{
     CollectionDocument, ErrorDocument, NullableDocument, SingleDocument, ToManyDocument,
@@ -117,6 +119,7 @@ pub use document::{
 };
 pub use jsonapi_openapi_derive::JsonApiSchema;
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub use media::{ATOMIC_MEDIA_TYPE, atomic_request_body, atomic_response};
 pub use media::{
     JSON_API_MEDIA_TYPE, error_response, json_api_content, json_api_request_body, json_api_response,

@@ -3,8 +3,10 @@
 Generate OpenAPI 3.1 schemas for [`jsonapi_core`](https://docs.rs/jsonapi_core)
 resources with [`utoipa`](https://docs.rs/utoipa). Add `#[derive(JsonApiSchema)]`
 next to `#[derive(JsonApi)]`; the derive reads the resource shape from the code
-`JsonApi` already generated, so the schema cannot disagree with what is
-serialized.
+`JsonApi` already generated. Wire names, the `type` string and relationship
+targets come from that code; `to_one` / `to_many` are declared by hand, and
+`Option` attributes are nullable in the schema although core omits `None` when
+serializing.
 
 ## Install
 
@@ -176,5 +178,10 @@ There is no `utoipa-axum` integration in 0.1; you assemble paths yourself.
 If you serve the spec from an axum app that uses `JsonApiLayer`, mount
 `/openapi.json` outside that layer. `JsonApiLayer` answers `406` to
 `Accept: application/json`, which Swagger UI and code generators send. See the
-[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/tree/main/examples/backend/src/openapi.rs)
+[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/blob/main/examples/backend/src/openapi.rs)
 for a complete example.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0)
+or [MIT license](http://opensource.org/licenses/MIT) at your option.

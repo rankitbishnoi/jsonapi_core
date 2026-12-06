@@ -214,6 +214,23 @@ The following are **public API** and changes to them are governed by SemVer:
   fall-through, the registry's silent skip on shape mismatch, the resolver's
   cycle detection.
 - The minimum supported Rust version (MSRV).
+- **OpenAPI line** (`jsonapi_openapi`, 0.x): the items re-exported at the
+  `jsonapi_openapi` crate root (`register`, `schema_ref`, `SingleDocument`,
+  `CollectionDocument`, `NullableDocument`, `ToOneDocument`, `ToManyDocument`,
+  `ErrorDocument`, `identifier_schema`, `relationship_schema`,
+  `json_api_content`, `json_api_request_body`, `json_api_response`,
+  `error_response`, `JSON_API_MEDIA_TYPE`, the `params` module, `utoipa`, and
+  under `atomic-ops` `AtomicRequestDocument`, `AtomicResponseDocument`,
+  `ATOMIC_MEDIA_TYPE`, `atomic_request_body`, `atomic_response`); the
+  `#[derive(JsonApiSchema)]` attribute set (`to_one`, `to_many`, `value_type`
+  on fields; `name` on the struct); and the generated component names and
+  schema shapes (`<T>`, `<T>Document`, `<T>CollectionDocument`,
+  `<T>NullableDocument`, `<T>ToOneDocument`, `<T>ToManyDocument`,
+  `JsonApiResource`, `JsonApiError`, `JsonApiErrorDocument`,
+  `JsonApiAtomicRequest`, `JsonApiAtomicResponse`), which become class names in
+  generated clients. A change to any of these is a minor bump while the line is
+  0.x. `jsonapi_openapi::__private` and the derive's generated code are not
+  public API.
 
 ### What is *not* public API
 

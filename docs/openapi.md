@@ -17,8 +17,9 @@ serde_json = "1"
 Add `#[derive(JsonApiSchema)]` next to `#[derive(JsonApi)]`. The derive only
 classifies fields (id, lid, attributes, relationships, meta, links, skipped
 fields). Wire names, the type string and relationship targets come at runtime
-from the code `JsonApi` generated, so `case`, `rename`, `Option` and `Field<T>`
-attributes are reflected exactly as they serialize.
+from the code `JsonApi` generated, so `case` and `rename` are reflected as they
+serialize. `to_one` / `to_many` are declared by hand, and `Option` attributes
+are nullable in the schema although core omits `None` when serializing.
 
 Relationships need one extra attribute, because cardinality cannot be read from
 `Relationship<T>`:
