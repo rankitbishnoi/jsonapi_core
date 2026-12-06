@@ -18,6 +18,26 @@ use jsonapi_http::{
 
 /// A JSON:API error response, usable both as an axum extractor `Rejection` and
 /// as an [`IntoResponse`] error returned from a handler.
+///
+/// # Using with other error types
+///
+/// `JsonApiError` implements [`std::error::Error`] (`Send + Sync + 'static`), so
+/// it can travel inside another framework's error type, such as
+/// `anyhow::Error` or `laravel::Error`, and be recovered by downcasting:
+///
+/// ```
+/// use jsonapi_axum::JsonApiError;
+///
+/// let boxed: Box<dyn std::error::Error + Send + Sync> =
+///     Box::new(JsonApiError::not_found("no such article"));
+///
+/// let recovered = boxed.downcast::<JsonApiError>().expect("still a JsonApiError");
+/// assert_eq!(recovered.status(), http::StatusCode::NOT_FOUND);
+/// ```
+///
+/// `Display` writes only the status line (`JSON:API error response (404 Not
+/// Found)`), never the body, so scrubbed `internal` details cannot reach a log
+/// through it. Log the original error before converting it.
 #[derive(Debug, Clone)]
 pub struct JsonApiError {
     // Boxed so `JsonApiError` stays pointer-sized: `http::Response<Bytes>` is large
@@ -28,6 +48,12 @@ pub struct JsonApiError {
 }
 
 impl JsonApiError {
+    /// The HTTP status this error responds with.
+    #[must_use]
+    pub fn status(&self) -> StatusCode {
+        self.response.status()
+    }
+
     /// Build from a [`jsonapi_core::Error`], mapping it to the correct status and
     /// a JSON:API error document.
     #[must_use]
@@ -209,10 +235,22 @@ impl<T, E: IntoJsonApiError> ResultExt<T> for Result<T, E> {
 #[cfg(feature = "anyhow")]
 #[cfg_attr(docsrs, doc(cfg(feature = "anyhow")))]
 impl From<anyhow::Error> for JsonApiError {
-    /// Any `anyhow::Error` maps to a **500**; the raw message is scrubbed from
-    /// the body unless `debug-errors` is enabled (see [`JsonApiError::internal`]).
+    /// A `JsonApiError` wrapped in the `anyhow::Error` (also under
+    /// `.context(..)`) is returned unchanged, keeping its status and body.
+    /// Any other `anyhow::Error` maps to a **500**; the raw message is scrubbed
+    /// from the body unless `debug-errors` is enabled (see
+    /// [`JsonApiError::internal`]).
+    ///
+    /// Only a `JsonApiError` that is the `anyhow::Error`'s own value or one of
+    /// its context layers is found. One nested in another error's `source()`
+    /// chain (a `thiserror` enum with `#[from] JsonApiError` that is then put
+    /// into `anyhow`, say) is not, and still becomes a **500**: the outer error
+    /// type decides.
     fn from(error: anyhow::Error) -> Self {
-        Self::internal(error.to_string())
+        match error.downcast::<Self>() {
+            Ok(original) => original,
+            Err(error) => Self::internal(error.to_string()),
+        }
     }
 }
 
@@ -307,6 +345,20 @@ impl<T> SqlxResultExt<T> for Result<T, sqlx::Error> {
         })
     }
 }
+
+impl std::fmt::Display for JsonApiError {
+    /// Writes `JSON:API error response (<status>)`, for example
+    /// `JSON:API error response (404 Not Found)`.
+    ///
+    /// The body is never included: [`JsonApiError::internal`] scrubs its detail
+    /// on purpose, and `Display` must not put it back into logs. Log the
+    /// original error before converting it.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "JSON:API error response ({})", self.status())
+    }
+}
+
+impl std::error::Error for JsonApiError {}
 
 impl IntoResponse for JsonApiError {
     fn into_response(self) -> Response {
@@ -495,6 +547,93 @@ mod tests {
         let (status, json) = read(err.into_response());
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(json["errors"][0]["status"], "500");
+    }
+
+    #[test]
+    fn status_reports_the_response_status() {
+        assert_eq!(JsonApiError::not_found("x").status(), StatusCode::NOT_FOUND);
+        assert_eq!(JsonApiError::conflict("x").status(), StatusCode::CONFLICT);
+        assert_eq!(
+            JsonApiError::internal("x").status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            JsonApiError::from_status(StatusCode::IM_A_TEAPOT, None).status(),
+            StatusCode::IM_A_TEAPOT
+        );
+    }
+
+    #[test]
+    fn display_names_the_status_only() {
+        let text = JsonApiError::not_found("secret detail").to_string();
+        assert_eq!(text, "JSON:API error response (404 Not Found)");
+        assert!(!text.contains("secret"));
+    }
+
+    #[test]
+    fn internal_display_does_not_leak_detail() {
+        let text = JsonApiError::internal("db password=x").to_string();
+        assert!(!text.contains("password"));
+    }
+
+    #[test]
+    fn is_send_sync_static_error() {
+        fn assert_err<E: std::error::Error + Send + Sync + 'static>() {}
+        assert_err::<JsonApiError>();
+    }
+
+    #[test]
+    fn boxed_dyn_error_downcasts_back() {
+        let original = JsonApiError::forbidden("no");
+        let expected = original.response.body().clone();
+        let boxed: Box<dyn std::error::Error + Send + Sync> = Box::new(original);
+        let back = boxed
+            .downcast::<JsonApiError>()
+            .expect("still a JsonApiError");
+        assert_eq!(back.status(), StatusCode::FORBIDDEN);
+        assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_round_trip_keeps_original_error() {
+        let original = JsonApiError::conflict("dup");
+        let expected = original.response.body().clone();
+        let wrapped: anyhow::Error = original.into();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::CONFLICT);
+        assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_context_round_trip_keeps_original_error() {
+        use anyhow::Context;
+        let original = JsonApiError::not_found("x");
+        let expected = original.response.body().clone();
+        let wrapped = Err::<(), _>(original).context("loading").unwrap_err();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::NOT_FOUND);
+        assert_eq!(back.response.body(), &expected);
+
+        let original = JsonApiError::not_found("x");
+        let expected = original.response.body().clone();
+        let wrapped = Err::<(), _>(original)
+            .context("loading")
+            .context("handling request")
+            .unwrap_err();
+        let back = JsonApiError::from(wrapped);
+        assert_eq!(back.status(), StatusCode::NOT_FOUND);
+        assert_eq!(back.response.body(), &expected);
+    }
+
+    #[cfg(feature = "anyhow")]
+    #[test]
+    fn anyhow_other_error_is_still_500() {
+        let err: JsonApiError = anyhow::anyhow!("boom").into();
+        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        #[cfg(not(feature = "debug-errors"))]
+        assert!(!String::from_utf8_lossy(err.response.body()).contains("boom"));
     }
 
     #[cfg(feature = "sqlx")]

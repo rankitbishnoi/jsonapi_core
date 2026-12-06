@@ -80,8 +80,9 @@ A few properties worth knowing:
   serialization (`JsonApiResponse::fields`), so the two compose.
 
 Pair this with `JsonApiQueryValidated<T>` (see
-[Extractors and Responders](./axum-extractors-responders.md)) to reject unknown
-include paths before doing any loading.
+[Extractors and Responders](./axum-extractors-responders.md)), or its `from_query`
+constructor when you have no axum state, to reject unknown include paths before
+doing any loading.
 
 See `examples/compound_document.rs` for a runnable server.
 

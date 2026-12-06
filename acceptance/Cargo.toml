@@ -18,10 +18,11 @@ serde_json = "1"
 # never ships anywhere.
 [dev-dependencies]
 # `testing` pulls in the in-process test utilities (G17) we dogfood below.
-jsonapi_axum = { path = "../jsonapi_axum", features = ["testing"] }
+jsonapi_axum = { path = "../jsonapi_axum", features = ["testing", "anyhow"] }
 axum = { version = "0.8", default-features = false }
 tower = { version = "0.5", features = ["util"] }
 pollster = "0.4"
+anyhow = "1"
 
 [lints]
 workspace = true

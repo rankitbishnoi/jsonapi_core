@@ -90,12 +90,43 @@ There is deliberately **no** blanket `From<E: IntoJsonApiError>` impl — it wou
 collide with the concrete `From<jsonapi_core::Error>` impl under Rust's coherence
 rules. Use `.or_json_api()` / `.into_json_api_error()` instead.
 
+## Passing `JsonApiError` through other error types
+
+`JsonApiError` implements `std::error::Error` and is `Send + Sync + 'static`, so
+it can sit inside another framework's error type (`anyhow::Error`,
+`laravel::Error`, or any `Box<dyn Error + Send + Sync>`) and be recovered by
+downcasting:
+
+```rust
+use jsonapi_axum::JsonApiError;
+
+let boxed: Box<dyn std::error::Error + Send + Sync> =
+    Box::new(JsonApiError::not_found("no such article"));
+
+let recovered = boxed.downcast::<JsonApiError>().expect("still a JsonApiError");
+assert_eq!(recovered.status(), http::StatusCode::NOT_FOUND);
+```
+
+`status()` returns the HTTP status without rendering the response.
+
+`Display` writes only the status line, for example
+`JSON:API error response (404 Not Found)`. It never includes the body, because
+`JsonApiError::internal` scrubs its detail on purpose and `Display` must not put
+it back into a log. Log the original error before converting it.
+
+With the `anyhow` feature, a `JsonApiError` that went into an `anyhow::Error`
+(directly or under `.context(..)`) comes back out of `From<anyhow::Error>` with
+its original status and body. Any other `anyhow::Error` is a `500`. A
+`JsonApiError` nested in another error's `source()` chain (a `thiserror` enum
+with `#[from] JsonApiError` that is then put into `anyhow`, for example) is not
+found and still becomes a `500`: the outer error type decides.
+
 ## Optional integrations (off by default)
 
 | Feature | Effect |
 |---------|--------|
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`. Also enables the `JsonApiValidated<T>` extractor. |
-| `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
+| `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `409` (`SqlxResultExt::fk_as_not_found` turns it into `404`), not-null / check violation → `422`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (local debugging only). |
 
