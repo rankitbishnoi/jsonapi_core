@@ -67,18 +67,21 @@ pub fn check_content_type_with_ext(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
-    Err(Error::MediaTypeMismatch {
-        expected: format!(
+    let expected = if server_ext.is_empty() {
+        format!("{JSON_API_MEDIA_TYPE} with no ext")
+    } else {
+        format!(
             "{JSON_API_MEDIA_TYPE} with only supported ext URIs [{}]",
             server_ext.join(" ")
-        ),
-        got,
-    })
+        )
+    };
+    Err(Error::MediaTypeMismatch { expected, got })
 }
 
 /// Negotiate a response media type from the request `Accept` header
-/// (reusing [`jsonapi_core::negotiate_accept`]), intersecting the client's
-/// request with the server's advertised `server_ext` / `server_profile`.
+/// (reusing [`jsonapi_core::negotiate_accept`]) against the server's
+/// advertised `server_ext` / `server_profile`: every requested `ext` must be
+/// advertised, while requested `profile` URIs are intersected.
 ///
 /// A missing `Accept` header means the client accepts anything, so a plain
 /// `application/vnd.api+json` media type is returned. A present-but-unacceptable
