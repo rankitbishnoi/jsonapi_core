@@ -92,9 +92,6 @@ Changes for core `1.1.0`.
   `negotiate_accept` match media-type parameter names case-insensitively, as
   RFC 9110 requires: `Ext=` is no longer `415`, and `Q=0.5` is a weight, not
   an unknown parameter.
-- `jsonapi_core`: `TypeInfo` equality ignores the hidden alias lists, so a
-  derived `TypeInfo` equals a hand-built one with the same public fields, as
-  in 1.0.
 
 ### Upgrading from core 1.0
 

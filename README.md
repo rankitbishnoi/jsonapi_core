@@ -263,7 +263,9 @@ The following are **public API** and changes to them are governed by SemVer:
 - Items marked `#[doc(hidden)]`, such as `jsonapi_core::__private`,
   `TypeInfo::required_attribute_aliases` and
   `TypeInfo::with_required_attribute_aliases`. They exist for
-  derive-generated code and may change in any release.
+  derive-generated code and may change in any release. `TypeInfo`'s derived
+  `PartialEq` compares the hidden alias lists too, so a derived `TypeInfo`
+  can be unequal to a hand-built one with the same public fields.
 - Internals of the `jsonapi_core_derive` proc-macro crate. Use the derive only
   through `jsonapi_core`'s `derive` feature; do not depend on
   `jsonapi_core_derive` directly.

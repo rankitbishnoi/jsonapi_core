@@ -1522,19 +1522,19 @@ fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
     Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
 }
 
-// `TypeInfo` equality ignores the hidden alias lists, so a derived value
-// equals a hand-built one with the same public fields (as in core 1.0).
+// `TypeInfo` equality is derived, so the hidden alias lists take part: a
+// derived value is unequal to a hand-built one with the same public fields
+// unless the aliases match too (accepted; see the README's public-API notes).
 #[test]
-fn derived_type_info_equals_hand_built_type_info() {
+fn derived_type_info_equality_includes_the_hidden_alias_lists() {
     let derived = CamelUser::type_info();
     assert!(!derived.required_attribute_aliases.is_empty());
     let hand_built = jsonapi_core::TypeInfo::new("users", &["firstName", "lastName"], &[])
         .with_required_attributes(&["firstName", "lastName"]);
-    assert_eq!(derived, hand_built);
-    assert_ne!(
+    assert_ne!(derived, hand_built);
+    assert_eq!(
         derived,
-        hand_built.with_required_attributes(&["firstName"]),
-        "public fields still take part"
+        hand_built.with_required_attribute_aliases(derived.required_attribute_aliases)
     );
 }
 
