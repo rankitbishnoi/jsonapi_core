@@ -114,6 +114,17 @@ fn option_value_compiles_and_allows_null() {
 }
 
 #[test]
+fn option_value_validates_null() {
+    // utoipa renders `Value` as `{}`; under `oneOf: [{}, null]` a `null` matched
+    // both branches and was rejected. `anyOf` accepts it.
+    let s = schema_of::<Article>();
+    let extra = &s["properties"]["attributes"]["properties"]["extra"];
+    let v = jsonschema::validator_for(extra).unwrap();
+    assert!(v.is_valid(&Value::Null), "{extra}");
+    assert!(v.is_valid(&json!({"any": ["thing"]})), "{extra}");
+}
+
+#[test]
 fn value_type_override() {
     let s = schema_of::<Article>();
     assert_eq!(
@@ -204,6 +215,16 @@ fn no_attribute_is_required() {
 }
 
 #[test]
+fn nullable_attribute_uses_any_of() {
+    let s = schema_of::<Article>();
+    let subtitle = &s["properties"]["attributes"]["properties"]["subtitle"];
+    assert_eq!(
+        *subtitle,
+        json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
+    );
+}
+
+#[test]
 fn option_and_field_attributes_allow_null() {
     let s = schema_of::<Article>();
     let attrs = &s["properties"]["attributes"]["properties"];
@@ -236,10 +257,11 @@ fn to_one_linkage() {
     let s = schema_of::<Article>();
     let data = &s["properties"]["relationships"]["properties"]["author"]["properties"]["data"];
     assert_eq!(
-        data["oneOf"][0]["properties"]["type"]["enum"],
+        data["anyOf"][0]["allOf"][0]["properties"]["type"]["enum"],
         json!(["people"])
     );
-    assert_eq!(data["oneOf"][1], json!({"type": "null"}));
+    assert_eq!(data["anyOf"][1], json!({"type": "null"}));
+    assert!(data.get("oneOf").is_none(), "{data}");
 }
 
 #[test]
@@ -248,7 +270,7 @@ fn to_many_linkage() {
     let data = &s["properties"]["relationships"]["properties"]["tags"]["properties"]["data"];
     assert_eq!(data["type"], "array");
     assert_eq!(
-        data["items"]["properties"]["type"]["enum"],
+        data["items"]["allOf"][0]["properties"]["type"]["enum"],
         json!(["people"])
     );
 }
@@ -257,19 +279,22 @@ fn to_many_linkage() {
 fn heterogeneous_target_has_no_enum() {
     let s = schema_of::<Article>();
     let data = &s["properties"]["relationships"]["properties"]["anything"]["properties"]["data"];
-    let ty = &data["oneOf"][0]["properties"]["type"];
+    let ty = &data["anyOf"][0]["allOf"][0]["properties"]["type"];
     assert!(ty.get("enum").is_none());
     assert_eq!(ty["type"], "string");
 }
 
 #[test]
 fn identifier_accepts_lid_or_id() {
-    let s = serde_json::to_value(identifier_schema("people")).unwrap();
+    let s = serde_json::to_value(identifier_schema(Some("people"))).unwrap();
     assert_eq!(
-        s["anyOf"],
-        json!([{"required": ["id"]}, {"required": ["lid"]}])
+        s["allOf"][1]["anyOf"],
+        json!([
+            {"type": "object", "required": ["id"]},
+            {"type": "object", "required": ["lid"]}
+        ])
     );
-    assert_eq!(s["required"], json!(["type"]));
+    assert_eq!(s["allOf"][0]["required"], json!(["type"]));
 }
 
 #[test]

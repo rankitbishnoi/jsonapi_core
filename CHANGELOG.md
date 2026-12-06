@@ -454,6 +454,24 @@ so core `1.1.0` must be on crates.io first.
   error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`; upgrade
   jsonapi_openapi``) instead of a runtime panic when the spec is built, and a
   generic struct is a compile error.
+- `jsonapi_openapi`: `NullableDocument<T>` (component `<T>NullableDocument`),
+  a resource document whose `data` is the resource or `null`.
+- `jsonapi_openapi`: `SingleDocument<T>`, `CollectionDocument<T>` and
+  `NullableDocument<T>` require `T: ToSchema + ResourceType`, so a document of
+  a type that is not a JSON:API resource is a compile error.
+- `jsonapi_openapi`: every nullable value (an `Option` or `Field` attribute,
+  to-one linkage, to-one relationship document data) is
+  `anyOf: [<schema>, {"type": "null"}]`, so a `null` validates for
+  `Option<serde_json::Value>` and `Field<serde_json::Value>`, whose `{}` schema
+  made `oneOf` reject it.
+- `jsonapi_openapi`: `identifier_schema(target_type: Option<&str>)` and
+  `relationship_schema(target_type: Option<&str>, cardinality)`; `None` accepts
+  any `type`. The identifier's "`id` or `lid`" rule is a real
+  `allOf`/`anyOf` schema, so it survives a serde round-trip through utoipa's
+  `Schema`.
+- `jsonapi_openapi`: `AtomicResponseDocument` requires `atomic:results`.
+- `jsonapi_openapi`: tests validate documents that `jsonapi_core` serializes
+  against the generated schemas with a JSON Schema validator.
 - Showcase example (not a published crate): the backend serves its OpenAPI
   document, built with `jsonapi_openapi`, at `GET /openapi.json`, outside
   `JsonApiLayer`.

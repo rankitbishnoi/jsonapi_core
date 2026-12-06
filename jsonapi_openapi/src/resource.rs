@@ -1,7 +1,6 @@
 use jsonapi_core::{Cardinality, TypeInfo};
 use utoipa::openapi::RefOr;
-use utoipa::openapi::extensions::Extensions;
-use utoipa::openapi::schema::{Object, ObjectBuilder, OneOfBuilder, Schema, Type};
+use utoipa::openapi::schema::{AllOfBuilder, AnyOfBuilder, Object, ObjectBuilder, Schema, Type};
 
 fn string() -> ObjectBuilder {
     Object::builder().schema_type(Type::String)
@@ -15,40 +14,60 @@ fn null_schema() -> Schema {
     Schema::Object(Object::with_type(Type::Null))
 }
 
+/// `anyOf: [schema, {"type": "null"}]`. `anyOf`, not `oneOf`: a schema that
+/// already accepts `null` (utoipa renders `serde_json::Value` as `{}`) would
+/// match both `oneOf` branches and reject `null`.
+pub(crate) fn or_null(schema: impl Into<RefOr<Schema>>) -> RefOr<Schema> {
+    AnyOfBuilder::new().item(schema).item(null_schema()).into()
+}
+
 fn into_ref_or(schema: Schema) -> RefOr<Schema> {
     RefOr::T(schema)
 }
 
-/// Schema of a resource identifier object whose `type` is `target_type`.
+/// `{"type": "object", "required": [member]}`. The `type` is redundant next to
+/// the identifier object, but utoipa 6 cannot deserialize an `Object` without
+/// one, so a typeless branch would break a serde round-trip of the schema.
+fn requires(member: &str) -> Schema {
+    Schema::Object(object().required(member).build())
+}
+
+/// Schema of a resource identifier object.
 ///
-/// An empty `target_type` (a heterogeneous target such as
-/// `Relationship<Resource>`) yields a plain string `type` with no enum. Either
-/// `id` or `lid` satisfies the identifier.
-pub fn identifier_schema(target_type: &str) -> Schema {
-    let type_prop = if target_type.is_empty() {
-        string().build()
-    } else {
-        string().enum_values(Some([target_type])).build()
+/// `Some(type)` pins `type` to that value; `None` (a heterogeneous target such
+/// as `Relationship<Resource>`) accepts any string `type`. Either `id` or `lid`
+/// satisfies the identifier:
+// `allOf: [<object>, {anyOf: [{required: [id]}, {required: [lid]}]}]` (each
+/// `anyOf` branch also carries `type: object`; see `requires`).
+pub fn identifier_schema(target_type: Option<&str>) -> Schema {
+    let type_prop = match target_type {
+        None => string().build(),
+        Some(t) => string().enum_values(Some([t])).build(),
     };
-    // utoipa has no builder for an object that also carries `anyOf`; emit it as a
-    // raw keyword through the schema's flattened extensions map.
-    let any_of = serde_json::json!([{"required": ["id"]}, {"required": ["lid"]}]);
-    let extensions: Extensions = [("anyOf", any_of)].into_iter().collect();
-    Schema::Object(
-        object()
-            .property("type", type_prop)
-            .property("id", string())
-            .property("lid", string())
-            .property("meta", object())
-            .required("type")
-            .extensions(Some(extensions))
+    let members = object()
+        .property("type", type_prop)
+        .property("id", string())
+        .property("lid", string())
+        .property("meta", object())
+        .required("type")
+        .build();
+    let id_or_lid = AnyOfBuilder::new()
+        .item(requires("id"))
+        .item(requires("lid"))
+        .build();
+    Schema::AllOf(
+        AllOfBuilder::new()
+            .item(Schema::Object(members))
+            .item(Schema::AnyOf(id_or_lid))
             .build(),
     )
 }
 
 /// Schema of a relationship object (`data`, `links`, `meta`) targeting
-/// `target_type` with the given cardinality. No member is required.
-pub fn linkage_schema(target_type: &str, cardinality: Cardinality) -> Schema {
+/// `target_type` (see [`identifier_schema`]) with the given cardinality. A
+/// to-one `data` is an identifier or `null`; a to-many `data` is an array of
+/// identifiers. No member is required.
+pub fn relationship_schema(target_type: Option<&str>, cardinality: Cardinality) -> Schema {
     let identifier = identifier_schema(target_type);
     let data: RefOr<Schema> = match cardinality {
         Cardinality::ToMany => RefOr::T(Schema::Array(
@@ -57,10 +76,7 @@ pub fn linkage_schema(target_type: &str, cardinality: Cardinality) -> Schema {
                 .items(into_ref_or(identifier))
                 .build(),
         )),
-        _ => OneOfBuilder::new()
-            .item(into_ref_or(identifier))
-            .item(null_schema())
-            .into(),
+        _ => or_null(identifier),
     };
     Schema::Object(
         object()
@@ -128,7 +144,7 @@ impl ResourceSchemaBuilder {
     /// unless its schema already does.
     pub fn attribute(mut self, wire: &str, schema: RefOr<Schema>, nullable: bool) -> Self {
         let schema = if nullable && !allows_null(&schema) {
-            OneOfBuilder::new().item(schema).item(null_schema()).into()
+            or_null(schema)
         } else {
             schema
         };
@@ -187,8 +203,9 @@ impl ResourceSchemaBuilder {
                     .relationships
                     .iter()
                     .find(|(name, _)| *name == wire)
-                    .map_or("", |(_, target)| *target);
-                rels = rels.property(wire, linkage_schema(target, cardinality));
+                    .map(|(_, target)| *target)
+                    .filter(|target| !target.is_empty());
+                rels = rels.property(wire, relationship_schema(target, cardinality));
             }
             obj = obj.property("relationships", rels);
         }

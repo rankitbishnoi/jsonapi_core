@@ -118,11 +118,16 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 - `#[derive(JsonApiSchema)]` with `#[jsonapi_schema(to_one | to_many)]` on
   relationships, `#[jsonapi_schema(value_type = ..)]` on attributes and
   `#[jsonapi_schema(name = "..")]` on the struct.
-- Documents: `SingleDocument<T>`, `CollectionDocument<T>`, `ToOneDocument<T>`,
+- Documents: `SingleDocument<T>`, `CollectionDocument<T>`,
+  `NullableDocument<T>` (`data` may be `null`), `ToOneDocument<T>`,
   `ToManyDocument<T>`, `ErrorDocument`, and with `atomic-ops`
-  `AtomicRequestDocument` and `AtomicResponseDocument`.
+  `AtomicRequestDocument` and `AtomicResponseDocument`. The resource documents
+  need `T: ResourceType` (a `#[derive(JsonApi)]` resource).
 - `schema_ref::<S>()` for a `$ref` to a component, and `register::<S>()`.
-- `identifier_schema` and `linkage_schema` for resource identifiers and linkage.
+- `identifier_schema(target_type)` and `relationship_schema(target_type,
+  cardinality)` for resource identifiers and relationship objects; `None`
+  accepts any `type`.
+- Nullable values are `anyOf: [<schema>, {"type": "null"}]`.
 - Media helpers: `JSON_API_MEDIA_TYPE`, `json_api_content`, `json_api_response`,
   `json_api_request_body`, `error_response` (also `register::<ErrorDocument>`),
   and with `atomic-ops` `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` (the response
@@ -140,6 +145,7 @@ Responses and request bodies are declared as `application/vnd.api+json`.
 | Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
 | `SingleDocument<Article>` | `ArticleDocument` |
 | `CollectionDocument<Article>` | `ArticleCollectionDocument` |
+| `NullableDocument<Article>` | `ArticleNullableDocument` |
 | `ToOneDocument<Article>` | `ArticleToOneDocument` |
 | `ToManyDocument<Article>` | `ArticleToManyDocument` |
 | Shared resource schema | `JsonApiResource` |

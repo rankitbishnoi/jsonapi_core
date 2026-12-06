@@ -9,7 +9,7 @@ use utoipa::openapi::schema::SchemaType;
 use utoipa::openapi::schema::{Array, Object, ObjectBuilder, OneOfBuilder, Ref, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
-use crate::resource::identifier_schema;
+use crate::resource::{identifier_schema, or_null};
 
 const RESOURCE: &str = "JsonApiResource";
 const ERROR: &str = "JsonApiError";
@@ -122,6 +122,10 @@ marker!(
     CollectionDocument
 );
 marker!(
+    /// Document whose primary data is a single resource of type `T` or `null`.
+    NullableDocument
+);
+marker!(
     /// To-one relationship document targeting `T`.
     ToOneDocument
 );
@@ -149,13 +153,13 @@ fn collect_resource_deps<T: ToSchema>(schemas: &mut Vec<(String, RefOr<Schema>)>
     push_resource(schemas);
 }
 
-impl<T: ToSchema> PartialSchema for SingleDocument<T> {
+impl<T: ToSchema + ResourceType> PartialSchema for SingleDocument<T> {
     fn schema() -> RefOr<Schema> {
         resource_document(schema_ref::<T>())
     }
 }
 
-impl<T: ToSchema> ToSchema for SingleDocument<T> {
+impl<T: ToSchema + ResourceType> ToSchema for SingleDocument<T> {
     fn name() -> Cow<'static, str> {
         Cow::Owned(format!("{}Document", T::name()))
     }
@@ -165,13 +169,13 @@ impl<T: ToSchema> ToSchema for SingleDocument<T> {
     }
 }
 
-impl<T: ToSchema> PartialSchema for CollectionDocument<T> {
+impl<T: ToSchema + ResourceType> PartialSchema for CollectionDocument<T> {
     fn schema() -> RefOr<Schema> {
         resource_document(RefOr::T(Schema::Array(array_of(schema_ref::<T>()))))
     }
 }
 
-impl<T: ToSchema> ToSchema for CollectionDocument<T> {
+impl<T: ToSchema + ResourceType> ToSchema for CollectionDocument<T> {
     fn name() -> Cow<'static, str> {
         Cow::Owned(format!("{}CollectionDocument", T::name()))
     }
@@ -181,13 +185,26 @@ impl<T: ToSchema> ToSchema for CollectionDocument<T> {
     }
 }
 
-fn relationship_document(cardinality: Cardinality, target: &str) -> RefOr<Schema> {
+impl<T: ToSchema + ResourceType> PartialSchema for NullableDocument<T> {
+    fn schema() -> RefOr<Schema> {
+        resource_document(or_null(schema_ref::<T>()))
+    }
+}
+
+impl<T: ToSchema + ResourceType> ToSchema for NullableDocument<T> {
+    fn name() -> Cow<'static, str> {
+        Cow::Owned(format!("{}NullableDocument", T::name()))
+    }
+
+    fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+        collect_resource_deps::<T>(schemas);
+    }
+}
+
+fn relationship_document(cardinality: Cardinality, target: Option<&str>) -> RefOr<Schema> {
     let data = match cardinality {
         Cardinality::ToMany => RefOr::T(Schema::Array(array_of(identifier_schema(target)))),
-        _ => OneOfBuilder::new()
-            .item(identifier_schema(target))
-            .item(Schema::Object(Object::with_type(Type::Null)))
-            .into(),
+        _ => or_null(identifier_schema(target)),
     };
     RefOr::T(Schema::Object(
         object()
@@ -201,7 +218,7 @@ fn relationship_document(cardinality: Cardinality, target: &str) -> RefOr<Schema
 
 impl<T: ToSchema + ResourceType> PartialSchema for ToOneDocument<T> {
     fn schema() -> RefOr<Schema> {
-        relationship_document(Cardinality::ToOne, T::TYPE)
+        relationship_document(Cardinality::ToOne, Some(T::TYPE))
     }
 }
 
@@ -217,7 +234,7 @@ impl<T: ToSchema + ResourceType> ToSchema for ToOneDocument<T> {
 
 impl<T: ToSchema + ResourceType> PartialSchema for ToManyDocument<T> {
     fn schema() -> RefOr<Schema> {
-        relationship_document(Cardinality::ToMany, T::TYPE)
+        relationship_document(Cardinality::ToMany, Some(T::TYPE))
     }
 }
 
@@ -317,6 +334,7 @@ impl PartialSchema for AtomicResponseDocument {
             .build();
         RefOr::T(Schema::Object(
             object()
+                .required("atomic:results")
                 .property("atomic:results", array_of(RefOr::T(Schema::Object(result))))
                 .build(),
         ))

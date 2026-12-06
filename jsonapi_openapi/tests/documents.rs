@@ -1,8 +1,9 @@
 use jsonapi_core::ApiError;
 use jsonapi_core::{ErrorLinks, ErrorSource, Link};
 use jsonapi_openapi::{
-    CollectionDocument, ErrorDocument, JSON_API_MEDIA_TYPE, SingleDocument, ToManyDocument,
-    ToOneDocument, error_response, json_api_request_body, json_api_response, register, schema_ref,
+    CollectionDocument, ErrorDocument, JSON_API_MEDIA_TYPE, NullableDocument, SingleDocument,
+    ToManyDocument, ToOneDocument, error_response, json_api_request_body, json_api_response,
+    register, schema_ref,
 };
 use serde_json::{Value, json};
 use utoipa::openapi::ComponentsBuilder;
@@ -58,6 +59,21 @@ fn collection_document_shape() {
 }
 
 #[test]
+fn nullable_document_shape() {
+    assert_eq!(NullableDocument::<Person>::name(), "PersonNullableDocument");
+    let s = schema_of::<NullableDocument<Person>>();
+    assert_eq!(s["required"], json!(["data"]));
+    assert_eq!(
+        s["properties"]["data"],
+        json!({"anyOf": [{"$ref": "#/components/schemas/Person"}, {"type": "null"}]})
+    );
+    let schemas = components_for::<NullableDocument<Person>>();
+    for k in ["PersonNullableDocument", "Person", "JsonApiResource"] {
+        assert!(schemas.get(k).is_some(), "missing {k}");
+    }
+}
+
+#[test]
 fn schemas_collects_referenced_components() {
     let schemas = components_for::<SingleDocument<Person>>();
     for k in ["PersonDocument", "Person", "JsonApiResource"] {
@@ -80,8 +96,12 @@ fn relationship_documents() {
     let one = schema_of::<ToOneDocument<Person>>();
     assert_eq!(one["required"], json!(["data"]));
     assert_eq!(
-        one["properties"]["data"]["oneOf"][0]["properties"]["type"]["enum"],
+        one["properties"]["data"]["anyOf"][0]["allOf"][0]["properties"]["type"]["enum"],
         json!(["people"])
+    );
+    assert_eq!(
+        one["properties"]["data"]["anyOf"][1],
+        json!({"type": "null"})
     );
     let many = schema_of::<ToManyDocument<Person>>();
     assert_eq!(many["properties"]["data"]["type"], "array");
@@ -156,6 +176,7 @@ fn atomic_documents() {
     assert_eq!(ops["items"]["required"], json!(["op"]));
     assert_eq!(ops["items"]["properties"]["data"], json!({}));
     let res = schema_of::<AtomicResponseDocument>();
+    assert_eq!(res["required"], json!(["atomic:results"]));
     assert_eq!(res["properties"]["atomic:results"]["type"], "array");
     assert_eq!(
         res["properties"]["atomic:results"]["items"]["properties"]["data"],

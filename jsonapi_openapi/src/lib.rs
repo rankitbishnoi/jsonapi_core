@@ -112,8 +112,8 @@ mod resource;
 #[cfg(feature = "atomic-ops")]
 pub use document::{AtomicRequestDocument, AtomicResponseDocument};
 pub use document::{
-    CollectionDocument, ErrorDocument, SingleDocument, ToManyDocument, ToOneDocument, register,
-    schema_ref,
+    CollectionDocument, ErrorDocument, NullableDocument, SingleDocument, ToManyDocument,
+    ToOneDocument, register, schema_ref,
 };
 pub use jsonapi_openapi_derive::JsonApiSchema;
 #[cfg(feature = "atomic-ops")]
@@ -121,7 +121,7 @@ pub use media::{ATOMIC_MEDIA_TYPE, atomic_request_body, atomic_response};
 pub use media::{
     JSON_API_MEDIA_TYPE, error_response, json_api_content, json_api_request_body, json_api_response,
 };
-pub use resource::{identifier_schema, linkage_schema};
+pub use resource::{identifier_schema, relationship_schema};
 pub use utoipa;
 
 #[doc(hidden)]

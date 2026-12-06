@@ -195,6 +195,7 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 | Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
 | `SingleDocument<Article>` | `ArticleDocument` |
 | `CollectionDocument<Article>` | `ArticleCollectionDocument` |
+| `NullableDocument<Article>` | `ArticleNullableDocument` |
 | `ToOneDocument<Article>` | `ArticleToOneDocument` |
 | `ToManyDocument<Article>` | `ArticleToManyDocument` |
 | Shared resource schema | `JsonApiResource` |
@@ -206,13 +207,27 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 `SingleDocument<T>` and `CollectionDocument<T>` describe `data` (an object or an
 array of `$ref`s to the resource), `included` (an array of `JsonApiResource`),
-and `links`, `meta` and `jsonapi`. `ToOneDocument<T>` has `data` as an identifier
-or `null`; `ToManyDocument<T>` has an array of identifiers. `ErrorDocument`
-describes `errors` plus the optional `meta`, `jsonapi` and `links`.
+and `links`, `meta` and `jsonapi`. `NullableDocument<T>` is the same with `data`
+as the resource or `null`, for a to-one related-resource endpoint such as
+`GET /articles/1/author` when the article may have no author. These three need
+`T: ResourceType`, so `T` must be a `#[derive(JsonApi)]` resource.
+`ToOneDocument<T>` has `data` as an identifier or `null`; `ToManyDocument<T>`
+has an array of identifiers. `ErrorDocument` describes `errors` plus the
+optional `meta`, `jsonapi` and `links`.
 
-Identifiers require `id` or `lid` (`anyOf`), so an identifier that carries only
-`lid` validates. `identifier_schema` and `linkage_schema`
-expose these building blocks.
+Every nullable value (an `Option` or `Field` attribute, to-one linkage,
+`NullableDocument` data) is `anyOf: [<schema>, {"type": "null"}]`. It is not
+`oneOf`, because a schema that already accepts `null`, such as utoipa's `{}` for
+`serde_json::Value`, would match both branches and `oneOf` would reject `null`.
+
+Identifiers require `id` or `lid`, so an identifier that carries only `lid`
+validates. The schema is
+`allOf: [<identifier object>, {anyOf: [{required: [id]}, {required: [lid]}]}]`
+(each `anyOf` branch also says `type: object`, so the schema survives a serde
+round-trip through utoipa).
+`identifier_schema(target_type)` and `relationship_schema(target_type,
+cardinality)` expose these building blocks; pass `None` as `target_type` to
+accept any `type`.
 
 ## Media types
 
@@ -240,7 +255,8 @@ families:
 ## Atomic Operations
 
 With the `atomic-ops` feature, `AtomicRequestDocument` and
-`AtomicResponseDocument` describe `atomic:operations` and `atomic:results`,
+`AtomicResponseDocument` describe `atomic:operations` and `atomic:results`
+(both required),
 `ATOMIC_MEDIA_TYPE` is the media type with the extension,
 `atomic_request_body()` is a ready-made request body, and
 `atomic_response(description)` is a ready-made response keyed by the same media
