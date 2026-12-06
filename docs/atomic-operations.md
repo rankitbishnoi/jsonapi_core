@@ -159,8 +159,13 @@ This single check catches:
 - Any `ref` whose `type` differs from the `add` that introduced its `lid`. A
   `lid` is scoped by type, so `{"type": "people", "lid": "a"}` does not match
   an earlier `add` of `{"type": "articles", "lid": "a"}`.
-- Any `lid` that's introduced **twice** in the same request, even for two
-  different types.
+- Any `(type, lid)` pair that's introduced **twice** in the same request.
+  The same `lid` may be introduced once per type.
+- Any `lid` in relationship linkage, or in an `update`'s `data`, that doesn't
+  name an earlier `add` of the same type. An operation targets a relationship
+  when its `ref` names a `relationship` or its `href` ends in
+  `/relationships/<name>`; its linkage refers to resources and introduces
+  none.
 - Any `OperationTarget` that has both `ref` and `href` set.
 
 Failures return `Error::InvalidAtomicOperation { index, reason }`, where
