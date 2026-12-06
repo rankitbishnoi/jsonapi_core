@@ -9,9 +9,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use tower::ServiceExt;
 
+use jsonapi_axum::testing::RouterTestExt;
 use jsonapi_axum::{
-    AtomicJsonApiResponse, JsonApiAtomic, JsonApiError, JsonApiLayer, JsonApiQuery, LidMap,
-    NormalizeErrorsLayer, PageNumberParams,
+    AtomicJsonApiResponse, ContentTypeLayer, JsonApi, JsonApiAtomic, JsonApiError, JsonApiLayer,
+    JsonApiQuery, LidMap, NormalizeErrorsLayer, OffsetParams, PageNumberParams,
 };
 use jsonapi_core::atomic::AtomicOperation;
 use jsonapi_core::{ATOMIC_EXT_URI, AtomicResponse, AtomicResult, PrimaryData};
@@ -25,9 +26,33 @@ async fn list(_query: JsonApiQuery) -> StatusCode {
     StatusCode::OK
 }
 
-async fn paged(page: PageNumberParams<10, 50>) -> Response {
-    let links = page.links(Some(30));
+#[derive(Debug, Clone, jsonapi_core::JsonApi)]
+#[jsonapi(type = "articles")]
+struct Article {
+    #[jsonapi(id)]
+    id: String,
+    title: String,
+}
+
+async fn write(_doc: JsonApi<Article>) -> StatusCode {
+    StatusCode::OK
+}
+
+async fn paged(page: PageNumberParams<1, 50>) -> Response {
+    let links = page.links_with_base("https://h/api", Some(3));
     let body = json!({"data": [], "links": serde_json::to_value(&links).unwrap()});
+    (StatusCode::OK, body.to_string()).into_response()
+}
+
+async fn offset(page: OffsetParams<10, 50>) -> Response {
+    let links = page.links(Some(10));
+    let body = json!({"links": serde_json::to_value(&links).unwrap()});
+    (StatusCode::OK, body.to_string()).into_response()
+}
+
+async fn nested_page(page: PageNumberParams<1, 50>) -> Response {
+    let links = page.links(Some(3));
+    let body = json!({"links": serde_json::to_value(&links).unwrap()});
     (StatusCode::OK, body.to_string()).into_response()
 }
 
@@ -59,8 +84,10 @@ async fn atomic(
 
 fn app(layer: JsonApiLayer) -> Router {
     Router::new()
-        .route("/articles", get(list))
+        .route("/articles", get(list).post(write).patch(write))
         .route("/pages", get(paged))
+        .route("/offset", get(offset))
+        .route("/api/articles", get(paged))
         .route("/ops", post(atomic))
         .layer(layer)
 }
@@ -169,19 +196,15 @@ fn json_api_atomic_end_to_end() {
     ]});
     let (status, _, _) = post_atomic(app(atomic_layer()), dangling);
     assert_eq!(status, StatusCode::BAD_REQUEST);
-}
 
-#[test]
-fn pagination_extractors_build_links() {
-    let (status, _, doc) = pollster::block_on(send(
-        app(JsonApiLayer::new()),
-        Request::get("/pages?page[number]=2")
-            .body(Body::empty())
-            .unwrap(),
-    ));
-    assert_eq!(status, StatusCode::OK, "{doc}");
-    assert!(doc["links"]["prev"].is_string(), "{doc}");
-    assert!(doc["links"]["next"].is_string(), "{doc}");
+    // A lid recorded under another type does not resolve.
+    let wrong_type = json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+        {"op": "update", "ref": {"type": "people", "lid": "a"},
+         "data": {"type": "people", "lid": "a", "attributes": {}}},
+    ]});
+    let (status, _, _) = post_atomic(app(atomic_layer()), wrong_type);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[test]
@@ -229,4 +252,196 @@ fn normalize_hides_500_body() {
         assert!(doc["errors"][0].get("detail").is_none(), "{doc}");
         assert!(!doc.to_string().contains("secret"), "{doc}");
     }
+}
+
+fn get_json(router: Router, uri: &str) -> (StatusCode, header::HeaderMap, Value) {
+    pollster::block_on(send(router, Request::get(uri).body(Body::empty()).unwrap()))
+}
+
+fn body_for(method: &str, uri: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/vnd.api+json")
+        .body(Body::from(
+            r#"{"data":{"type":"articles","id":"1","attributes":{"title":"t"}}}"#,
+        ))
+        .unwrap()
+}
+
+#[test]
+fn content_type_layer_is_built_with_new() {
+    let router = Router::new()
+        .route("/articles", get(list))
+        .layer(ContentTypeLayer::new());
+    assert_eq!(get_status(router, "/articles"), StatusCode::OK);
+}
+
+#[test]
+fn unknown_query_param_is_400_on_post_and_patch() {
+    for method in ["POST", "PATCH"] {
+        let (status, _, doc) = pollster::block_on(send(
+            app(JsonApiLayer::new()),
+            body_for(method, "/articles?foo=1"),
+        ));
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method}: {doc}");
+        assert_eq!(doc["errors"][0]["source"]["parameter"], "foo");
+        // Control: the same request without the parameter is accepted.
+        let (status, _, _) = pollster::block_on(send(
+            app(JsonApiLayer::new()),
+            body_for(method, "/articles"),
+        ));
+        assert_eq!(status, StatusCode::OK, "{method}");
+    }
+}
+
+#[test]
+fn misused_query_families_are_400_without_allowlist() {
+    for query in [
+        "filter=x",
+        "fields=x",
+        "sort[x]=1",
+        "include[x]=a",
+        "page=1",
+    ] {
+        assert_eq!(
+            get_status(app(JsonApiLayer::new()), &format!("/articles?{query}")),
+            StatusCode::BAD_REQUEST,
+            "{query}"
+        );
+    }
+    // The bracketed, spec-defined forms stay accepted.
+    for query in [
+        "filter[x]=1",
+        "fields[articles]=title",
+        "sort=-a",
+        "include=a",
+    ] {
+        assert_eq!(
+            get_status(app(JsonApiLayer::new()), &format!("/articles?{query}")),
+            StatusCode::OK,
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn atomic_accept_without_ext_is_406() {
+    let accept = format!(r#"application/vnd.api+json; ext="{ATOMIC_EXT_URI}""#);
+    let request = || {
+        Request::get("/articles")
+            .header(header::ACCEPT, accept.clone())
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, _, _) = pollster::block_on(send(app(JsonApiLayer::new()), request()));
+    assert_eq!(status, StatusCode::NOT_ACCEPTABLE);
+    let (status, _, _) = pollster::block_on(send(app(atomic_layer()), request()));
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[test]
+fn normalize_keeps_4xx_headers_and_json_message_detail() {
+    async fn limited() -> Response {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [
+                (header::RETRY_AFTER, "30"),
+                (header::CONTENT_TYPE, "application/json"),
+            ],
+            r#"{"message":"slow down"}"#,
+        )
+            .into_response()
+    }
+    let router = Router::new()
+        .route("/limited", get(limited))
+        .layer(NormalizeErrorsLayer::new());
+    let (status, headers, doc) = get_json(router, "/limited");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(headers[header::RETRY_AFTER], "30");
+    assert_eq!(doc["errors"][0]["detail"], "slow down", "{doc}");
+}
+
+#[test]
+fn pagination_links_with_base_does_not_repeat_mount_prefix() {
+    let (status, _, doc) = get_json(
+        app(JsonApiLayer::new()),
+        "/api/articles?page[number]=1&page[size]=1",
+    );
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let next = doc["links"]["next"].as_str().unwrap();
+    assert!(next.starts_with("https://h/api/articles?"), "{next}");
+    assert!(!next.contains("/api/api"), "{next}");
+}
+
+#[test]
+fn pagination_links_keep_nest_mount_prefix() {
+    let router = Router::new().nest("/api", Router::new().route("/articles", get(nested_page)));
+    let (status, _, doc) = get_json(router, "/api/articles?page[number]=1&page[size]=1");
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let next = doc["links"]["next"].as_str().unwrap();
+    assert!(next.starts_with("/api/articles?"), "{next}");
+}
+
+#[test]
+fn page_offset_of_u64_max_does_not_panic() {
+    let (status, _, doc) = get_json(
+        app(JsonApiLayer::new()),
+        "/offset?page[offset]=18446744073709551615&page[limit]=5",
+    );
+    assert_eq!(status, StatusCode::OK, "{doc}");
+}
+
+#[test]
+#[should_panic(expected = "Content-Type")]
+fn assert_json_api_content_type_rejects_lookalike() {
+    async fn lookalike() -> Response {
+        ([(header::CONTENT_TYPE, "application/vnd.api+jsonx")], "{}").into_response()
+    }
+    let router = Router::new().route("/", get(lookalike));
+    pollster::block_on(router.send(Request::get("/").body(Body::empty()).unwrap()))
+        .assert_json_api_content_type();
+}
+
+#[test]
+fn raw_identifier_field_serializes_unraw_and_old_spelling_parses() {
+    #[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+    #[jsonapi(type = "games")]
+    struct Game {
+        #[jsonapi(id)]
+        id: String,
+        r#match: String,
+    }
+    let value = serde_json::to_value(Game {
+        id: "1".into(),
+        r#match: "x".into(),
+    })
+    .unwrap();
+    assert_eq!(value["attributes"]["match"], "x");
+    assert!(value["attributes"].get("r#match").is_none(), "{value}");
+
+    let old = br#"{"data":{"type":"games","id":"1","attributes":{"r#match":"x"}}}"#;
+    let doc = jsonapi_core::Document::<Game>::from_slice(old).unwrap();
+    let jsonapi_core::Document::Data {
+        data: jsonapi_core::PrimaryData::Single(game),
+        ..
+    } = doc
+    else {
+        panic!("expected a single resource");
+    };
+    assert_eq!(game.r#match, "x");
+}
+
+#[test]
+fn validate_lid_refs_rejects_wrong_type_ref() {
+    let parse = |ref_type: &str| -> jsonapi_core::atomic::AtomicRequest {
+        serde_json::from_value(json!({"atomic:operations": [
+            {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+            {"op": "update", "ref": {"type": ref_type, "lid": "a"},
+             "data": {"type": ref_type, "lid": "a", "attributes": {}}},
+        ]}))
+        .unwrap()
+    };
+    assert!(parse("articles").validate_lid_refs().is_ok());
+    assert!(parse("people").validate_lid_refs().is_err());
 }
