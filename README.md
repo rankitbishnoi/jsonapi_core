@@ -120,6 +120,7 @@ cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
 The companion crates have their own:
 
 ```sh
+cargo run --example tower_service         -p jsonapi_http      # JSON:API over a plain tower::Service
 cargo run --example openapi_spec          -p jsonapi_openapi   # print an OpenAPI 3.1 document
 ```
 

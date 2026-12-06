@@ -97,6 +97,10 @@ cargo run -p jsonapi_axum --example crud_server        # list / get / create / u
 cargo run -p jsonapi_axum --example compound_document  # ?include= resolution
 ```
 
+To use `jsonapi_http` without axum, see its framework-agnostic example, a
+`tower::Service` behind `JsonApiLayer`:
+`cargo run -p jsonapi_http --example tower_service`.
+
 ## Content negotiation
 
 One layer enforces the JSON:API media-type rules for an entire router:

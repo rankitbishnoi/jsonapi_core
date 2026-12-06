@@ -49,6 +49,17 @@ jsonapi_http = "0.5"
 jsonapi_core = "1.1"
 ```
 
+## Examples
+
+`examples/tower_service.rs` serves `/articles` from a plain `tower::Service`
+wrapped in `JsonApiLayer` and `IncludeLimitLayer`, with no web framework. It
+drives the service in-process and prints the `200`, `201`, `400`, `406`, `415`
+and `422` responses.
+
+```sh
+cargo run -p jsonapi_http --example tower_service
+```
+
 ## Building an adapter
 
 An adapter reads the relevant part of a request, calls into `jsonapi_http`, and turns

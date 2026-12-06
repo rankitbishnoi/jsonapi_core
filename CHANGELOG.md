@@ -241,6 +241,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
 
 ### Added
 
+- `jsonapi_http`: a runnable example, `tower_service`, that serves JSON:API
+  from a plain `tower::Service` behind `JsonApiLayer` and `IncludeLimitLayer`,
+  with no web framework (`cargo run -p jsonapi_http --example tower_service`).
 - `jsonapi_axum`: `JsonApiQueryValidated::from_query` validates include paths
   against a registry you pass in, for apps without axum state or with a DI
   container. The guide and the `BaseUrl` rustdoc show how to supply `BaseUrl`
