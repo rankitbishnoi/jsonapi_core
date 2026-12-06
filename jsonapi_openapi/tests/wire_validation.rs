@@ -163,3 +163,107 @@ fn atomic_response_requires_results() {
     assert!(!v.is_valid(&json!({})));
     assert_valid(&v, &json!({"atomic:results": [{"data": null}, {}]}));
 }
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi, jsonapi_openapi::JsonApiSchema)]
+#[jsonapi(type = "drafts")]
+struct Draft {
+    #[jsonapi(id)]
+    id: Option<String>,
+    #[jsonapi(lid)]
+    lid: Option<String>,
+    title: String,
+}
+
+#[test]
+fn single_and_collection_documents_reject_wrong_type_and_missing_data() {
+    let single = validator_for::<SingleDocument<Person>>();
+    let collection = validator_for::<CollectionDocument<Person>>();
+    let wrong = json!({"type": "articles", "id": "1", "attributes": {"name": "A"}});
+    assert!(!single.is_valid(&json!({ "data": wrong })));
+    assert!(!collection.is_valid(&json!({ "data": [wrong] })));
+    assert!(!single.is_valid(&json!({"meta": {}})));
+    assert!(!collection.is_valid(&json!({"meta": {}})));
+}
+
+#[test]
+fn included_resources_validate() {
+    let person = jsonapi_core::Resource::new("people")
+        .with_id("9")
+        .with_attributes(json!({"name": "Dan"}));
+    let doc = DocumentBuilder::single(article("1"))
+        .include(person)
+        .build();
+    let wire = serde_json::to_value(&doc).unwrap();
+    assert_eq!(wire["included"][0]["type"], "people", "{wire}");
+    assert_valid(&validator_for::<SingleDocument<Article>>(), &wire);
+}
+
+#[test]
+fn error_document_matches_serialized_errors() {
+    use jsonapi_openapi::ErrorDocument;
+    let error = jsonapi_core::ApiError::new()
+        .with_status("422")
+        .with_title("Invalid")
+        .with_detail("title is empty");
+    let doc: jsonapi_core::Document<jsonapi_core::Resource> = jsonapi_core::Document::Errors {
+        errors: vec![error],
+        meta: None,
+        jsonapi: None,
+        links: None,
+    };
+    let wire = serde_json::to_value(&doc).unwrap();
+    let v = validator_for::<ErrorDocument>();
+    assert_valid(&v, &wire);
+    assert!(!v.is_valid(&json!({"data": null})));
+}
+
+#[test]
+fn empty_to_many_validates() {
+    let mut empty = article("1");
+    empty.co_authors = Relationship::to_many(Vec::new());
+    let wire = serde_json::to_value(DocumentBuilder::single(empty).build()).unwrap();
+    assert_eq!(
+        wire["data"]["relationships"]["coAuthors"]["data"],
+        json!([]),
+        "{wire}"
+    );
+    assert_valid(&validator_for::<SingleDocument<Article>>(), &wire);
+}
+
+#[test]
+fn lid_only_create_body_and_id_with_lid_validate() {
+    let v = validator_for::<SingleDocument<Draft>>();
+    let draft = Draft {
+        id: None,
+        lid: Some("tmp-1".into()),
+        title: "T".into(),
+    };
+    let wire = serde_json::to_value(DocumentBuilder::single(draft).build()).unwrap();
+    assert!(wire["data"].get("id").is_none(), "{wire}");
+    assert_valid(&v, &wire);
+    assert_valid(
+        &v,
+        &json!({"data": {"type": "drafts", "id": "1", "lid": "tmp-1",
+            "attributes": {"title": "T"}}}),
+    );
+    // id and lid together on an identifier are valid too.
+    let ident = jsonschema::validator_for(
+        &serde_json::to_value(identifier_schema(Some("people"))).unwrap(),
+    )
+    .unwrap();
+    assert!(ident.is_valid(&json!({"type": "people", "id": "1", "lid": "x"})));
+}
+
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_request_with_lid_only_add_validates() {
+    use jsonapi_openapi::AtomicRequestDocument;
+    // The wire shape `jsonapi_core::atomic::AtomicRequest` serializes (that
+    // module needs `jsonapi_core/atomic-ops`, which this crate does not enable).
+    let wire = json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {"name": "Ann"}}}
+    ]});
+    let v = validator_for::<AtomicRequestDocument>();
+    assert_valid(&v, &wire);
+    assert!(!v.is_valid(&json!({"atomic:operations": [{"op": "frob"}]})));
+}
