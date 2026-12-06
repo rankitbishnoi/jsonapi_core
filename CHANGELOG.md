@@ -412,7 +412,6 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   in both the base and the request path (`https://h/api` + `/api/articles` was
   `https://h/api/api/articles`). One `BaseUrl` value now serves self links and
   pagination links.
-
 - `jsonapi_axum`: `RequestIdLayer` stamps an error document only when the
   `Content-Type` essence is `application/vnd.api+json` (in any case; it was a
   prefix match, so `application/vnd.api+jsonx` was stamped). It reads at most
