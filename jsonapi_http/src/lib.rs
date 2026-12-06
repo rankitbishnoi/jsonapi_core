@@ -40,6 +40,7 @@ pub mod request;
 pub mod response;
 
 #[cfg(feature = "atomic-ops")]
+#[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub use atomic::{
     ATOMIC_OPERATIONS_POINTER, LidMap, deserialize_atomic_body, operation_pointer,
     scope_error_pointers, scope_error_pointers_in_bytes,
