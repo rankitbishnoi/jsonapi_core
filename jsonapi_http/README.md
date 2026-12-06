@@ -28,6 +28,8 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 | `error` | `with_status` + `ApiErrorExt` / `ApiErrors` | Fluently build an `ApiError` from a status and accumulate several into one document. |
 | `id` | `ClientIdPolicy` / `check_client_id` / `check_id_matches` / `id_conflict` | Enforce client-supplied `id` policy on create (`Assign`/`Accept`/`Forbid`) and PATCH id-matching. |
 | `include` | `IncludeResolver` / `resolve_includes` | Assemble a deduped compound-document `included` array from `include` paths via a batch loader (one load per type per level — no N+1). |
+| `include_loaders` | `IncludeLoaders<E>` | Build an `IncludeResolver` from one typed closure per resource type (`.on::<T, _, _>(|ids| ...)`); unregistered types yield nothing. `Send + Sync`, so share it behind an `Arc`. |
+| `include_limit` | `IncludeLimitLayer` / `IncludeLimitService` | tower layer that rejects an `include` with too many paths (default 20) or too deep a path (default 3) with a 400 and `source.parameter` `include`. |
 | crate root | `linkage_ids` / `linkage_id` | Read relationship-endpoint linkage ids, checking each `type` (→ 409 on mismatch). |
 | `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters (→ 400); the guard layers' `allow_query_params` allowlists custom names, and `reject_unknown_query_params()` (opt in) enforces it in the layer for every request. |
 | `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406, and opt in 400 for unknown query parameters) before they reach a handler. `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
@@ -71,6 +73,12 @@ The tower layers drop into any tower-based router unchanged:
 use jsonapi_http::JsonApiLayer;
 // service.layer(JsonApiLayer::new().ext(["https://jsonapi.org/ext/atomic"]))
 ```
+
+## Features
+
+| Feature | Adds |
+|---------|------|
+| `atomic-ops` | `jsonapi_http::atomic`: `deserialize_atomic_body` (400 with `/atomic:operations[/i]` pointers), `scope_error_pointers`, `scope_error_pointers_in_bytes`, `operation_pointer`, `ATOMIC_OPERATIONS_POINTER`, `LidMap` (resolve `lid`s to server ids, 400 on an unknown `lid`). Forwards to `jsonapi_core/atomic-ops`. |
 
 ## Scope
 

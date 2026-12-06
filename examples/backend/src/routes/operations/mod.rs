@@ -8,43 +8,34 @@
 
 mod dispatch;
 
-use std::collections::HashMap;
-
 use axum::extract::State;
-use axum::http::StatusCode;
-use jsonapi_axum::{ApiErrorExt, AtomicJsonApiResponse, JsonApiError, with_status};
+use jsonapi_axum::{AtomicJsonApiResponse, JsonApiAtomic, JsonApiError, LidMap};
 use jsonapi_core::PrimaryData;
-use jsonapi_core::atomic::{AtomicOperation, AtomicRequest, AtomicResponse, AtomicResult};
+use jsonapi_core::atomic::{AtomicOperation, AtomicResponse, AtomicResult};
 
 use crate::state::AppState;
 
 use dispatch::{
-    add_article, add_author, remove_article, remove_author, resolve_target_id, update_article,
-    update_author, validate_resource_type,
+    add_article, add_author, remove_article, remove_author, update_article, update_author,
+    validate_resource_type,
 };
 
 // ── Main handler ──────────────────────────────────────────────────────────────
 
 pub async fn operations(
     State(state): State<AppState>,
-    body: axum::body::Bytes,
+    JsonApiAtomic(request): JsonApiAtomic,
 ) -> Result<AtomicJsonApiResponse, JsonApiError> {
-    // 1. Parse.
-    let request: AtomicRequest = serde_json::from_slice(&body).map_err(|e| {
-        JsonApiError::from_api_error(with_status(StatusCode::BAD_REQUEST).detail(e.to_string()))
-    })?;
-
-    // 2. Validate lid ref ordering (forward references, duplicates, etc.).
-    request.validate_lid_refs().map_err(JsonApiError::from)?;
-
-    // 3. Begin transaction.
+    // 1. Begin transaction. Parsing and lid-ref validation happen in the extractor.
     let mut tx = state.pool.begin().await.map_err(JsonApiError::from)?;
 
-    let mut lid_map: HashMap<String, String> = HashMap::new();
+    let mut lid_map = LidMap::new();
     let mut results: Vec<AtomicResult> = Vec::with_capacity(request.operations.len());
 
     for (idx, op) in request.operations.iter().enumerate() {
-        let result = execute_op(&mut tx, op, &mut lid_map, idx).await;
+        let result = execute_op(&mut tx, op, &mut lid_map, idx)
+            .await
+            .map_err(|e| e.at_operation(idx));
 
         match result {
             Ok(atomic_result) => results.push(atomic_result),
@@ -56,10 +47,10 @@ pub async fn operations(
         }
     }
 
-    // 4. Commit.
+    // 2. Commit.
     tx.commit().await.map_err(JsonApiError::from)?;
 
-    // 5. Build response.
+    // 3. Build response.
     let response_body = AtomicResponse::new(results);
 
     Ok(AtomicJsonApiResponse(response_body))
@@ -71,7 +62,7 @@ pub async fn operations(
 async fn execute_op(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     op: &AtomicOperation,
-    lid_map: &mut HashMap<String, String>,
+    lid_map: &mut LidMap,
     idx: usize,
 ) -> Result<AtomicResult, JsonApiError> {
     match op {
@@ -99,7 +90,7 @@ async fn execute_op(
             };
 
             // Validate the resource type string before dispatching.
-            validate_resource_type(&resource.r#type, idx)?;
+            validate_resource_type(&resource.r#type, idx, "/data/type")?;
 
             match resource.r#type.as_str() {
                 "authors" => add_author(tx, resource, lid_map).await,
@@ -133,8 +124,8 @@ async fn execute_op(
             };
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx)?;
-            let id = resolve_target_id(op_ref, lid_map)?;
+            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
+            let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {
                 "authors" => update_author(tx, resource, &id).await,
@@ -165,8 +156,8 @@ async fn execute_op(
             }
 
             // Validate the ref type string before resolving the target id.
-            validate_resource_type(&op_ref.r#type, idx)?;
-            let id = resolve_target_id(op_ref, lid_map)?;
+            validate_resource_type(&op_ref.r#type, idx, "/ref/type")?;
+            let id = lid_map.resolve_ref(op_ref)?;
 
             match op_ref.r#type.as_str() {
                 "authors" => remove_author(tx, &id).await,

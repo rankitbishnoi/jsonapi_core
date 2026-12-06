@@ -19,9 +19,11 @@ can back adapters for other frameworks.
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
 | `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
 | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept` (the two that negotiate `Accept`), allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
+| `IncludeLimitLayer` | tower layer that rejects an `include` with more than 20 paths or a path deeper than 3 (both configurable) with a `400` before any handler runs. |
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
 | `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
 | `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
+| `JsonApiAtomic` | Extract an Atomic Operations request (`415` unless the atomic `ext` is the only `ext` present, `400` at `/atomic:operations/{i}`); pair with `JsonApiError::at_operation` and `LidMap` (feature `atomic-ops`). |
 | `testing::ConformanceCheck` | One-call JSON:API conformance probes against a `Router` (feature `testing`). |
 
 ## Install
@@ -185,6 +187,17 @@ async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
 framework-agnostic `jsonapi_http`); map it at the handler edge with `.or_json_api()` (see
 [Mapping domain errors](#mapping-domain-errors-with-)). `fields[type]` filtering of included
 resources happens later at serialization (`JsonApiResponse::fields`), so the two compose.
+
+Instead of a hand-written resolver, `IncludeLoaders` builds one from a closure per resource
+type. Build it once, keep it in app state behind an `Arc`; a type with no loader yields no
+resources:
+
+```rust,ignore
+let loaders = IncludeLoaders::<AppError>::new()
+    .on::<AuthorResource, _, _>(move |ids| async move { /* fetch authors by ids */ todo!() });
+let included = resolve_includes(&primary, &paths, &loaders).await?;
+```
+
 See `examples/compound_document.rs` for a runnable server.
 
 ## Errors
@@ -288,6 +301,7 @@ A handler can read the resolved id with the `RequestId` extractor.
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |
+| `atomic-ops` | Atomic Operations: the `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`, plus re-exports of `LidMap`, `deserialize_atomic_body` and `operation_pointer`. Enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |
 | `testing` | In-process test utilities (`jsonapi_axum::testing`) — request builder, `Router::send`, fluent response assertions. |
 
 ```toml

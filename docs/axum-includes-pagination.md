@@ -46,6 +46,27 @@ async fn list(State(store): State<Store>, JsonApiQuery(query): JsonApiQuery)
 }
 ```
 
+## Building a resolver from closures
+
+`IncludeLoaders` is a ready-made `IncludeResolver`: register one closure per
+resource type and it dispatches by type, converting each typed row with
+`Resource::from_typed`.
+
+```rust,ignore
+use jsonapi_axum::IncludeLoaders;
+
+let loaders = IncludeLoaders::<AppError>::new()
+    .on::<AuthorResource, _, _>(move |ids| async move { /* fetch authors by ids */ todo!() })
+    .on::<TagResource, _, _>(move |ids| async move { /* fetch tags by ids */ todo!() });
+// resolve_includes(&primary, &paths, &loaders).await
+```
+
+Build it once at startup and store it in app state behind an `Arc` (it is
+`Send + Sync`). `AppError` needs `From<jsonapi_core::Error>`; a conversion
+failure becomes that error. A linkage to a type with no registered loader
+yields no resources and no error. A second `.on` for the same type replaces
+the first.
+
 A few properties worth knowing:
 
 - **`IncludeResolver::Error` is your own type**, not `JsonApiError` — the
@@ -63,6 +84,26 @@ Pair this with `JsonApiQueryValidated<T>` (see
 include paths before doing any loading.
 
 See `examples/compound_document.rs` for a runnable server.
+
+## Limiting include
+
+`IncludeLimitLayer` bounds `include` before any handler or resolver runs. It
+answers `400` with `source.parameter` `include` when a request names too many
+paths or a path that is too deep.
+
+```rust,ignore
+use jsonapi_axum::IncludeLimitLayer;
+
+let app = Router::new()
+    .route("/articles", get(list))
+    .layer(IncludeLimitLayer::new().max_depth(2).max_paths(10));
+```
+
+Defaults are depth `3` and `20` paths. Depth is the number of `.`-separated
+segments in a path. Paths are counted after percent-decoding, across repeated
+`include` parameters, and empty segments (`a,,b,`) are ignored. `0` allows no
+include at all. Invalid UTF-8 after percent-decoding is decoded lossily, so the
+limits always apply.
 
 ## Pagination links
 

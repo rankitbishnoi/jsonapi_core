@@ -4,12 +4,9 @@
 //! `crate::repo::atomic_repo` for the actual SQL. Nothing here touches the
 //! HTTP layer beyond constructing `JsonApiError` values.
 
-use std::collections::HashMap;
-
 use axum::http::StatusCode;
-use jsonapi_axum::{ApiErrorExt, JsonApiError, SqlxResultExt, with_status};
-use jsonapi_core::atomic::OperationRef;
-use jsonapi_core::{Identity, PrimaryData, RelationshipData, Resource, ResourceIdentifier};
+use jsonapi_axum::{ApiErrorExt, JsonApiError, LidMap, SqlxResultExt, with_status};
+use jsonapi_core::{PrimaryData, RelationshipData, Resource, ResourceIdentifier};
 use serde_json::Value;
 
 use crate::repo::atomic_repo;
@@ -22,7 +19,7 @@ use super::AtomicResult;
 pub(super) async fn add_author(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     resource: &Resource,
-    lid_map: &mut HashMap<String, String>,
+    lid_map: &mut LidMap,
 ) -> Result<AtomicResult, JsonApiError> {
     let name = string_attr(&resource.attributes, "name", "authors")?;
     let email = string_attr(&resource.attributes, "email", "authors")?;
@@ -100,7 +97,7 @@ pub(super) async fn remove_author(
 pub(super) async fn add_article(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     resource: &Resource,
-    lid_map: &mut HashMap<String, String>,
+    lid_map: &mut LidMap,
 ) -> Result<AtomicResult, JsonApiError> {
     let title = string_attr(&resource.attributes, "title", "articles")?;
     let body = string_attr(&resource.attributes, "body", "articles")?;
@@ -219,66 +216,41 @@ pub(super) fn string_attr(
 /// Resolve the author id from an article's relationships, honouring lid -> id mapping.
 pub(super) fn resolve_author_id(
     resource: &Resource,
-    lid_map: &HashMap<String, String>,
+    lid_map: &LidMap,
 ) -> Result<String, JsonApiError> {
-    let identity = resource
+    let identifier = match resource
         .relationships
         .get("author")
-        .and_then(|r| r.to_one_identity())
-        .ok_or_else(|| {
-            JsonApiError::unprocessable_with_pointer(
+        .and_then(|r| r.data.as_ref())
+    {
+        Some(RelationshipData::ToOne(Some(rid))) => rid,
+        _ => {
+            return Err(JsonApiError::unprocessable_with_pointer(
                 "/data/relationships/author",
                 "article requires an `author` to-one relationship",
-            )
-        })?;
+            ));
+        }
+    };
 
-    match identity {
-        Identity::Id(id) => Ok(id.clone()),
-        Identity::Lid(lid) => lid_map.get(lid).cloned().ok_or_else(|| {
-            JsonApiError::unprocessable_with_pointer(
-                "/data/relationships/author/data/lid",
-                format!(
-                    "unresolved author lid `{lid}`; \
-                     ensure the corresponding `add` operation appears earlier in the request"
-                ),
-            )
-        }),
-        _ => Err(JsonApiError::unprocessable_with_pointer(
-            "/data/relationships/author/data",
-            "author identity must be an id or lid",
-        )),
-    }
-}
-
-/// Resolve the target id from an `OperationRef`, checking both `id` and `lid`.
-pub(super) fn resolve_target_id(
-    op_ref: &OperationRef,
-    lid_map: &HashMap<String, String>,
-) -> Result<String, JsonApiError> {
-    match &op_ref.identity {
-        Identity::Id(id) => Ok(id.clone()),
-        Identity::Lid(lid) => lid_map.get(lid).cloned().ok_or_else(|| {
-            // validate_lid_refs should have caught forward references, but
-            // a lid that was introduced as an add but we can't resolve still
-            // needs a clear message.
-            JsonApiError::unprocessable(format!(
-                "lid `{lid}` in target ref could not be resolved to a server id"
-            ))
-        }),
-        _ => Err(JsonApiError::unprocessable(
-            "target ref identity must be an id or lid",
-        )),
-    }
+    // The pointer is relative to the operation; the dispatcher scopes it.
+    lid_map
+        .resolve(identifier)
+        .map_err(|e| JsonApiError::from(Box::new(e.pointer("/data/relationships/author/data/lid"))))
 }
 
 /// Validate a client-supplied resource type string as a JSON:API member name.
 /// Returns 400 when the name is syntactically invalid — distinct from the 422
-/// returned for a valid-but-unsupported type.
-pub(super) fn validate_resource_type(type_str: &str, idx: usize) -> Result<(), JsonApiError> {
+/// returned for a valid-but-unsupported type. `pointer` is the operation-relative
+/// location of the checked member (`/data/type` or `/ref/type`).
+pub(super) fn validate_resource_type(
+    type_str: &str,
+    idx: usize,
+    pointer: &str,
+) -> Result<(), JsonApiError> {
     jsonapi_core::validate_member_name(type_str).map_err(|_| {
         JsonApiError::from_api_error(
             with_status(StatusCode::BAD_REQUEST)
-                .pointer("/data/type")
+                .pointer(pointer)
                 .detail(format!(
                     "operation {idx}: `{type_str}` is not a valid JSON:API member name"
                 )),

@@ -216,3 +216,51 @@ The `examples/atomic_operations.rs` file in the workspace runs this exact flow:
 ```sh
 cargo run --example atomic_operations --features atomic-ops
 ```
+
+## Resolving `lid`s on the server (`jsonapi_http`)
+
+With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
+tracks the server id assigned to each client `lid` while you execute the
+operations in order:
+
+```rust,ignore
+use jsonapi_http::LidMap;
+
+let mut lids = LidMap::new();
+// after an `add` that carried `"lid": "a"` created row 42:
+lids.insert("a", "42");
+
+// a later operation referencing the resource by id or lid:
+let id = lids.resolve(&identifier)?;      // `Id` passes through, `Lid` is looked up
+let id = lids.resolve_ref(&op_ref)?;      // same, for an operation `ref`
+```
+
+An unknown `lid` is a `400` whose detail names it. `resolve` sets no
+`source.pointer`; `resolve_ref` sets `/ref/lid`, which `scope_error_pointers`
+turns into `/atomic:operations/{i}/ref/lid`. A later `insert` of the same
+`lid` replaces the earlier id.
+
+## The axum extractor (`jsonapi_axum`)
+
+With `jsonapi_axum`'s `atomic-ops` feature, `JsonApiAtomic` extracts the request:
+
+```rust,ignore
+use jsonapi_axum::{JsonApiAtomic, JsonApiError, LidMap};
+
+async fn operations(JsonApiAtomic(request): JsonApiAtomic) -> Result<(), JsonApiError> {
+    let mut lids = LidMap::new();
+    for (idx, op) in request.operations.iter().enumerate() {
+        // run the operation; on failure scope the error to it:
+        // run(op, &mut lids).map_err(|e| JsonApiError::from(e).at_operation(idx))?;
+    }
+    Ok(())
+}
+```
+
+It answers `415` unless the `Content-Type` carries the atomic `ext` and no other
+`ext` URI (a `profile` may sit alongside it), `400` for an unknown query
+parameter, `413` past the body limit, and `400` with `source.pointer`
+`/atomic:operations` or `/atomic:operations/{i}` for a malformed body.
+`JsonApiError::at_operation(idx)` rewrites an error's pointers to
+`/atomic:operations/{idx}/...` and leaves status and headers alone; calling it
+twice does not double the prefix.

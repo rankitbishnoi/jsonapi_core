@@ -1,6 +1,6 @@
 #[path = "support.rs"]
 mod support;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 
 #[tokio::test]
@@ -74,4 +74,31 @@ async fn no_include_has_linkage_but_no_included() {
     );
     // No `included` key when nothing was requested.
     assert!(res.json().get("included").is_none());
+}
+
+#[tokio::test]
+async fn include_deeper_than_limit_is_400() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?include=comments.author.articles.tags")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    let res = res.assert_error(StatusCode::BAD_REQUEST);
+    assert_eq!(res.errors()[0]["source"]["parameter"], "include");
+}
+
+#[tokio::test]
+async fn include_limit_runs_after_content_negotiation() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?include=comments.author.articles.tags")
+                .header(header::ACCEPT, "text/html")
+                .build(),
+        )
+        .await;
+    res.assert_error(StatusCode::NOT_ACCEPTABLE);
 }

@@ -2,7 +2,9 @@ use axum::Router;
 use axum::http::Method;
 use axum::http::header::{ACCEPT, CONTENT_TYPE};
 use axum::routing::get;
-use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, RequestIdLayer, not_found};
+use jsonapi_axum::{
+    IncludeLimitLayer, JsonApiLayer, NormalizeErrorsLayer, RequestIdLayer, not_found,
+};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -51,6 +53,7 @@ pub fn build_router(state: AppState) -> Router {
         // otherwise the browser blocks those error responses as CORS failures.
         // Order from innermost to outermost:
         .layer(TraceLayer::new_for_http())
+        .layer(IncludeLimitLayer::new())
         .layer(JsonApiLayer::new().ext([jsonapi_core::atomic::ATOMIC_EXT_URI]))
         .layer(NormalizeErrorsLayer::new())
         .layer(RequestIdLayer::new().generate())

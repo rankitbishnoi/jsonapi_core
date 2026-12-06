@@ -12,7 +12,6 @@ use jsonapi_core::{
 };
 
 use crate::domain::{ArticlePatch, NewArticle};
-use crate::include_resolver::DbIncludeResolver;
 use crate::repo::article_repo::{self, ArticleQuery, ArticleSort, SortDir};
 use crate::repo::{comment_repo, tag_repo};
 use crate::resource::conv::article_resource_from_parts;
@@ -172,8 +171,7 @@ pub async fn get(
 
     let primary = Resource::from_typed(&resource).map_err(|e| JsonApiError::from_core(&e))?;
     let paths: Vec<&str> = query.include.iter().map(String::as_str).collect();
-    let resolver = DbIncludeResolver { state: &state };
-    let included = resolve_includes(&[primary], &paths, &resolver).await?;
+    let included = resolve_includes(&[primary], &paths, &*state.includes).await?;
 
     Ok(JsonApiResponse::new(
         DocumentBuilder::single(resource)

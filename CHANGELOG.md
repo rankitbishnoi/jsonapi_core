@@ -91,6 +91,26 @@ Changes for http `0.5.0`.
 
 ### Added
 
+- `jsonapi_http`: feature `atomic-ops` (also enabled by `jsonapi_axum`'s
+  `atomic-ops`) and module `jsonapi_http::atomic`. `deserialize_atomic_body`
+  parses an Atomic Operations body into an `AtomicRequest`, answering `400`
+  with `source.pointer` `/atomic:operations` or `/atomic:operations/{i}`;
+  `scope_error_pointers` / `scope_error_pointers_in_bytes` re-point an error
+  document at one operation; `operation_pointer` and
+  `ATOMIC_OPERATIONS_POINTER`.
+- `jsonapi_http`: `atomic::LidMap` (feature `atomic-ops`) records the server
+  id assigned to each client `lid` while executing an Atomic Operations
+  request. `resolve` and `resolve_ref` return the id for an `id` or a known
+  `lid`, and a `400` naming the lid otherwise (`resolve_ref` points at
+  `/ref/lid`).
+- `jsonapi_axum`: `JsonApiAtomic` (feature `atomic-ops`), a request-body
+  extractor for Atomic Operations. It requires the atomic `Content-Type`
+  (`415` otherwise, including when any other `ext` URI is present; a `profile`
+  may accompany it), checks query parameter names, honours the body limit
+  (`413`) and parses the body with `deserialize_atomic_body`.
+  `JsonApiError::at_operation(idx)` re-points an error at
+  `/atomic:operations/{idx}/...` without touching status or headers.
+  `LidMap`, `deserialize_atomic_body` and `operation_pointer` are re-exported.
 - `jsonapi_http`: `AcceptLayer::stamp_negotiated_profiles` and
   `JsonApiLayer::stamp_negotiated_profiles` (opt in) rewrite a JSON:API
   response `Content-Type` to carry the negotiated `profile` (never `ext`).
@@ -155,6 +175,18 @@ Changes for http `0.5.0`.
   compares the media-type essence exactly (so `application/vnd.api+jsonx`
   fails), and a `resource` path without `{id}` skips the resource-based
   checks with a reason instead of failing them.
+- `jsonapi_http`: `IncludeLimitLayer` (re-exported by `jsonapi_axum`), a
+  tower layer that answers `400` (`source.parameter` `include`) when `include`
+  has more than `max_paths` paths (default 20) or a path deeper than
+  `max_depth` (default 3). It decodes percent-encoding, counts paths across
+  repeated `include` parameters, ignores empty segments and decodes invalid
+  UTF-8 lossily so the limits always apply.
+- `jsonapi_http`: `IncludeLoaders<E>` (re-exported by `jsonapi_axum`), a typed
+  `IncludeResolver` built with `IncludeLoaders::new().on::<T, _, _>(|ids| ...)`,
+  one closure per resource type. Each `T` is converted with
+  `Resource::from_typed` (failure becomes `E` through
+  `From<jsonapi_core::Error>`), a type with no loader yields no resources, and
+  the value is `Send + Sync` so it can sit in axum state behind an `Arc`.
 
 ### Fixed
 
