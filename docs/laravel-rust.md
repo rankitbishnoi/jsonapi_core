@@ -1,6 +1,6 @@
 # Using jsonapi_axum with Laravel Rust
 
-[Laravel Rust](https://laravel.com/rust/docs/0.x/) is built on axum, so it serves
+[Laravel Rust](https://laravel.com/rust) is built on axum, so it serves
 JSON:API through `jsonapi_axum` directly. It does not go through `jsonapi_http`.
 This chapter walks through the example in
 [`examples/laravel/`](https://github.com/rankitbishnoi/jsonapi_core/tree/main/examples/laravel),
@@ -28,9 +28,14 @@ body, so it goes last in the argument list, as with any axum body extractor.
 Two tests check that the request reaches the extractors intact.
 `bracket_query_reaches_extractor` sends `filter[title]` and `page[size]` and
 sees both applied, including a percent-encoded space arriving decoded.
-`body_strings_are_not_trimmed` posts `"  padded  "` and reads it back padded:
-Laravel's `TrimStrings` and `ConvertEmptyStringsToNull` act on Laravel's own
-input loader, not on the raw body and query the extractors read.
+`body_strings_are_not_trimmed` posts `"  padded  "`, reads it back padded, and
+then filters with `filter[title]=%20%20padded%20%20`, which returns exactly one
+article only if the query's spaces also arrive untrimmed. Laravel's `TrimStrings`
+and `ConvertEmptyStringsToNull` act on Laravel's own input loader, not on the raw
+body and query the extractors read. For `ConvertEmptyStringsToNull`,
+`validation_failure_points_at_attribute` posts an empty title: it reaches
+validation as `""` and gives a `422`, where a `null` would fail to deserialize
+with a `400`.
 
 The middleware goes on Laravel's `api` group, wrapped with `laravel::http::layer`.
 Outermost first:
@@ -45,7 +50,9 @@ middleware.api(|api| {
 ```
 
 Source: `examples/laravel/src/app.rs`. `JsonApiLayer` gives the 415, the 406 and
-`Vary: Accept`; `plain_json_body_is_415` covers the 415.
+`Vary: Accept`; `plain_json_body_is_415` covers the 415, and `conformance_kit_passes` covers the
+406 and `Vary: Accept` through the kit's `Check::UnacceptableAccept` and
+`Check::VaryAccept`.
 
 ## Returning documents
 
@@ -70,7 +77,9 @@ Ok(json_api(JsonApiResponse::new(document)))
 
 Source: `examples/laravel/src/handlers/articles.rs`, `index`. `PATCH` and `DELETE`
 answer `204` with an empty body. `create_returns_201_with_location` checks the
-`201`, the `self` link and the `Location` header on a create.
+`201`, the `self` link and the `Location` header on a create;
+`update_returns_204_and_persists` and `delete_returns_204` read the article back
+after a `PATCH` and a `DELETE`.
 
 ## Errors
 
@@ -124,9 +133,12 @@ path never reaches it. `routes.rs` adds a fallback that returns
 `jsonapi_axum::not_found`, and `unknown_api_route_is_json_api_404` checks it.
 
 `NormalizeErrorsLayer` rewrites non-JSON:API error responses from inside the
-group, such as a `Throttle` 429, into JSON:API documents. It drops the
-`Retry-After` and `X-RateLimit-*` headers on a 429 and puts Laravel's JSON body in
-`detail` (see [Known gaps](#known-gaps-and-upstream-issues)).
+group, such as a `Throttle` 429, into JSON:API documents. From its code
+(`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the
+folded body), a 429 would lose its `Retry-After` and `X-RateLimit-*` headers and
+carry Laravel's JSON body in `detail`. This has not been observed with Laravel's
+`Throttle`, which is not in the `api` group (see
+[Known gaps](#known-gaps-and-upstream-issues)).
 
 A 405 and a 413 are different. Laravel renders them outside the `api` group,
 through an error type that is private, so neither the layer nor an error
@@ -230,7 +242,10 @@ impl From<&Article> for ArticleResource {
 Source: `examples/laravel/src/resources.rs`. The `id` is a string, `author_id`
 becomes the `author` relationship, and the timestamps stay private. `id` is
 optional because a create request leaves it out; `author` is optional because a
-`PATCH` may leave it out, and `store` rejects a create without one.
+`PATCH` may leave it out, and `store` rejects a create without one. A `PATCH`
+that carries `author` gets a `403` with the pointer `/data/relationships/author`,
+because the example doesn't change an article's author
+(`update_with_author_is_403`).
 
 Generating the resources from the models is not possible yet; see
 [Known gaps](#known-gaps-and-upstream-issues).
@@ -320,7 +335,9 @@ Source: `examples/laravel/src/respond.rs`. A key that names one of the
 resource's relationships points at `/data/relationships/<name>`; any other key
 is an attribute path, with Laravel's dot notation turned into slashes.
 `validation_failure_points_at_attribute` posts an empty title and checks the
-`422` and the `/data/attributes/title` pointer. The code comment calls this a
+`422` and the `/data/attributes/title` pointer. Two unit tests in `respond.rs`
+cover the two branches: `author` gives `/data/relationships/author`, and
+`address.city` gives `/data/attributes/address/city`. The code comment calls this a
 prototype of something a `jsonapi_laravel` adapter would own.
 
 ## Testing with the conformance kit
@@ -368,7 +385,7 @@ These match the Known gaps in the example's README.
 | Gap | Detail |
 |-----|--------|
 | 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) |
-| 429 from `Throttle` loses headers | `NormalizeErrorsLayer` rewrites it as JSON:API but drops `Retry-After` and `X-RateLimit-*`, and puts Laravel's JSON body in `detail`. `Throttle` is not in the `api` group by default. |
-| Unsupported `ext` in `Accept` | `jsonapi_core` drops an `Accept` `ext` it does not support and answers with the plain media type; JSON:API 1.1 asks for `406`. Tracked as a core question. |
+| 429 from `Throttle` may lose headers | Read from `NormalizeErrorsLayer`'s code (`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the folded body), not observed with Laravel's `Throttle`, which is not in the `api` group. |
+| Unsupported `ext` in `Accept` | `jsonapi_core` drops an `Accept` `ext` it does not support and answers with the plain media type; JSON:API 1.1 asks for `406`. Not yet decided in this repository. |
 | Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) |
 | No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) |

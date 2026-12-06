@@ -1,6 +1,6 @@
 # JSON:API on Laravel Rust
 
-A small JSON:API server built on [Laravel Rust](https://laravel.com/rust/docs/0.x/) 0.2.0
+A small JSON:API server built on [Laravel Rust](https://laravel.com/rust) 0.2.0
 and `jsonapi_axum`. It serves articles and their authors from SQLite through real Laravel
 models, and shows where the two fit together and where they still need glue.
 
@@ -47,7 +47,7 @@ Each test gets a fresh in-memory SQLite database, migrated and seeded with the r
 | `GET` | `/api/articles` | `page[number]`, `page[size]` (default 10, max 50), `filter[title]` (exact match), `include=author` |
 | `POST` | `/api/articles` | Needs `title` and an `author` relationship. Responds `201` with `Location`. |
 | `GET` | `/api/articles/{article}` | `include=author` |
-| `PATCH` | `/api/articles/{article}` | Updates `title`. Responds `204`. |
+| `PATCH` | `/api/articles/{article}` | Updates `title`. Responds `204`. The document must send `title` and can't change `author`: a PATCH carrying `author` gets `403`. |
 | `DELETE` | `/api/articles/{article}` | Responds `204`. |
 | `GET` | `/api/people/{person}` | |
 
@@ -92,9 +92,9 @@ document. `respond::invalid_input_to_json_api` turns Laravel's field errors into
 | Laravel pagination to JSON:API links | Needs a workaround | Laravel's paginator reads `?page=`, so the handler passes `page[number]` with `.page(Some(..))`, and links come from `PageNumberParams::links_with_base`. |
 | `self` links | Needs a workaround | `links_with_base` wants the origin, but `resource_self_links` needs the `/api` prefix too. See `respond::api_base`. |
 | Unknown `/api` route as JSON:API 404 | Needs a workaround | Group middleware only runs on matched routes, so `routes.rs` adds a fallback that returns `jsonapi_axum::not_found`. |
-| 429 from `Throttle` | Works, with a loss | When `Throttle` is in the `api` group, `NormalizeErrorsLayer` rewrites the 429 as JSON:API, but drops `Retry-After` and the `X-RateLimit-*` headers and puts Laravel's JSON body in `detail`. `Throttle` is not in the group by default. |
+| 429 from `Throttle` | Not observed | Read from `NormalizeErrorsLayer`'s code (`jsonapi_axum/src/normalize.rs` rebuilds the response from the status plus the folded body): a 429 would lose `Retry-After` and the `X-RateLimit-*` headers and carry Laravel's JSON body in `detail`. Not observed with Laravel's `Throttle`, which is not in the `api` group. |
 | 405 and 413 as JSON:API | Known gap: [laravel/rust-framework#465](https://github.com/laravel/rust-framework/issues/465) | Laravel renders these outside the `api` group, and their error type is private, so no renderer can match them. Tests `wrong_method_is_json_api_405` and `oversized_body_is_json_api_413` are ignored. |
-| Unsupported `ext` in `Accept` | Known gap | `jsonapi_core` drops an `Accept` `ext` it doesn't support and answers with the plain media type; JSON:API 1.1 asks for `406`. Tracked as a core question. |
+| Unsupported `ext` in `Accept` | Known gap | `jsonapi_core` drops an `Accept` `ext` it doesn't support and answers with the plain media type; JSON:API 1.1 asks for `406`. Not yet decided in this repository. |
 | Resources generated from models | Known gap: [laravel/rust-framework#690](https://github.com/laravel/rust-framework/issues/690) | Model metadata is not public yet, so resources are written by hand. |
 | OpenAPI from Laravel's routes | Known gap: [laravel/rust-framework#369](https://github.com/laravel/rust-framework/issues/369) | Packages cannot read the route table or validation rules yet. |
 
