@@ -84,10 +84,12 @@ Changes for core `1.1.0`.
   link when `offset + limit` would not fit.
 - `jsonapi_core`: `AtomicRequest::validate_lid_refs` no longer rejects adding a
   resource created earlier in the request to a relationship by its `lid`; it
-  used to count the linkage `lid` as a second introduction. Linkage `lid`s in
-  relationship `add` / `update` operations, and the `lid` in an `update`'s
-  resource, are now checked as references to an earlier `add` of the same
-  type.
+  used to count the linkage `lid` as a second introduction. An operation
+  targets a relationship when its `ref` names a `relationship` or its `href`
+  path ends in `/relationships/<name>`. Linkage `lid`s in such `add` /
+  `update` operations, and the `lid` in an `update`'s resource, are now
+  checked as references to an earlier `add` of the same type; only an `add`
+  that creates a resource introduces a `lid`.
 - `jsonapi_core`: `validate_content_type`, `JsonApiMediaType::parse` and
   `negotiate_accept` match media-type parameter names case-insensitively, as
   RFC 9110 requires: `Ext=` is no longer `415`, and `Q=0.5` is a weight, not

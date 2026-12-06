@@ -223,16 +223,20 @@ impl AtomicRequest {
     ///
     /// Which `lid`s introduce a resource and which refer to one:
     ///
-    /// - An `add` whose `ref` names no `relationship` creates a resource. Each
-    ///   `lid` in its `data` is an introduction.
-    /// - An `add` or `update` whose `ref` names a `relationship` carries
-    ///   linkage in `data`. Each `lid` there is a reference.
+    /// - An operation targets a relationship when its `ref` names a
+    ///   `relationship`, or when its `href` path (ignoring any query,
+    ///   fragment or trailing `/`) ends in `/relationships/<name>`.
+    /// - An `add` that targets a relationship carries linkage in `data`. Each
+    ///   `lid` there is a reference to an existing resource.
+    /// - Any other `add` creates a resource. Each `lid` in its `data` is an
+    ///   introduction.
+    /// - An `update` that targets a relationship carries linkage in `data`.
+    ///   Each `lid` there is a reference.
     /// - Any other `update` carries the resource being updated. A `lid` in its
     ///   `data` identifies that resource and is a reference.
-    /// - A `ref` with a `lid` is always a reference.
+    /// - A `ref` with a `lid` is always a reference. The `href` itself is not
+    ///   parsed for a `lid`.
     ///
-    /// An `add` targeted only by `href` is treated as resource creation,
-    /// since the URL alone does not say whether it names a relationship.
     /// `lid`s inside a created resource's own `relationships` are not
     /// checked.
     ///
@@ -274,7 +278,8 @@ impl AtomicRequest {
             let targets_relationship = target
                 .r#ref
                 .as_ref()
-                .is_some_and(|r| r.relationship.is_some());
+                .is_some_and(|r| r.relationship.is_some())
+                || target.href.as_deref().is_some_and(href_names_relationship);
 
             match op {
                 AtomicOperation::Add { data, .. } if !targets_relationship => {
@@ -327,6 +332,15 @@ impl AtomicOperation {
             | AtomicOperation::Remove { target } => target,
         }
     }
+}
+
+/// Whether an operation `href` names a relationship: its path, ignoring any
+/// query, fragment or trailing `/`, ends in `/relationships/<name>`.
+fn href_names_relationship(href: &str) -> bool {
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    let mut segments = path.trim_end_matches('/').rsplit('/');
+    let name = segments.next().unwrap_or_default();
+    !name.is_empty() && segments.next() == Some("relationships")
 }
 
 /// Iterate over the resources inside a `PrimaryData<Resource>`, skipping `Null`.

@@ -299,6 +299,60 @@ fn relationship_add_may_link_a_lid_introduced_earlier() {
 }
 
 #[test]
+fn href_relationship_add_may_link_a_lid_introduced_earlier() {
+    // An `href` ending in `/relationships/<name>` targets a relationship, so
+    // its linkage `lid`s are references, the same as a `ref` with a
+    // `relationship`.
+    for href in [
+        "/articles/1/relationships/tags",
+        "https://example.com/api/articles/1/relationships/tags",
+        "/articles/1/relationships/tags/",
+        "/articles/1/relationships/tags?x=1",
+    ] {
+        let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+            {"op": "add", "data": {"type": "tags", "lid": "t1", "attributes": {}}},
+            {"op": "add", "href": href, "data": [{"type": "tags", "lid": "t1"}]}
+        ]}))
+        .unwrap();
+        req.validate_lid_refs()
+            .unwrap_or_else(|e| panic!("{href}: {e:?}"));
+    }
+}
+
+#[test]
+fn href_relationship_add_linking_an_unknown_lid_is_rejected() {
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "href": "/articles/1/relationships/tags",
+         "data": [{"type": "tags", "lid": "t1"}]}
+    ]}))
+    .unwrap();
+    match req.validate_lid_refs().unwrap_err() {
+        jsonapi_core::Error::InvalidAtomicOperation { index, reason } => {
+            assert_eq!(index, 0);
+            assert_eq!(
+                reason,
+                "`data` `tags`/`t1` not introduced by an earlier `add`"
+            );
+        }
+        other => panic!("expected InvalidAtomicOperation, got {other:?}"),
+    }
+}
+
+#[test]
+fn href_resource_add_still_introduces_its_lid() {
+    // An `href` that does not end in `/relationships/<name>` creates a
+    // resource, so its `lid` is an introduction and a later reference to it
+    // resolves.
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "href": "/tags", "data": {"type": "tags", "lid": "t1", "attributes": {}}},
+        {"op": "add", "href": "/articles/1/relationships/tags",
+         "data": [{"type": "tags", "lid": "t1"}]}
+    ]}))
+    .unwrap();
+    req.validate_lid_refs().unwrap();
+}
+
+#[test]
 fn relationship_add_linking_an_unknown_lid_is_rejected() {
     let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
         {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {}}},
