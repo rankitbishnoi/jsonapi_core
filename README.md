@@ -272,7 +272,7 @@ accompanies every release so each upgrade has a clear migration path.
 
 Conformance fixes that reject or correct input or output the JSON:API
 specification forbids, and fixes for panics, may ship in a minor release. Each
-is listed under *Changed* with an *Upgrading* note.
+is listed in the changelog with an *Upgrading* note.
 
 ### Changelog
 

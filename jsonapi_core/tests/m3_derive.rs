@@ -1316,3 +1316,56 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
         assert_eq!(fixture.r#match_day, "y", "key {key}");
     }
 }
+
+// Raw-identifier fields stay out of `required_attribute_names`: the
+// `Document` pre-pass checks the exact wire key, which would reject the 1.0
+// spellings. A missing key is still caught by the field's own deserializer.
+#[test]
+fn raw_identifier_fields_are_not_in_required_attribute_names() {
+    assert_eq!(Game::type_info().required_attribute_names, &[] as &[&str]);
+    assert_eq!(
+        Fixture::type_info().required_attribute_names,
+        &[] as &[&str]
+    );
+}
+
+#[test]
+fn raw_identifier_old_spelling_deserializes_through_document() {
+    for body in [
+        &br#"{"data":{"type":"games","id":"1","attributes":{"r#match":"x"}}}"#[..],
+        &br#"{"data":{"type":"games","id":"1","attributes":{"match":"x"}}}"#[..],
+    ] {
+        let doc = Document::<Game>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(game),
+                ..
+            } => assert_eq!(game.r#match, "x"),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+
+    for body in [
+        &br#"{"data":{"type":"fixtures","id":"1","attributes":{"rMatchDay":"y"}}}"#[..],
+        &br#"{"data":{"type":"fixtures","id":"1","attributes":{"matchDay":"y"}}}"#[..],
+    ] {
+        let doc = Document::<Fixture>::from_slice(body).unwrap();
+        match doc {
+            Document::Data {
+                data: PrimaryData::Single(fixture),
+                ..
+            } => assert_eq!(fixture.r#match_day, "y"),
+            other => panic!("expected single resource, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn raw_identifier_missing_through_document_still_errors() {
+    let err =
+        Document::<Game>::from_slice(br#"{"data":{"type":"games","id":"1","attributes":{}}}"#)
+            .unwrap_err();
+    // serde's `missing_field`, not the 422 `MissingAttribute` pre-pass.
+    assert!(matches!(err, jsonapi_core::Error::Json(_)), "{err:?}");
+    assert!(err.to_string().contains("missing field `match`"), "{err}");
+}

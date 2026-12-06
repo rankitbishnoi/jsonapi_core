@@ -72,6 +72,11 @@ pub struct ParsedField {
     /// Such fields carry presence (absent / null / set) and are therefore never
     /// treated as required.
     pub is_field: bool,
+    /// Whether the field is a raw identifier without `rename`, so core 1.0
+    /// spellings (`r#match`, `rMatchDay`) are accepted as aliases. Such fields
+    /// are left out of `required_attribute_names`, because the `Document`
+    /// pre-pass checks the exact wire key and would reject those spellings.
+    pub has_legacy_raw_name: bool,
     pub rel_target_type: Option<String>,
 }
 
@@ -215,6 +220,7 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             })?;
         }
 
+        let has_legacy_raw_name = rename.is_none() && ident.to_string().starts_with("r#");
         let (wire_name, aliases) = match &kind {
             FieldKind::Attribute | FieldKind::Relationship => {
                 if let Some(ref renamed) = rename {
@@ -256,6 +262,7 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             is_option,
             is_vec,
             is_field,
+            has_legacy_raw_name,
             rel_target_type,
         });
     }

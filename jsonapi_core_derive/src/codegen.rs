@@ -167,10 +167,17 @@ fn gen_resource_object(
     // attribute fields that are neither Option, Vec, nor a `Field<T>` tri-state.
     // A `Field<T>` carries presence (absent/null/set), so a PATCH may legitimately
     // omit it — it must never trigger the `MissingAttribute` (422) pre-pass.
+    // A raw-identifier field is left out too: the pre-pass checks the exact
+    // wire key and would reject the core 1.0 spellings it still accepts. Its
+    // own deserializer still reports a missing key.
     let required_attr_strs: Vec<&str> = fields
         .iter()
         .filter(|f| {
-            matches!(f.kind, FieldKind::Attribute) && !f.is_option && !f.is_vec && !f.is_field
+            matches!(f.kind, FieldKind::Attribute)
+                && !f.is_option
+                && !f.is_vec
+                && !f.is_field
+                && !f.has_legacy_raw_name
         })
         .filter_map(|f| f.wire_name.as_deref())
         .collect();

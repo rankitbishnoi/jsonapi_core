@@ -85,7 +85,13 @@ The http 0.5 Upgrading list repeats the 406 note on purpose, for http users.
 - Raw-identifier fields now serialize without `r#` (`"match"`, not
   `"r#match"`; under `case = ".."`, `matchDay`, not `rMatchDay`). Clients that
   read the old key must switch to the new one. Bodies that still send the old
-  key deserialize as before.
+  key deserialize as before, including through `Document::from_slice` and the
+  `jsonapi_http` / `jsonapi_axum` extractors. To allow that, a raw-identifier
+  field is no longer listed in `TypeInfo::required_attribute_names`, so a body
+  that omits it fails with a deserialization error (`Error::Json`, 400) rather
+  than `Error::MissingAttribute` (422). Do not name an attribute `r#type` or
+  `r#id`: it would serialize as an attribute called `type` or `id`, which
+  JSON:API forbids (1.0's `r#type` was invalid too). Use `rename`.
 - `validate_lid_refs` rejects a `ref` whose `type` does not match the `add`
   that introduced its `lid`. Send the same `type` in the `ref` as in the
   `add`.
@@ -310,7 +316,8 @@ Changes for http `0.5.0`.
   `jsonapi_http = "0.5"`) and `jsonapi_core = "1.1"`. A `"0.4"` requirement
   does not match `0.5.0`, so `cargo update` alone will not move you. An
   existing `jsonapi_core = "1"` requirement already accepts core `1.1.0`, so a
-  `cargo update` brings in its `406` change (below) even on http 0.4.
+  `cargo update` brings in its `406` and raw-identifier changes (see
+  Upgrading from core 1.0) even on http 0.4.
 - Replace a bare `ContentTypeLayer` value with `ContentTypeLayer::new()` (or
   `ContentTypeLayer::default()`).
 - Requests with an unknown all-lowercase query parameter (for example

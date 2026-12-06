@@ -73,6 +73,15 @@ the wire as `match`, and `r#match_day` under `case = "camelCase"` as `matchDay`.
 (`r#match`, or its case conversion such as `rMatchDay`); deserialization still
 accepts those keys, so payloads written by 1.0 stay readable.
 
+So that `Document::from_slice` accepts those keys too, a raw-identifier field
+(without `rename`) is left out of `required_attribute_names`. A body that omits
+it still fails, with serde's `missing field` error (`Error::Json`) instead of
+`Error::MissingAttribute`.
+
+Don't name an attribute `r#type` or `r#id`: it would go on the wire as an
+attribute called `type` or `id`, which JSON:API forbids. Use
+`#[jsonapi(rename = "...")]` instead.
+
 ## Compile-time errors
 
 The macro emits a compile error when:
