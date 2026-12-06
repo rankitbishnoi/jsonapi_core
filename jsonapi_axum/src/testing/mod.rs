@@ -43,6 +43,10 @@ use tower::ServiceExt;
 
 use jsonapi_http::JSON_API_MEDIA_TYPE;
 
+pub mod conformance;
+
+pub use conformance::{Check, ConformanceCheck, ConformanceReport};
+
 /// Builder for an `axum` request with JSON:API defaults. Start from a method
 /// constructor ([`get`](Self::get) / [`post`](Self::post) / [`patch`](Self::patch)
 /// / [`delete`](Self::delete)), set body/headers, then [`build`](Self::build).
@@ -231,8 +235,10 @@ impl JsonApiTestResponse {
         self
     }
 
-    /// Assert the response `Content-Type` is `application/vnd.api+json`
-    /// (ignoring any `ext`/`profile` parameters).
+    /// Assert the response `Content-Type` is `application/vnd.api+json`: the
+    /// media-type essence must match exactly (case-insensitively), and any
+    /// `ext`/`profile` parameters are ignored. `application/vnd.api+jsonx`
+    /// fails.
     pub fn assert_json_api_content_type(self) -> Self {
         let content_type = self
             .headers
@@ -240,7 +246,7 @@ impl JsonApiTestResponse {
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
         assert!(
-            content_type.starts_with(JSON_API_MEDIA_TYPE),
+            is_json_api_media_type(content_type),
             "expected `Content-Type` {JSON_API_MEDIA_TYPE}, got {content_type:?}"
         );
         self
@@ -295,6 +301,91 @@ impl JsonApiTestResponse {
         self
     }
 
+    /// Assert `data` is a single resource object with this `type` and `id`.
+    pub fn assert_resource(self, type_: &str, id: &str) -> Self {
+        let data = self.data();
+        assert!(
+            data.is_object() && has_identity(data, type_, id),
+            "expected `data` to be resource {type_}/{id}, got {data}"
+        );
+        self
+    }
+
+    /// Assert `data` is an array of exactly `n` members.
+    pub fn assert_collection_len(self, n: usize) -> Self {
+        let data = self.data();
+        assert!(
+            data.as_array().is_some_and(|members| members.len() == n),
+            "expected `data` to be an array of length {n}, got {data}"
+        );
+        self
+    }
+
+    /// Assert `data` is an array containing a resource with this `type` and `id`.
+    pub fn assert_contains_resource(self, type_: &str, id: &str) -> Self {
+        let data = self.data();
+        assert!(
+            data.as_array()
+                .is_some_and(|members| members.iter().any(|m| has_identity(m, type_, id))),
+            "expected `data` to contain resource {type_}/{id}, got {data}"
+        );
+        self
+    }
+
+    /// Assert the top-level `included` array contains a resource with this
+    /// `type` and `id`.
+    pub fn assert_included(self, type_: &str, id: &str) -> Self {
+        let included = self.json().get("included");
+        assert!(
+            included
+                .and_then(Value::as_array)
+                .is_some_and(|members| members.iter().any(|m| has_identity(m, type_, id))),
+            "expected `included` to contain resource {type_}/{id}, got {included:?}"
+        );
+        self
+    }
+
+    /// Assert the document has a top-level link `name` (a string or a link
+    /// object). A JSON `null` value means "no link" and fails.
+    pub fn assert_link(self, name: &str) -> Self {
+        let links = self.json().get("links");
+        assert!(
+            links
+                .and_then(|links| links.get(name))
+                .is_some_and(|link| !link.is_null()),
+            "expected top-level link `{name}`, got links {links:?}"
+        );
+        self
+    }
+
+    /// Assert top-level link `name` points at `href`, whether it is serialized
+    /// as a string or as an object with an `href` member.
+    pub fn assert_link_eq(self, name: &str, href: &str) -> Self {
+        let link = self.json().get("links").and_then(|links| links.get(name));
+        let got = link.and_then(|link| link.as_str().or_else(|| link.get("href")?.as_str()));
+        assert_eq!(
+            got,
+            Some(href),
+            "expected top-level link `{name}` to be {href:?}, got {link:?}"
+        );
+        self
+    }
+
+    /// Assert any value of header `name` equals `value`.
+    pub fn assert_header(self, name: &str, value: &str) -> Self {
+        let matched = self
+            .headers
+            .get_all(name)
+            .iter()
+            .any(|candidate| candidate.to_str().is_ok_and(|got| got == value));
+        assert!(
+            matched,
+            "expected header `{name}` to have value {value:?}, got {:?}",
+            self.headers.get_all(name).iter().collect::<Vec<_>>()
+        );
+        self
+    }
+
     /// The parsed JSON body. Panics if the response had no JSON body.
     #[must_use]
     pub fn json(&self) -> &Value {
@@ -333,6 +424,20 @@ impl JsonApiTestResponse {
             .first()
             .expect("`errors` array is empty")
     }
+}
+
+/// Whether a `Content-Type` value's media-type essence (before any `;`
+/// parameters, trimmed) is `application/vnd.api+json`, ignoring case.
+fn is_json_api_media_type(content_type: &str) -> bool {
+    let essence = content_type.split(';').next().unwrap_or("").trim();
+    essence.eq_ignore_ascii_case(JSON_API_MEDIA_TYPE)
+}
+
+/// Whether a JSON value is a resource (or identifier) object with this
+/// `type` and `id`.
+fn has_identity(value: &Value, type_: &str, id: &str) -> bool {
+    value.get("type").and_then(Value::as_str) == Some(type_)
+        && value.get("id").and_then(Value::as_str) == Some(id)
 }
 
 #[cfg(test)]
@@ -389,6 +494,38 @@ mod tests {
             request.headers().get(header::CONTENT_TYPE).unwrap(),
             "text/plain"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `Content-Type`")]
+    fn json_api_content_type_assertion_rejects_lookalike_media_type() {
+        async fn lookalike() -> ([(HeaderName, &'static str); 1], &'static str) {
+            ([(header::CONTENT_TYPE, "application/vnd.api+jsonx")], "{}")
+        }
+        pollster::block_on(async {
+            Router::new()
+                .route("/x", get(lookalike))
+                .send(TestRequest::get("/x").build())
+                .await
+                .assert_json_api_content_type();
+        });
+    }
+
+    #[test]
+    fn json_api_content_type_assertion_ignores_parameters_and_case() {
+        async fn with_params() -> ([(HeaderName, &'static str); 1], &'static str) {
+            (
+                [(header::CONTENT_TYPE, "Application/VND.API+JSON ; ext=\"x\"")],
+                "{}",
+            )
+        }
+        pollster::block_on(async {
+            Router::new()
+                .route("/x", get(with_params))
+                .send(TestRequest::get("/x").build())
+                .await
+                .assert_json_api_content_type();
+        });
     }
 
     #[test]
@@ -464,5 +601,115 @@ mod tests {
                 .await
                 .assert_error_pointer("/data/attributes/body");
         });
+    }
+
+    fn response(body: Value) -> JsonApiTestResponse {
+        JsonApiTestResponse {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: Some(body),
+        }
+    }
+
+    fn doc() -> JsonApiTestResponse {
+        let mut r = response(json!({
+            "data": [
+                {"type": "articles", "id": "1"},
+                {"type": "articles", "id": "2"}
+            ],
+            "included": [{"type": "people", "id": "9"}],
+            "links": {
+                "self": "/articles",
+                "next": {"href": "/articles?page=2"}
+            }
+        }));
+        r.headers.append("x-tag", HeaderValue::from_static("alpha"));
+        r.headers.append("x-tag", HeaderValue::from_static("beta"));
+        r
+    }
+
+    #[test]
+    fn assert_resource_passes_on_matching_identity() {
+        response(json!({"data": {"type": "articles", "id": "1"}})).assert_resource("articles", "1");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to be resource articles/2")]
+    fn assert_resource_panics_on_mismatch() {
+        response(json!({"data": {"type": "articles", "id": "1"}})).assert_resource("articles", "2");
+    }
+
+    #[test]
+    fn assert_collection_len_passes_on_matching_length() {
+        doc().assert_collection_len(2);
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to be an array of length 3")]
+    fn assert_collection_len_panics_on_mismatch() {
+        doc().assert_collection_len(3);
+    }
+
+    #[test]
+    fn assert_contains_resource_passes_when_present() {
+        doc().assert_contains_resource("articles", "2");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `data` to contain resource articles/3")]
+    fn assert_contains_resource_panics_when_absent() {
+        doc().assert_contains_resource("articles", "3");
+    }
+
+    #[test]
+    fn assert_included_passes_when_present() {
+        doc().assert_included("people", "9");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `included` to contain resource people/1")]
+    fn assert_included_panics_when_absent() {
+        doc().assert_included("people", "1");
+    }
+
+    #[test]
+    fn assert_link_accepts_string_and_href_object() {
+        doc().assert_link("self").assert_link("next");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `null_link`")]
+    fn assert_link_panics_when_null() {
+        response(json!({"links": {"null_link": null}})).assert_link("null_link");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `prev`")]
+    fn assert_link_panics_when_absent() {
+        doc().assert_link("prev");
+    }
+
+    #[test]
+    fn assert_link_eq_accepts_string_and_href_object() {
+        doc()
+            .assert_link_eq("self", "/articles")
+            .assert_link_eq("next", "/articles?page=2");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected top-level link `self` to be \"/other\"")]
+    fn assert_link_eq_panics_on_mismatch() {
+        doc().assert_link_eq("self", "/other");
+    }
+
+    #[test]
+    fn assert_header_matches_any_value() {
+        doc().assert_header("x-tag", "beta");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected header `x-tag` to have value \"gamma\"")]
+    fn assert_header_panics_when_no_value_matches() {
+        doc().assert_header("x-tag", "gamma");
     }
 }

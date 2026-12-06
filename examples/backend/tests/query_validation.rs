@@ -31,3 +31,16 @@ async fn known_include_paths_are_accepted() {
         res.assert_status(StatusCode::OK);
     }
 }
+
+#[tokio::test]
+async fn unknown_param_is_400() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?foo=1")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    res.assert_error(StatusCode::BAD_REQUEST);
+}

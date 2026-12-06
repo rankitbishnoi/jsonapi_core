@@ -6,7 +6,7 @@ tests. Enable it in your `[dev-dependencies]`:
 
 ```toml
 [dev-dependencies]
-jsonapi_axum = { version = "0.4", features = ["testing"] }
+jsonapi_axum = { version = "0.5", features = ["testing"] }
 ```
 
 It keeps the default build lean and pulls in `tower`'s `util` (for `oneshot`)
@@ -67,6 +67,20 @@ app().send(request).await
     .assert_error_count(2);
 ```
 
+Success-side assertions check resources, links and headers:
+
+```rust,ignore
+app().send(request).await
+    .assert_status(StatusCode::OK)
+    .assert_collection_len(2)                 // data is an array of 2
+    .assert_contains_resource("articles", "1")
+    .assert_included("people", "9")
+    .assert_link("next")                      // top-level links.next present
+    .assert_link_eq("self", "/articles?page%5Bnumber%5D=1")
+    .assert_header("vary", "Accept");
+// a single-resource response: .assert_resource("articles", "1")
+```
+
 For anything the assertions don't cover, drop to the raw accessors —
 `.json()`, `.data()`, `.errors()`, `.header(name)`, or the public
 `status` / `headers` / `body` fields (`body` is `None` for an empty or non-JSON
@@ -79,3 +93,30 @@ assert_eq!(response.header("location"), Some("/articles/1"));
 ```
 
 The helpers are async — bring your own runtime (`#[tokio::test]` here).
+
+## Conformance kit
+
+`ConformanceCheck` runs a fixed set of JSON:API probes against your router: wrong
+`Content-Type` (`415`), unacceptable `Accept` (`406`), unknown query parameter
+(`400` with `source.parameter`), malformed body (`400`), PATCH id mismatch
+(`409`), unknown route (a JSON:API `404`), JSON:API `Content-Type` on success, and
+`Vary: Accept`. Point it at a collection and a resource, give it valid create and
+patch bodies, and call `assert_passed` (or inspect the `ConformanceReport`):
+
+```rust,ignore
+use jsonapi_axum::testing::{Check, ConformanceCheck};
+use serde_json::json;
+
+#[tokio::test]
+async fn api_is_conformant() {
+    ConformanceCheck::new(app())
+        .collection("/articles")
+        .resource("/articles/{id}", "1")
+        .create_body(json!({"data": {"type": "articles", "attributes": {"title": "x"}}}))
+        .patch_body(json!({"data": {"type": "articles", "id": "1", "attributes": {"title": "y"}}}))
+        .skip(Check::VaryAccept) // opt out of a probe that does not apply
+        .run()
+        .await
+        .assert_passed();
+}
+```

@@ -43,20 +43,26 @@ pub mod validation;
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub use atomic::AtomicJsonApiResponse;
+#[cfg(feature = "sqlx")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
+pub use error::SqlxResultExt;
 pub use error::{IntoJsonApiError, JsonApiError, ResultExt};
 pub use extract::{BaseUrl, JsonApi, JsonApiQuery, JsonApiQueryValidated, NegotiatedMediaType};
 pub use normalize::{NormalizeErrorsLayer, NormalizeErrorsService, not_found};
-pub use pagination::{pagination_links, pagination_links_with_base};
+pub use pagination::{
+    CursorParams, OffsetParams, PageNumberParams, pagination_links, pagination_links_with_base,
+};
 pub use relationship::{JsonApiToMany, JsonApiToOne, RelationshipResponse};
 pub use request_id::{RequestId, RequestIdLayer, RequestIdService};
 pub use response::JsonApiResponse;
 #[cfg(feature = "validator")]
 #[cfg_attr(docsrs, doc(cfg(feature = "validator")))]
-pub use validation::from_validation_errors;
+pub use validation::{JsonApiValidated, from_validation_errors, from_validation_errors_for};
 
 // Re-export the framework-agnostic tower layers so axum users get them from one
 // place.
-pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, JsonApiLayer};
+pub use jsonapi_http::{AcceptLayer, ContentTypeLayer, ExplicitMediaType, JsonApiLayer};
+pub use jsonapi_http::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
 
 /// Re-export the fluent [`ApiError`] builder surface so handlers can construct
 /// JSON:API errors without importing `jsonapi_http` directly.

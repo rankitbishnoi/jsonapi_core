@@ -10,6 +10,7 @@
 
 mod codegen;
 mod parse;
+mod sort_key;
 mod validate;
 
 use proc_macro::TokenStream;
@@ -102,4 +103,33 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
         }
         Err(err) => err.to_compile_error().into(),
     }
+}
+
+/// Derive `jsonapi_core::SortKey` for a fieldless enum.
+///
+/// Each variant maps to a wire field name: the variant name in camelCase by
+/// default.
+///
+/// | Attribute | On | Description |
+/// |-----------|----|-------------|
+/// | `#[sort(case = "...")]` | enum | Case convention (same values as `#[jsonapi(case = ...)]`); default `"camelCase"` |
+/// | `#[sort(rename = "x")]` | variant | Replace the wire name |
+/// | `#[sort(alias = "y")]` | variant | Extra name accepted by `from_field`, not listed in `fields()`; repeatable |
+///
+/// Duplicate names (including aliases) and non-fieldless enums are compile errors.
+///
+/// ```ignore
+/// #[derive(jsonapi_core::SortKey)]
+/// enum ArticleSort {
+///     #[sort(alias = "created_at")]
+///     CreatedAt,
+///     Title,
+/// }
+/// ```
+#[proc_macro_derive(SortKey, attributes(sort))]
+pub fn derive_sort_key(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    sort_key::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

@@ -28,9 +28,12 @@ use serde::Serialize;
 use jsonapi_core::{
     ApiError, ErrorSource, JsonApiMediaType, Links, Meta, RelationshipData, ResourceIdentifier,
 };
-use jsonapi_http::{check_content_type, content_type_value};
+use jsonapi_http::{
+    ExplicitMediaType, check_content_type, content_type_value, linkage_id, linkage_ids,
+};
 
 use crate::error::JsonApiError;
+use crate::extract::check_names;
 
 /// Build a `400 Bad Request` JSON:API error for a malformed relationship body,
 /// with `source.pointer` `/data`.
@@ -51,6 +54,7 @@ where
     S: Send + Sync,
 {
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+    check_names(req.uri(), req.extensions())?;
 
     let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
         JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
@@ -92,6 +96,19 @@ where
     }
 }
 
+impl JsonApiToOne {
+    /// The linkage's server-assigned id, checked against `expected_type`.
+    ///
+    /// `null` linkage is `Ok(None)`. A different type is **409** with
+    /// `source.pointer` `/data/type`; a `lid`-only identifier is **400**.
+    ///
+    /// # Errors
+    /// A [`JsonApiError`] for a type mismatch or a `lid`-only identifier.
+    pub fn id_of(&self, expected_type: &str) -> Result<Option<String>, JsonApiError> {
+        Ok(linkage_id(self.0.as_ref(), expected_type)?)
+    }
+}
+
 /// Extractor for a **to-many** relationship endpoint payload: an array of
 /// [`ResourceIdentifier`]s (possibly empty). A `null`/object payload is rejected
 /// with `400`.
@@ -117,6 +134,20 @@ where
     }
 }
 
+impl JsonApiToMany {
+    /// The linkage's server-assigned ids, each checked against `expected_type`.
+    ///
+    /// A member of another type is **409** with `source.pointer`
+    /// `/data/{index}/type`; a `lid`-only member is **400**. An empty linkage
+    /// yields an empty `Vec`.
+    ///
+    /// # Errors
+    /// A [`JsonApiError`] for the first offending member.
+    pub fn ids_of(&self, expected_type: &str) -> Result<Vec<String>, JsonApiError> {
+        Ok(linkage_ids(&self.0, expected_type)?)
+    }
+}
+
 /// Borrowing serialization form for a relationship document.
 #[derive(Serialize)]
 struct RelationshipDocRepr<'a> {
@@ -137,6 +168,7 @@ pub struct RelationshipResponse {
     meta: Option<Meta>,
     status: StatusCode,
     media_type: JsonApiMediaType,
+    explicit_media_type: bool,
 }
 
 impl RelationshipResponse {
@@ -149,6 +181,7 @@ impl RelationshipResponse {
             meta: None,
             status: StatusCode::OK,
             media_type: JsonApiMediaType::plain(),
+            explicit_media_type: false,
         }
     }
 
@@ -179,6 +212,7 @@ impl RelationshipResponse {
     #[must_use]
     pub fn media_type(mut self, media_type: JsonApiMediaType) -> Self {
         self.media_type = media_type;
+        self.explicit_media_type = true;
         self
     }
 }
@@ -192,11 +226,15 @@ impl IntoResponse for RelationshipResponse {
         };
         let body =
             serde_json::to_vec(&repr).expect("serializing a relationship document cannot fail");
-        Response::builder()
+        let mut response = Response::builder()
             .status(self.status)
             .header(header::CONTENT_TYPE, content_type_value(&self.media_type))
             .body(Body::from(body))
-            .expect("status and content-type are valid")
+            .expect("status and content-type are valid");
+        if self.explicit_media_type {
+            response.extensions_mut().insert(ExplicitMediaType);
+        }
+        response
     }
 }
 

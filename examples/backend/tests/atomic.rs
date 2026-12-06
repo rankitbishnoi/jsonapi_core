@@ -336,3 +336,22 @@ async fn atomic_article_with_unresolved_author_lid_is_422_with_pointer() {
         "/data/relationships/author/data/lid"
     );
 }
+
+#[tokio::test]
+async fn atomic_add_article_with_unknown_author_is_404() {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::post("/operations")
+            .header(header::CONTENT_TYPE, ATOMIC_CT)
+            .header(header::ACCEPT, ATOMIC_CT)
+            .body_json(&json!({ "atomic:operations": [
+                { "op": "add", "data": { "type": "articles",
+                    "attributes": { "title": "Orphan", "body": "No such author" },
+                    "relationships": { "author": { "data": { "type": "authors", "id": "no-such-author" } } } } }
+            ] }))
+            .build(),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .assert_error(404);
+}

@@ -47,6 +47,27 @@ impl CursorPage {
             before: query.page.get("before").cloned(),
         })
     }
+
+    /// Clamp `size` into `1..=max_size`, substituting `default_size` when
+    /// absent, and return a copy with `size` set. Cursors are carried through.
+    ///
+    /// Uses the same clamping as [`OffsetPage::resolve`] and
+    /// [`PageNumberPage::resolve`], closing the unbounded-`page[size]` footgun.
+    ///
+    /// ```
+    /// # use jsonapi_core::CursorPage;
+    /// let mut page = CursorPage::default();
+    /// page.size = Some(1_000);
+    /// assert_eq!(page.resolve(20, 100).size, Some(100));
+    /// ```
+    #[must_use]
+    pub fn resolve(&self, default_size: u64, max_size: u64) -> CursorPage {
+        CursorPage {
+            size: Some(clamp_limit(self.size.unwrap_or(default_size), max_size)),
+            after: self.after.clone(),
+            before: self.before.clone(),
+        }
+    }
 }
 
 /// Builds `first`/`prev`/`next`/`last` pagination [`Link`]s for a cursor-paginated
@@ -676,6 +697,21 @@ mod tests {
         .resolve(20, 100);
         // limit capped to 100; number = floor(50/100)+1 = 1.
         assert_eq!((w.number, w.offset, w.limit), (1, 50, 100));
+    }
+
+    #[test]
+    fn cursor_resolve_clamps_size() {
+        let page = |size| CursorPage {
+            size,
+            after: Some("a".into()),
+            before: None,
+        };
+        assert_eq!(page(Some(0)).resolve(20, 100).size, Some(1));
+        assert_eq!(page(None).resolve(20, 100).size, Some(20));
+        assert_eq!(page(Some(500)).resolve(20, 100).size, Some(100));
+        assert_eq!(page(Some(7)).resolve(20, 100).size, Some(7));
+        // Cursors are carried through unchanged.
+        assert_eq!(page(None).resolve(20, 100).after.as_deref(), Some("a"));
     }
 
     #[test]

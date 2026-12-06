@@ -18,16 +18,20 @@ can back adapters for other frameworks.
 | `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` in state. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
 | `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
-| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router. |
+| `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept` (the two that negotiate `Accept`), allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
+| `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
+| `JsonApiValidated<T>` | `JsonApi<T>` plus `validator::Validate`, aggregated into one `422` (feature `validator`). |
+| `JsonApiToOne` / `JsonApiToMany` | Relationship-endpoint extractors; `id_of` / `ids_of` check the linkage `type` (409 on mismatch). |
+| `testing::ConformanceCheck` | One-call JSON:API conformance probes against a `Router` (feature `testing`). |
 
 ## Install
 
 ```toml
 [dependencies]
-jsonapi_axum = "0.4"
+jsonapi_axum = "0.5"
 # Required to derive JsonApi on your resource types (the derive macro expands to
 # ::jsonapi_core paths, so the crate must be a direct dependency):
-jsonapi_core = "1"
+jsonapi_core = "1.1"
 axum = "0.8"
 ```
 
@@ -87,6 +91,39 @@ extensions. A handler that wants the response `Content-Type` to carry negotiated
 `ext`/`profile` reads it (e.g. `axum::Extension<JsonApiMediaType>`) and passes it to
 `JsonApiResponse::media_type` — a responder's `IntoResponse` cannot see the request, so it
 cannot apply it automatically.
+
+`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response (`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the negotiated
+`profile` onto the response `Content-Type` is opt in (`.stamp_negotiated_profiles()`);
+enable it only when every route under the layer applies the profiles it advertises,
+because non-explicit responses (including error documents) are stamped too.
+
+## Query parameters
+
+Every JSON:API extractor rejects an unknown all-lowercase query parameter with a `400`
+(`source.parameter`), as the spec requires. Allow custom names with
+`allow_query_params(["q"])` on any of the three guard layers (`JsonApiLayer`,
+`ContentTypeLayer`, `AcceptLayer`); in a handler without an extractor, call
+`jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
+than `a`-`z` (`fooBar`, `foo_bar`) pass through.
+
+Each layer merges its list into any allowlist already on the request, so an outer
+`axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` or a route-level
+layer also works. The layers do not reject unknown parameters themselves unless you opt
+in with `.reject_unknown_query_params()`, which covers every route under the layer; with
+that on, list a name allowed by an inner layer on the enforcing layer too.
+
+## Pagination extractors
+
+```rust,ignore
+async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
+    let window = page.window(); // number, limit, offset — clamped to 1..=50
+    let (rows, total) = store.page(window.offset, window.limit).await;
+    JsonApiResponse::new(DocumentBuilder::collection(rows).links(page.links(Some(total))).build())
+}
+```
+
+`OffsetParams` is the same for `page[offset]` / `page[limit]`; `CursorParams` exposes
+`page()` / `size()` and `links(next, prev)`.
 
 ## Validating includes
 
@@ -246,15 +283,15 @@ A handler can read the resolved id with the `RequestId` extractor.
 
 | Feature | Effect |
 |---|---|
-| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`. |
+| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`; also `JsonApiValidated<T>`. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, else `500`. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |
 | `testing` | In-process test utilities (`jsonapi_axum::testing`) — request builder, `Router::send`, fluent response assertions. |
 
 ```toml
-jsonapi_axum = { version = "0.4", features = ["validator", "anyhow", "sqlx", "uuid"] }
+jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx", "uuid"] }
 ```
 
 ## Testing
@@ -264,7 +301,7 @@ Enable the `testing` feature in your `[dev-dependencies]` for in-process helpers
 
 ```toml
 [dev-dependencies]
-jsonapi_axum = { version = "0.4", features = ["testing"] }
+jsonapi_axum = { version = "0.5", features = ["testing"] }
 ```
 
 ```rust,ignore
@@ -280,6 +317,12 @@ async fn create_rejects_blank_title() {
         .assert_error_pointer("/data/attributes/title");
 }
 ```
+
+Beyond errors there are `assert_resource`, `assert_collection_len`, `assert_contains_resource`,
+`assert_included`, `assert_link` / `assert_link_eq` and `assert_header`.
+`ConformanceCheck::new(app).collection("/articles").resource("/articles/{id}", "1")
+.create_body(..).patch_body(..).run().await.assert_passed()` probes content negotiation,
+unknown query parameters, malformed bodies, id mismatches and `Vary: Accept` in one call.
 
 Helpers are async (bring your own runtime); drop to `.json()` / `.data()` / `.errors()` for
 anything the `assert_*` set doesn't cover. `raw_body(..)` plus an explicit `Content-Type`

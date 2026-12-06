@@ -1,6 +1,6 @@
 [package]
 name = "jsonapi_axum"
-version = "0.4.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ readme = "README.md"
 # default-features = false — only the extractor/responder traits are needed here;
 # the server runtime (tokio/http1) is a dev-dependency concern for the example.
 [dependencies]
-jsonapi_core = { path = "../jsonapi_core", version = "1" }
-jsonapi_http = { path = "../jsonapi_http", version = "0.4" }
-axum = { version = "0.8", default-features = false }
+jsonapi_core = { path = "../jsonapi_core", version = "1.1" }
+jsonapi_http = { path = "../jsonapi_http", version = "0.5" }
+axum = { version = "0.8", default-features = false, features = ["original-uri"] }
 http = "1"
 bytes = "1"
 # `derive` powers the relationship-document responder's serialization repr (G6).
@@ -49,7 +49,8 @@ uuid = { version = "1", optional = true, default-features = false, features = ["
 validator = ["dep:validator"]
 # `From<anyhow::Error> for JsonApiError` = 500 (G12).
 anyhow = ["dep:anyhow"]
-# `From<sqlx::Error> for JsonApiError`: RowNotFound → 404, else 500 (G12).
+# `From<sqlx::Error> for JsonApiError`: unique/FK → 409, not-null/check → 422, RowNotFound → 404, else 500;
+# `SqlxResultExt::fk_as_not_found` maps FK → 404 for create/update handlers (G12).
 sqlx = ["dep:sqlx"]
 # Include the raw error text in an `internal` 500's `detail`. Off by default so
 # internal messages never leak to clients; enable only for local debugging.
@@ -75,8 +76,19 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 # and propagate an `x-request-id` (the recommended pairing).
 tower-http = { version = "0.6", features = ["request-id"] }
 
+# `#[derive(Validate)]` for the `JsonApiValidated` tests.
+validator = { version = "0.20", features = ["derive"] }
+
+[[test]]
+name = "validated"
+required-features = ["validator"]
+
 [lints]
 workspace = true
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "conformance"
+required-features = ["testing"]

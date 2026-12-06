@@ -471,7 +471,7 @@ pub use links::{
 };
 pub use media_type::{JsonApiMediaType, negotiate_accept, validate_content_type};
 pub use model::{
-    ApiError, Document, ErrorLinks, ErrorSource, HasLinks, HasMeta, Hreflang, Identity,
+    ApiError, Document, ErrorLinks, ErrorSource, FieldKind, HasLinks, HasMeta, Hreflang, Identity,
     JsonApiObject, Link, LinkObject, Links, Meta, PrimaryData, Relationship, RelationshipData,
     Resource, ResourceIdentifier, ResourceObject, ResourceRelationship, ResourceType,
 };
@@ -479,7 +479,7 @@ pub use pagination::{
     CURSOR_PAGINATION_PROFILE, CursorLinks, CursorPage, OffsetPage, PageNumberPage, PageStrategy,
     PageWindow, PaginationLinks,
 };
-pub use query::{Query, QueryBuilder, SortField};
+pub use query::{Query, QueryBuilder, SortDir, SortField, SortKey};
 pub use registry::{Registry, ResolveConfig};
 pub use type_registry::{TypeInfo, TypeRegistry};
 pub use validation::{MemberNameKind, validate_member_name};
@@ -493,7 +493,7 @@ pub use atomic::{
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use jsonapi_core_derive::JsonApi;
+pub use jsonapi_core_derive::{JsonApi, SortKey};
 
 #[doc(hidden)]
 pub mod __private {

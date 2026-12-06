@@ -1,0 +1,116 @@
+//! Implementation of `#[derive(SortKey)]`.
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::ext::IdentExt;
+use syn::{Data, DeriveInput, Fields, LitStr};
+
+use crate::parse::CaseKind;
+
+struct Variant {
+    ident: syn::Ident,
+    name: String,
+    aliases: Vec<String>,
+}
+
+pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
+    let Data::Enum(data) = &input.data else {
+        return Err(syn::Error::new(
+            input.ident.span(),
+            "SortKey can only be derived for fieldless enums",
+        ));
+    };
+
+    let case = parse_case(input)?;
+    let mut variants = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    for v in &data.variants {
+        if !matches!(v.fields, Fields::Unit) {
+            return Err(syn::Error::new_spanned(
+                v,
+                "SortKey can only be derived for fieldless enums",
+            ));
+        }
+        let mut rename: Option<String> = None;
+        let mut aliases = Vec::new();
+        for attr in &v.attrs {
+            if !attr.path().is_ident("sort") {
+                continue;
+            }
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("rename") {
+                    let value: LitStr = meta.value()?.parse()?;
+                    rename = Some(value.value());
+                    Ok(())
+                } else if meta.path.is_ident("alias") {
+                    let value: LitStr = meta.value()?.parse()?;
+                    aliases.push((value.value(), value.span()));
+                    Ok(())
+                } else {
+                    Err(meta.error("expected `rename` or `alias`"))
+                }
+            })?;
+        }
+        let name = rename.unwrap_or_else(|| case.convert(&v.ident.unraw().to_string()));
+        let mut all = vec![(name.clone(), v.ident.span())];
+        all.extend(aliases.iter().cloned());
+        for (n, span) in all {
+            if seen.contains(&n) {
+                return Err(syn::Error::new(
+                    span,
+                    format!("duplicate sort field name \"{n}\""),
+                ));
+            }
+            seen.push(n);
+        }
+        variants.push(Variant {
+            ident: v.ident.clone(),
+            name,
+            aliases: aliases.into_iter().map(|(a, _)| a).collect(),
+        });
+    }
+
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let arms = variants.iter().map(|v| {
+        let id = &v.ident;
+        let names = std::iter::once(&v.name).chain(v.aliases.iter());
+        quote! { #(#names)|* => ::core::option::Option::Some(Self::#id), }
+    });
+    let names = variants.iter().map(|v| &v.name);
+
+    Ok(quote! {
+        impl #impl_generics ::jsonapi_core::SortKey for #ident #ty_generics #where_clause {
+            fn from_field(name: &str) -> ::core::option::Option<Self> {
+                match name {
+                    #(#arms)*
+                    _ => ::core::option::Option::None,
+                }
+            }
+
+            fn fields() -> &'static [&'static str] {
+                &[#(#names),*]
+            }
+        }
+    })
+}
+
+fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
+    let mut case = CaseKind::CamelCase;
+    for attr in &input.attrs {
+        if !attr.path().is_ident("sort") {
+            continue;
+        }
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("case") {
+                let value: LitStr = meta.value()?.parse()?;
+                case = CaseKind::from_str(&value.value(), value.span())?;
+                Ok(())
+            } else {
+                Err(meta.error("expected `case`"))
+            }
+        })?;
+    }
+    Ok(case)
+}

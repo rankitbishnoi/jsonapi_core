@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use http::{HeaderValue, StatusCode, header};
 
 use jsonapi_core::{ATOMIC_EXT_URI, AtomicResponse, JsonApiMediaType};
+use jsonapi_http::ExplicitMediaType;
 
 use crate::error::JsonApiError;
 
@@ -44,6 +45,8 @@ impl IntoResponse for AtomicJsonApiResponse {
         if let Ok(value) = HeaderValue::from_str(&content_type) {
             response.headers_mut().insert(header::CONTENT_TYPE, value);
         }
+        // The atomic content type is always explicit; never restamp it.
+        response.extensions_mut().insert(ExplicitMediaType);
         response
     }
 }

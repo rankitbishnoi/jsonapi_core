@@ -88,3 +88,32 @@ params — across every generated link (`first` / `prev` / `next` / `last` /
 `self`), so a client walking the pages keeps the rest of its query intact. The
 pagination math itself is delegated to `jsonapi_core`'s pagination support (see
 [Cursor Pagination](./pagination.md)).
+
+## Pagination extractors
+
+`PageNumberParams`, `OffsetParams` and `CursorParams` parse the matching
+`page[...]` parameters, apply a per-route default and maximum page size as const
+generics (`<DEFAULT, MAX>`, default `<20, 100>`), and build the links. A size of
+`0` clamps to `1`; a non-integer `page[number]` / `page[size]` is a `400` naming
+the parameter. Like the other extractors they reject unknown lowercase query
+parameters.
+
+```rust,ignore
+use jsonapi_axum::PageNumberParams;
+
+// Default 25 per page, never more than 50.
+async fn list(page: PageNumberParams<25, 50>) -> JsonApiResponse<Article> {
+    let window = page.window();            // PageWindow: number, limit, offset
+    let (rows, total) = store.page(window.offset, window.limit).await;
+    let doc = DocumentBuilder::collection(rows)
+        .links(page.links(Some(total)))    // or links_with_base("https://api.example.com", ..)
+        .build();
+    JsonApiResponse::new(doc)
+}
+```
+
+`OffsetParams` (`page[offset]` / `page[limit]`) has the same `window` / `links` /
+`links_with_base` methods. `CursorParams` exposes `page()` (the parsed
+`CursorPage`) and `size()`, and builds links from the cursors you computed:
+`links(next, prev)` / `links_with_base(base, next, prev)`. It is stateless and
+does not set the cursor-profile media type; your handler does.

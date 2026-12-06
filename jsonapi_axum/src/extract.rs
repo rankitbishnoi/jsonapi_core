@@ -11,15 +11,72 @@ use std::sync::Arc;
 use axum::extract::{FromRef, FromRequest, FromRequestParts, Request};
 use bytes::Bytes;
 use http::request::Parts;
+use http::{Extensions, Uri};
 use serde::de::DeserializeOwned;
 
 use jsonapi_core::{Document, JsonApiMediaType, PrimaryData, Query, ResourceObject, TypeRegistry};
 use jsonapi_http::{
-    ClientIdPolicy, check_client_id, check_content_type, check_id_matches, deserialize_body,
-    parse_query,
+    AllowedQueryParams, ClientIdPolicy, QueryNamesChecked, check_client_id, check_content_type,
+    check_id_matches, check_query_param_names, deserialize_body, parse_query,
 };
 
 use crate::error::JsonApiError;
+
+/// Reject unknown all-lowercase query parameters, unless an enforcing guard
+/// layer or an earlier extractor already checked this exact query string (a
+/// [`QueryNamesChecked`] marker that covers `uri`). The allowlist comes from
+/// the [`AllowedQueryParams`] extension the guard layers merge their
+/// `allow_query_params` lists into (empty when none), so only the
+/// specification's own families and those names pass.
+///
+/// Returns whether the check actually ran (`false` when a marker covered it).
+pub(crate) fn check_names(uri: &Uri, ext: &Extensions) -> Result<bool, JsonApiError> {
+    if ext
+        .get::<QueryNamesChecked>()
+        .is_some_and(|marker| marker.covers(uri))
+    {
+        return Ok(false);
+    }
+    let allowed: Vec<&str> = ext
+        .get::<AllowedQueryParams>()
+        .map(|allowed| allowed.0.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    check_query_param_names(uri, &allowed).map_err(|err| JsonApiError::from_core(&err))?;
+    Ok(true)
+}
+
+/// A [`Query`] parsed earlier in this request, cached in the request
+/// extensions so later extractors reuse it instead of parsing again. It carries
+/// the raw query string it was parsed from, so a cache entry is only reused
+/// while the request URI still has that exact query.
+#[derive(Clone, Debug)]
+pub(crate) struct ParsedQuery {
+    pub(crate) raw: Option<String>,
+    pub(crate) query: Arc<Query>,
+}
+
+/// Check the query parameter names and parse the query, at most once per
+/// request: the parsed [`Query`] is cached in the request extensions and reused
+/// by later query extractors while the URI's query string is unchanged.
+pub(crate) fn parsed_query(parts: &mut Parts) -> Result<Arc<Query>, JsonApiError> {
+    if let Some(cached) = parts.extensions.get::<ParsedQuery>()
+        && cached.raw.as_deref() == parts.uri.query()
+    {
+        return Ok(Arc::clone(&cached.query));
+    }
+    if check_names(&parts.uri, &parts.extensions)? {
+        // Later extractors on this request skip the name check.
+        parts
+            .extensions
+            .insert(QueryNamesChecked::for_uri(&parts.uri));
+    }
+    let query = Arc::new(parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?);
+    parts.extensions.insert(ParsedQuery {
+        raw: parts.uri.query().map(str::to_owned),
+        query: Arc::clone(&query),
+    });
+    Ok(query)
+}
 
 /// The response media type negotiated by [`AcceptLayer`](crate::AcceptLayer),
 /// read back out of the request extensions where the layer stored it.
@@ -81,7 +138,10 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        // Content-Type first, so a wrong media type is 415 even with an
+        // unknown query parameter (the guard layers use the same order).
         check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+        check_names(req.uri(), req.extensions())?;
 
         let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
             // Mirror axum's own status for the rejection rather than hardcoding
@@ -188,8 +248,8 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
-        Ok(JsonApiQuery(query))
+        let query = parsed_query(parts)?;
+        Ok(JsonApiQuery(Query::clone(&query)))
     }
 }
 
@@ -212,7 +272,7 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let query = parse_query(&parts.uri).map_err(|err| JsonApiError::from_core(&err))?;
+        let query = parsed_query(parts)?;
 
         let registry = Arc::<TypeRegistry>::from_ref(state);
         let root = T::type_info().type_name;
@@ -222,7 +282,7 @@ where
             .map_err(|err| JsonApiError::from_core(&err))?;
 
         Ok(JsonApiQueryValidated {
-            query,
+            query: Query::clone(&query),
             _marker: PhantomData,
         })
     }
@@ -427,6 +487,146 @@ mod tests {
                 .unwrap();
             let response = router.oneshot(request).await.unwrap();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        });
+    }
+
+    #[test]
+    fn query_extractor_reuses_query_parsed_earlier_in_the_request() {
+        pollster::block_on(async {
+            // A query already parsed by an earlier extractor is reused, not
+            // re-parsed from the URI.
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=from-uri")
+                .body(())
+                .unwrap()
+                .into_parts();
+            let cached = parse_query(&"/articles?sort=cached".parse().unwrap()).unwrap();
+            parts.extensions.insert(ParsedQuery {
+                raw: Some("sort=from-uri".to_owned()),
+                query: Arc::new(cached),
+            });
+            let JsonApiQuery(query) = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            assert_eq!(query.sort[0].field, "cached");
+        });
+    }
+
+    #[test]
+    fn stale_cached_query_is_reparsed_and_name_checked() {
+        pollster::block_on(async {
+            // The cache was filled for a different query string (for example a
+            // middleware rewrote the URI): the current query wins and its
+            // names are checked again.
+            let stale = ParsedQuery {
+                raw: Some("sort=old".to_owned()),
+                query: Arc::new(parse_query(&"/articles?sort=old".parse().unwrap()).unwrap()),
+            };
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=new")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts.extensions.insert(stale.clone());
+            let JsonApiQuery(query) = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            assert_eq!(query.sort[0].field, "new");
+
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?bogus=1")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts.extensions.insert(stale);
+            let err = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                axum::response::IntoResponse::into_response(err).status(),
+                StatusCode::BAD_REQUEST
+            );
+        });
+    }
+
+    #[test]
+    fn marker_for_another_query_does_not_skip_the_name_check() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?bogus=1")
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts
+                .extensions
+                .insert(QueryNamesChecked::new(Some("sort=x")));
+            let err = JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                axum::response::IntoResponse::into_response(err).status(),
+                StatusCode::BAD_REQUEST
+            );
+        });
+    }
+
+    #[test]
+    fn first_query_extractor_records_the_checked_query() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=title")
+                .body(())
+                .unwrap()
+                .into_parts();
+            JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            let marker = parts.extensions.get::<QueryNamesChecked>().unwrap();
+            assert_eq!(marker.raw_query(), Some("sort=title"));
+        });
+    }
+
+    #[test]
+    fn query_extractor_caches_parsed_query_in_extensions() {
+        pollster::block_on(async {
+            let (mut parts, ()) = Request::builder()
+                .uri("/articles?sort=title")
+                .body(())
+                .unwrap()
+                .into_parts();
+            JsonApiQuery::from_request_parts(&mut parts, &())
+                .await
+                .unwrap();
+            let cached = parts.extensions.get::<ParsedQuery>().unwrap();
+            assert_eq!(cached.raw.as_deref(), Some("sort=title"));
+            assert_eq!(cached.query.sort[0].field, "title");
+        });
+    }
+
+    #[test]
+    fn validated_query_and_pagination_extractors_both_see_the_query() {
+        pollster::block_on(async {
+            async fn list(
+                q: JsonApiQueryValidated<Article>,
+                page: crate::PageNumberParams<5, 50>,
+            ) -> String {
+                format!(
+                    "include={} number={} limit={}",
+                    q.query.include.join(","),
+                    page.window().number,
+                    page.window().limit
+                )
+            }
+            let router = Router::new()
+                .route("/articles", get(list))
+                .with_state(registry());
+            let request = Request::builder()
+                .uri("/articles?include=author&page[number]=3&page[size]=7")
+                .body(Body::empty())
+                .unwrap();
+            let response = router.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(body_text(response).await, "include=author number=3 limit=7");
         });
     }
 

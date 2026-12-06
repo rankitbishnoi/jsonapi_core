@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use axum::http::StatusCode;
-use jsonapi_axum::{ApiErrorExt, JsonApiError, with_status};
+use jsonapi_axum::{ApiErrorExt, JsonApiError, SqlxResultExt, with_status};
 use jsonapi_core::atomic::OperationRef;
 use jsonapi_core::{Identity, PrimaryData, RelationshipData, Resource, ResourceIdentifier};
 use serde_json::Value;
@@ -30,9 +30,7 @@ pub(super) async fn add_author(
     let id = mint_id();
     let ts = now();
 
-    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts)
-        .await
-        .map_err(sqlx_err)?;
+    let author = atomic_repo::create_author(tx, &id, &name, &email, &ts).await?;
 
     // Record lid -> real id so later ops can reference it.
     if let Some(lid) = &resource.lid {
@@ -67,7 +65,7 @@ pub(super) async fn update_author(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
 
     let mut attrs = serde_json::Map::new();
@@ -94,7 +92,7 @@ pub(super) async fn remove_author(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("author `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
     Ok(AtomicResult::default())
 }
@@ -114,9 +112,10 @@ pub(super) async fn add_article(
     let id = resource.id.clone().unwrap_or_else(mint_id);
     let ts = now();
 
+    // An unknown author fails the foreign key: answer 404, not the default 409.
     let article = atomic_repo::create_article(tx, &id, &title, &body, &author_id, &ts)
         .await
-        .map_err(sqlx_err)?;
+        .fk_as_not_found()?;
 
     if let Some(lid) = &resource.lid {
         lid_map.insert(lid.clone(), article.id.clone());
@@ -158,7 +157,7 @@ pub(super) async fn update_article(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
 
     let mut attrs = serde_json::Map::new();
@@ -191,7 +190,7 @@ pub(super) async fn remove_article(
             sqlx::Error::RowNotFound => JsonApiError::from_api_error(
                 with_status(StatusCode::NOT_FOUND).detail(format!("article `{id}` not found")),
             ),
-            other => sqlx_err(other),
+            other => JsonApiError::from(other),
         })?;
     Ok(AtomicResult::default())
 }
@@ -286,9 +285,4 @@ pub(super) fn validate_resource_type(type_str: &str, idx: usize) -> Result<(), J
         )
     })?;
     Ok(())
-}
-
-/// Map a sqlx error to a JSON:API error: `RowNotFound` → 404, all others → 500.
-pub(super) fn sqlx_err(e: sqlx::Error) -> JsonApiError {
-    JsonApiError::from(e)
 }
