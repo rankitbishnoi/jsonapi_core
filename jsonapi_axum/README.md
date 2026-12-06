@@ -77,7 +77,7 @@ async fn main() {
 ```
 
 A complete, runnable CRUD server (list / get / create / update / delete with an in-memory
-store) lives in [`examples/crud_server.rs`](examples/crud_server.rs):
+store) lives in [`examples/crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/jsonapi_axum/examples/crud_server.rs):
 
 ```sh
 cargo run -p jsonapi_axum --example crud_server
@@ -96,12 +96,15 @@ cannot apply it automatically.
 
 `ContentTypeLayer` / `JsonApiLayer` also answer `415` to a `Content-Type` whose `ext` URI the
 server did not advertise with `.ext([..])`; a router with `JsonApiAtomic` needs
-`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`. The extractors keep the plain content-type check.
+`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`. The extractors keep the plain
+content-type check.
 
-`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response (`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the negotiated
-`profile` onto the response `Content-Type` is opt in (`.stamp_negotiated_profiles()`);
-enable it only when every route under the layer applies the profiles it advertises,
-because non-explicit responses (including error documents) are stamped too.
+`AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response
+(`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the
+negotiated `profile` onto the response `Content-Type` is opt in
+(`.stamp_negotiated_profiles()`); enable it only when every route under the layer
+applies the profiles it advertises, because non-explicit responses (including
+error documents) are stamped too.
 
 ## Query parameters
 

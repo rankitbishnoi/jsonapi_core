@@ -157,9 +157,9 @@ Laravel owns the state type, so there is no place for the `FromRef` impls that
 describes the two patterns. The example applies them like this.
 
 The base URL is `APP_URL` plus `/api`, the prefix of the `api` routes. It is
-added as an extension on the `api` group (the last layer in the snippet above). Handlers read it with
-`Extension<BaseUrl>`. `pagination_links_use_app_url` checks that pagination links
-start with `APP_URL`.
+added as an extension on the `api` group (the last layer in the snippet above).
+Handlers read it with `Extension<BaseUrl>`. `pagination_links_use_app_url`
+checks that pagination links start with `APP_URL`.
 
 The type registry is a Laravel service, registered once:
 

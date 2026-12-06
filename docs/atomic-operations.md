@@ -9,7 +9,7 @@ supports it behind the `atomic-ops` feature.
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1", features = ["atomic-ops"] }
+jsonapi_core = { version = "1.1", features = ["atomic-ops"] }
 ```
 
 This unlocks the `jsonapi_core::atomic` module.

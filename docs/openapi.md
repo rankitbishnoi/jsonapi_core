@@ -2,7 +2,8 @@
 
 `jsonapi_openapi` generates OpenAPI 3.1 schemas for `jsonapi_core` resources
 using [`utoipa`](https://docs.rs/utoipa) 6. It is a separate crate: `jsonapi_core`
-has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi` (a minor bump while it is 0.x).
+has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi`
+(a minor bump while it is 0.x).
 
 ```toml
 [dependencies]

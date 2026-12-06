@@ -17,6 +17,7 @@ A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for R
 - **Recursive resolver** — kitsu-core-style flattened output with cycle detection
 - **Query builder** — JSON:API-aware query strings with bracket encoding and RFC 3986 percent-encoding
 - **Query parsing** — server-side parsing of `sort`/`include`/`fields`/`page`/`filter` into a typed `Query`
+- **Typed sort keys** — `SortKey`, `SortDir`, `#[derive(SortKey)]`
 - **Cursor pagination** — the JSON:API cursor-pagination profile (`CursorPage`, `CursorLinks`)
 - **Response builder** — fluent `DocumentBuilder` for assembling compound documents, plus error/meta-only constructors
 - **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
@@ -121,7 +122,9 @@ cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
 - **[The jsonapi_core Guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md)** — chapter-by-chapter walkthrough
   covering documents, resources, relationships, the registry, the query builder,
   query parsing, sparse fieldsets, cursor pagination, building responses,
-  content negotiation, atomic operations, and a cookbook of common recipes.
+  content negotiation, building HTTP servers with `jsonapi_http` and
+  `jsonapi_axum`, the Laravel Rust integration, atomic operations, OpenAPI
+  generation, and a cookbook of common recipes.
 - **[API docs on docs.rs](https://docs.rs/jsonapi_core)** — type-level reference
   for every public item.
 
@@ -174,7 +177,7 @@ The workspace publishes three independently versioned release lines:
   `jsonapi_core = "1.1"`, so that version must be on crates.io before the first
   OpenAPI release.
 
-Pin only the crates you depend on directly (e.g. `jsonapi_core = "1"` for the
+Pin only the crates you depend on directly (e.g. `jsonapi_core = "1.1"` for the
 type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"`
 for OpenAPI schemas); `jsonapi_core_derive` is re-exported via the `derive`
 feature, `jsonapi_openapi_derive` is re-exported by `jsonapi_openapi`, and

@@ -104,7 +104,7 @@ defaults to `None`. `type_info()` has no default; omitting it is a compile
 error.
 
 ```rust
-use jsonapi_core::model::ResourceObject;
+use jsonapi_core::model::{FieldKind, ResourceObject};
 use jsonapi_core::TypeInfo;
 use serde::{Deserialize, Serialize};
 
@@ -122,8 +122,25 @@ impl ResourceObject for My {
             &[],
         )
     }
+    fn wire_member(rust_field: &str) -> Option<(FieldKind, &'static str)> {
+        match rust_field {
+            "foo" => Some((FieldKind::Attribute, "foo")),
+            "bar" => Some((FieldKind::Attribute, "bar")),
+            _ => None,
+        }
+    }
 }
 ```
+
+`wire_member` maps a Rust field name to the member that carries it: a
+`FieldKind` (`Attribute` or `Relationship`) and the wire name after any
+`rename` / `case`. It returns `None` for `id`, `lid`, `meta`, `links`, skipped
+fields and unknown names. The method has a default that returns `None`, and the
+derive implements it. A hand-written impl should override it:
+`JsonApiValidated` (in `jsonapi_axum`) uses it to point a validation error at
+`/data/attributes/<wire>` or `/data/relationships/<wire>`. Without the override
+those errors fall back to `/data/attributes/<rust field name>`, even for a
+relationship field.
 
 You're then responsible for producing the correct JSON:API envelope from your
 `Serialize` / `Deserialize` impls. Look at `Resource`'s impl in

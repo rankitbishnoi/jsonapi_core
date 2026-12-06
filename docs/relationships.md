@@ -147,7 +147,15 @@ to serve both `POST` and `PATCH`. A create sends the relationship; a `PATCH`
 usually leaves it out. With a bare `Relationship<T>`, the missing member fails
 the parse, so a `PATCH` body without it can't use that struct.
 
-```rust,ignore
+```rust
+# use jsonapi_core::{JsonApi, Relationship};
+# #[derive(JsonApi)]
+# #[jsonapi(type = "people")]
+# struct Person {
+#     #[jsonapi(id)]
+#     id: String,
+#     name: String,
+# }
 #[derive(JsonApi)]
 #[jsonapi(type = "articles")]
 struct Article {
