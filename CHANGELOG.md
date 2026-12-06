@@ -12,132 +12,191 @@ From `1.0.0` the workspace has two release lines (see the
 [versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#release-lines)):
 
 - **Core** — `jsonapi_core`, `jsonapi_core_derive`, `jsonapi_core_validation`.
-  Headings like `[1.0.0]`.
-- **HTTP** — `jsonapi_http`, `jsonapi_axum`. Headings like `[http-0.4.0]`.
+  Headings like `[1.0.0]`; unreleased changes go under `[Unreleased]`.
+- **HTTP** — `jsonapi_http`, `jsonapi_axum`. Headings like `[http-0.4.0]`;
+  unreleased changes go under `[http-Unreleased]`.
 
 Up to and including `1.0.0-rc.2`, all five crates shared one lockstep workspace
 version, and older headings refer to that shared version.
 
 ## [Unreleased]
 
-### Changed
-
-- `from_validation_errors` and `JsonApiError::from_validation_errors` (feature
-  `validator`) now expand nested `#[validate(nested)]` errors to
-  `/data/attributes/<field>/<nested>` (list items add `/<index>`) instead of
-  dropping them, and point a schema-level (`__all__`) error at `/data`
-  instead of `/data/attributes/__all__`.
-- **Unknown query parameters are now rejected by the JSON:API extractors.**
-  Every JSON:API extractor (the body and relationship extractors `JsonApi<T>`,
-  `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as well as
-  `JsonApiQuery`, `JsonApiQueryValidated` and the pagination extractors)
-  answers `400` with `source.parameter` for an unknown all-lowercase query
-  parameter; the body and relationship extractors check `Content-Type` first,
-  so a wrong media type is still `415`. A `POST` or `PATCH` with `?foo=1` now
-  fails. Names containing any character other than `a`-`z` (`camelCase`,
-  `foo_bar`) and the standard `sort`, `include`, `fields[..]`, `page[..]` and
-  `filter[..]` parameters are unaffected, per the spec's rule for
-  implementation-specific parameters. A misused family is rejected the same
-  way: a bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or
-  `include` with a `[...]` suffix. Allow custom lowercase names with
-  `allow_query_params` on any of the three guard layers (the extractors check
-  against the merged list, so a route-level layer works too), or call
-  `jsonapi_http::check_query_param_names` in handlers that use no extractor.
-  The guard layers themselves reject unknown parameters only when opted in
-  with `reject_unknown_query_params()`, so routes without a JSON:API extractor
-  are unaffected by default.
-- `ContentTypeLayer` is now a struct with private fields instead of a unit
-  struct; construct it with `ContentTypeLayer::new()` or `Default`.
-- **`From<sqlx::Error> for JsonApiError` maps constraint violations.** Unique
-  and foreign-key violations are `409`, and not-null and check violations are
-  `422`. Details are generic (constraint and column names are never echoed
-  unless `debug-errors` is on). A foreign-key violation no longer surfaces as
-  `500`. Where a foreign-key violation can only mean a missing related resource
-  (create and update handlers), use the new `SqlxResultExt::fk_as_not_found`
-  to answer `404` instead.
-- `AcceptLayer` and `JsonApiLayer` now append `Vary: Accept` to every response,
-  including their own 406 and 415 rejections. An existing `Vary` is kept, and
-  `Accept` is not added when `Vary` already lists it or is `*`.
+Changes for core `1.1.0`.
 
 ### Added
 
-- `AcceptLayer::stamp_negotiated_profiles` and
-  `JsonApiLayer::stamp_negotiated_profiles` (opt in): rewrite a JSON:API
-  response `Content-Type` to carry the negotiated `profile` (never `ext`).
-  Responders that set a media type explicitly (`JsonApiResponse::media_type`,
-  `RelationshipResponse::media_type`, `AtomicJsonApiResponse`) are left alone via
-  the new `ExplicitMediaType` response extension. Only a bare
-  `application/vnd.api+json` `Content-Type` is rewritten. Enable stamping only
-  when every route under the layer applies the profiles it advertises;
-  non-explicit JSON:API error responses are stamped too.
-- `JsonApiToMany::ids_of(expected_type)` and `JsonApiToOne::id_of(expected_type)`
-  (and `jsonapi_http::linkage_ids` / `linkage_id`): read relationship-endpoint
-  linkage ids, answering `409` when a member's `type` differs.
-- `jsonapi_http::check_query_param_names` and `AllowedQueryParams`, plus
-  `allow_query_params` on `JsonApiLayer`, `ContentTypeLayer` and `AcceptLayer`
-  (see Changed). Each layer merges its list into any `AllowedQueryParams`
-  already on the request (union, from an outer layer or an
-  `Extension(AllowedQueryParams(..))`), and the extractors check against the
-  merged list.
-- `reject_unknown_query_params()` on `JsonApiLayer`, `ContentTypeLayer` and
-  `AcceptLayer` (opt in): the layer itself answers `400` for an unknown query
-  parameter on every route under it, including routes with no JSON:API
-  extractor, after the `415` and `406` checks (the `400` carries
-  `Vary: Accept` when the layer negotiates `Accept`). A layer cannot see layers
-  nested inside it, so with this enabled a name allowed only by an inner layer
-  is rejected by the enclosing one; list it on the enforcing layer too.
-- `QueryNamesChecked` (in `jsonapi_http`, re-exported by `jsonapi_axum`): a
-  request extension recording the raw query string that passed the
-  query-parameter name check. An enforcing guard layer or the first axum
-  query extractor inserts it, and later extractors skip their own check only
-  while the request URI still has that exact query.
-- The axum query extractors (`JsonApiQuery`, `JsonApiQueryValidated` and the
-  pagination extractors) parse the query at most once per request and share
-  the result.
-- `jsonapi_core::SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
+- `jsonapi_core`: the `SortKey` trait, `SortDir`, and `#[derive(SortKey)]` for
   fieldless enums (`#[sort(case = ..)]`, `#[sort(rename = ..)]`,
   `#[sort(alias = ..)]`). New `Query::sort_keys`, `Query::check_filter_keys`,
   `Query::filter_one` and `Query::filter_all`. Additive; parser defaults are
   unchanged.
-- `JsonApiValidated<T>` (feature `validator`): a `JsonApi<T>` extractor that
-  also runs `validator::Validate` and answers `422` with per-field pointers.
-  Pointers use the wire member name (after `rename` / `case`) and point a
-  validated relationship field under `relationships`, via the new
-  `ResourceObject::wire_member` (defaulted; `#[derive(JsonApi)]` implements it)
-  and `jsonapi_core::FieldKind`. Typed variants
-  `from_validation_errors_for::<T>` and `JsonApiError::from_validation_errors_for::<T>`
-  do the same outside the extractor. Nested `#[validate(nested)]` errors map
-  to `/data/attributes/<field>/<nested>` (list items add `/<index>`), a
+- `jsonapi_core`: `ResourceObject::wire_member` (defaulted;
+  `#[derive(JsonApi)]` implements it) and `FieldKind`, which map a Rust field
+  name to its wire member name (after `rename` / `case`) and say whether it is
+  an attribute or a relationship. `jsonapi_axum`'s `JsonApiValidated<T>` uses
+  them to build its error pointers.
+- `jsonapi_core`: `CursorPage::resolve(default_size, max_size)` clamps
+  `page[size]` like `OffsetPage::resolve` / `PageNumberPage::resolve`.
+
+## [http-Unreleased]
+
+Changes for http `0.5.0`.
+
+### Changed
+
+- **`jsonapi_http`: `ContentTypeLayer` is no longer a unit struct.** It is now
+  a struct with private fields; construct it with `ContentTypeLayer::new()` or
+  `Default`. The bare `ContentTypeLayer` value expression no longer compiles.
+- **`jsonapi_axum`: unknown query parameters are now rejected by the JSON:API
+  extractors.** Every JSON:API extractor (the body and relationship extractors
+  `JsonApi<T>`, `JsonApiValidated<T>`, `JsonApiToOne` and `JsonApiToMany`, as
+  well as `JsonApiQuery`, `JsonApiQueryValidated` and the pagination
+  extractors) answers `400` with `source.parameter` for an unknown
+  all-lowercase query parameter; the body and relationship extractors check
+  `Content-Type` first, so a wrong media type is still `415`. A `POST` or
+  `PATCH` with `?foo=1` now fails. Names containing any character other than
+  `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
+  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
+  spec's rule for implementation-specific parameters. A misused family is
+  rejected the same way: a bare `filter`, `page` or `fields` (no `[...]`), or a
+  `sort` or `include` with a `[...]` suffix. Allow custom lowercase names with
+  `allow_query_params` on any of the three `jsonapi_http` guard layers (the
+  extractors check against the merged list, so a route-level layer works too),
+  or call `jsonapi_http::check_query_param_names` in handlers that use no
+  extractor. The guard layers themselves reject unknown parameters only when
+  opted in with `reject_unknown_query_params()`, so routes without a JSON:API
+  extractor are unaffected by default.
+- **`jsonapi_axum`: `From<sqlx::Error> for JsonApiError` maps constraint
+  violations** (feature `sqlx`). Unique and foreign-key violations are `409`,
+  and not-null and check violations are `422`. Details are generic (constraint
+  and column names are never echoed unless `debug-errors` is on). A
+  foreign-key violation no longer surfaces as `500`. Where a foreign-key
+  violation can only mean a missing related resource (create and update
+  handlers), use the new `SqlxResultExt::fk_as_not_found` to answer `404`
+  instead.
+- **`jsonapi_axum`: `from_validation_errors` keeps nested and schema-level
+  errors** (feature `validator`). `from_validation_errors` and
+  `JsonApiError::from_validation_errors` now expand nested
+  `#[validate(nested)]` errors to `/data/attributes/<field>/<nested>` (list
+  items add `/<index>`) instead of dropping them, and point a schema-level
+  (`__all__`) error at `/data` instead of `/data/attributes/__all__`.
+- **`jsonapi_http`: `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`.**
+  They now append `Vary: Accept` to every response, including their own `406`
+  and `415` rejections. An existing `Vary` is kept, and `Accept` is not added
+  when `Vary` already lists it or is `*`.
+- **`jsonapi_http` and `jsonapi_axum` require `jsonapi_core` 1.1.** Their
+  dependency moves from `jsonapi_core = "1"` to `"1.1"`, and `jsonapi_axum`
+  now enables axum's `original-uri` feature (see the pagination extractors
+  below).
+
+### Added
+
+- `jsonapi_http`: `AcceptLayer::stamp_negotiated_profiles` and
+  `JsonApiLayer::stamp_negotiated_profiles` (opt in) rewrite a JSON:API
+  response `Content-Type` to carry the negotiated `profile` (never `ext`).
+  Responders that set a media type explicitly (`jsonapi_axum`'s
+  `JsonApiResponse::media_type`, `RelationshipResponse::media_type` and
+  `AtomicJsonApiResponse`) are left alone via the new `ExplicitMediaType`
+  response extension (re-exported by `jsonapi_axum`). Only a bare
+  `application/vnd.api+json` `Content-Type` is rewritten. Enable stamping only
+  when every route under the layer applies the profiles it advertises;
+  non-explicit JSON:API error responses are stamped too.
+- `jsonapi_axum`: `JsonApiToMany::ids_of(expected_type)` and
+  `JsonApiToOne::id_of(expected_type)`, and in `jsonapi_http`
+  `linkage_ids` / `linkage_id`, read relationship-endpoint linkage ids,
+  answering `409` when a member's `type` differs.
+- `jsonapi_http`: `check_query_param_names` and `AllowedQueryParams` (both
+  re-exported by `jsonapi_axum`), plus `allow_query_params` on `JsonApiLayer`,
+  `ContentTypeLayer` and `AcceptLayer` (see Changed). Each layer merges its
+  list into any `AllowedQueryParams` already on the request (union, from an
+  outer layer or an `Extension(AllowedQueryParams(..))`), and the extractors
+  check against the merged list.
+- `jsonapi_http`: `reject_unknown_query_params()` on `JsonApiLayer`,
+  `ContentTypeLayer` and `AcceptLayer` (opt in). The layer itself answers
+  `400` for an unknown query parameter on every route under it, including
+  routes with no JSON:API extractor, after the `415` and `406` checks (the
+  `400` carries `Vary: Accept` when the layer negotiates `Accept`). A layer
+  cannot see layers nested inside it, so with this enabled a name allowed only
+  by an inner layer is rejected by the enclosing one; list it on the enforcing
+  layer too.
+- `jsonapi_http`: `QueryNamesChecked` (re-exported by `jsonapi_axum`), a
+  request extension recording the raw query string that passed the
+  query-parameter name check. An enforcing guard layer or the first axum
+  query extractor inserts it, and later extractors skip their own check only
+  while the request URI still has that exact query.
+- `jsonapi_axum`: `JsonApiValidated<T>` (feature `validator`), a `JsonApi<T>`
+  extractor that also runs `validator::Validate` and answers `422` with
+  per-field pointers. Pointers use the wire member name (after `rename` /
+  `case`) and point a validated relationship field under `relationships`, via
+  `jsonapi_core`'s new `ResourceObject::wire_member` and `FieldKind`. Typed
+  variants `from_validation_errors_for::<T>` and
+  `JsonApiError::from_validation_errors_for::<T>` do the same outside the
+  extractor. Nested `#[validate(nested)]` errors map to
+  `/data/attributes/<field>/<nested>` (list items add `/<index>`), a
   schema-level (`__all__`) error points at the resource (`/data` or
-  `/data/<i>`), and the extractor never returns `Ok` when `validate()`
-  failed.
-- `SqlxResultExt::fk_as_not_found` (feature `sqlx`): on a
-  `Result<T, sqlx::Error>`, maps a foreign-key violation to `404` ("related
+  `/data/<i>`), and the extractor never returns `Ok` when `validate()` failed.
+- `jsonapi_axum`: `SqlxResultExt::fk_as_not_found` (feature `sqlx`). On a
+  `Result<T, sqlx::Error>`, it maps a foreign-key violation to `404` ("related
   resource not found") and every other error through the default
   `From<sqlx::Error>` mapping.
-- `CursorPage::resolve(default_size, max_size)`: clamps `page[size]` like
-  `OffsetPage::resolve` / `PageNumberPage::resolve`.
-- `PageNumberParams`, `OffsetParams` and `CursorParams<DEFAULT, MAX>`
-  extractors with a per-route default and maximum page size, and
-  `window` / `page` / `size` / `links` / `links_with_base` accessors. Links
-  use the original request URI (`axum::extract::OriginalUri`) when present,
-  so under `Router::nest` they keep the mount prefix and the `base` passed to
-  `links_with_base` should be the origin only. `jsonapi_axum` now enables
-  axum's `original-uri` feature.
-- `JsonApiTestResponse` assertions: `assert_resource`, `assert_collection_len`,
-  `assert_contains_resource`, `assert_included`, `assert_link`,
-  `assert_link_eq`, `assert_header`.
-- `testing::conformance::{ConformanceCheck, Check, ConformanceReport}`: run a
-  built-in set of JSON:API conformance probes against a `Router`. The
-  `SuccessContentType` check compares the media-type essence exactly (so
-  `application/vnd.api+jsonx` fails), and a `resource` path without `{id}`
-  skips the resource-based checks with a reason instead of failing them.
+- `jsonapi_axum`: `PageNumberParams`, `OffsetParams` and
+  `CursorParams<DEFAULT, MAX>` extractors with a per-route default and maximum
+  page size, and `window` / `page` / `size` / `links` / `links_with_base`
+  accessors. Links use the original request URI (`axum::extract::OriginalUri`)
+  when present, so under `Router::nest` they keep the mount prefix and the
+  `base` passed to `links_with_base` should be the origin only.
+  `jsonapi_axum` now enables axum's `original-uri` feature.
+- `jsonapi_axum`: `JsonApiTestResponse` assertions (feature `testing`):
+  `assert_resource`, `assert_collection_len`, `assert_contains_resource`,
+  `assert_included`, `assert_link`, `assert_link_eq`, `assert_header`.
+- `jsonapi_axum`: `testing::conformance::{ConformanceCheck, Check,
+  ConformanceReport}` (feature `testing`) run a built-in set of JSON:API
+  conformance probes against a `Router`. The `SuccessContentType` check
+  compares the media-type essence exactly (so `application/vnd.api+jsonx`
+  fails), and a `resource` path without `{id}` skips the resource-based
+  checks with a reason instead of failing them.
 
 ### Fixed
 
-- `JsonApiTestResponse::assert_json_api_content_type` compares the media-type
-  essence exactly (case-insensitively, parameters ignored) instead of a prefix
-  match, so `application/vnd.api+jsonx` now fails it.
+- `jsonapi_axum`: `JsonApiTestResponse::assert_json_api_content_type` (feature
+  `testing`) compares the media-type essence exactly (case-insensitively,
+  parameters ignored) instead of a prefix match, so `application/vnd.api+jsonx`
+  now fails it.
+
+### Performance
+
+- `jsonapi_axum`: the query extractors (`JsonApiQuery`,
+  `JsonApiQueryValidated` and the pagination extractors) parse the query at
+  most once per request and share the result.
+
+### Upgrading from http 0.4 / core 1.0
+
+- Change your requirements to `jsonapi_axum = "0.5"` (or
+  `jsonapi_http = "0.5"`) and `jsonapi_core = "1.1"`. A `"0.4"` requirement
+  does not match `0.5.0`, so `cargo update` alone will not move you. Core
+  `1.1.0` is additive, and an existing `"1"` requirement already accepts it.
+- Replace a bare `ContentTypeLayer` value with `ContentTypeLayer::new()` (or
+  `ContentTypeLayer::default()`).
+- Requests with an unknown all-lowercase query parameter (for example
+  `?q=` or `?foo=1`) now get `400` from every JSON:API extractor, including
+  on `POST` and `PATCH`. List the names your API accepts with
+  `.allow_query_params([..])` on `JsonApiLayer`, `ContentTypeLayer` or
+  `AcceptLayer`, or with an `Extension(AllowedQueryParams(..))`.
+- With feature `sqlx`, unique and foreign-key violations are now `409` and
+  not-null and check violations `422`, where they were `500`. Update clients
+  and tests that expected `500`; on create and update queries where a
+  foreign-key violation means a missing related resource, call
+  `.fk_as_not_found()` (from `SqlxResultExt`) to answer `404`.
+- With feature `validator`, `from_validation_errors` now returns errors for
+  nested `#[validate(nested)]` fields that it used to drop, and a schema-level
+  error's `source.pointer` is `/data`, not `/data/attributes/__all__`. Update
+  clients and tests that match on those pointers.
+- Responses through `AcceptLayer` and `JsonApiLayer` now carry
+  `Vary: Accept`. Tests that compare the full header set need updating; an
+  existing `Vary` is kept.
+- With feature `testing`, `assert_json_api_content_type` no longer accepts a
+  `Content-Type` that merely starts with `application/vnd.api+json` (such as
+  `application/vnd.api+jsonx`).
 
 ## [http-0.4.0] — 2026-11-13
 
@@ -687,7 +746,10 @@ Initial release.
 - `Error` enum with structured variants for registry, member-name, media-type,
   document-structure, and include-path failures.
 
-[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
+[http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...HEAD
+[http-0.4.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...http-v0.4.0
+[1.0.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...v1.0.0
 [1.0.0-rc.2]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/rankitbishnoi/jsonapi_core/compare/v0.3.0...v1.0.0-rc.1
 [0.3.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v0.2.1...v0.3.0
