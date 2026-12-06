@@ -22,7 +22,7 @@
 //! Every layer merges its `allow_query_params` list into any
 //! [`AllowedQueryParams`] already on the request (union), so the JSON:API
 //! extractors under it, which reject unknown all-lowercase query parameters,
-//! accept those names. By default a layer does not reject unknown parameters
+//! misused families and invalid member names, accept those names. By default a layer does not reject unknown parameters
 //! itself, so routes without a JSON:API extractor are unaffected.
 //!
 //! With `reject_unknown_query_params()`, the layer also rejects them with a
@@ -78,8 +78,13 @@ impl ContentTypeLayer {
         Self::default()
     }
 
-    /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see [`check_query_param_names`]).
+    /// Allow query parameter names that would otherwise be rejected (see
+    /// [`check_query_param_names`]): custom all-lowercase names, a bare
+    /// `page`, `filter` or `fields` or a `sort` / `include` with brackets
+    /// (all `400` from every extractor unless listed), and names with a
+    /// non-`a`-`z` character that are not valid JSON:API member names (for
+    /// example `_`). Core does not parse a bare `page` / `filter`, so read its
+    /// value from the request `Uri`.
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
     /// the request, so the JSON:API extractors of every route under the layer
@@ -201,8 +206,13 @@ impl AcceptLayer {
         self
     }
 
-    /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see [`check_query_param_names`]).
+    /// Allow query parameter names that would otherwise be rejected (see
+    /// [`check_query_param_names`]): custom all-lowercase names, a bare
+    /// `page`, `filter` or `fields` or a `sort` / `include` with brackets
+    /// (all `400` from every extractor unless listed), and names with a
+    /// non-`a`-`z` character that are not valid JSON:API member names (for
+    /// example `_`). Core does not parse a bare `page` / `filter`, so read its
+    /// value from the request `Uri`.
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
     /// the request, so the JSON:API extractors of every route under the layer
@@ -312,8 +322,13 @@ impl JsonApiLayer {
         self
     }
 
-    /// Allow custom all-lowercase query parameter names that would otherwise
-    /// be rejected as unknown (see [`check_query_param_names`]).
+    /// Allow query parameter names that would otherwise be rejected (see
+    /// [`check_query_param_names`]): custom all-lowercase names, a bare
+    /// `page`, `filter` or `fields` or a `sort` / `include` with brackets
+    /// (all `400` from every extractor unless listed), and names with a
+    /// non-`a`-`z` character that are not valid JSON:API member names (for
+    /// example `_`). Core does not parse a bare `page` / `filter`, so read its
+    /// value from the request `Uri`.
     ///
     /// The list is merged (union) into any [`AllowedQueryParams`] already on
     /// the request, so the JSON:API extractors of every route under the layer

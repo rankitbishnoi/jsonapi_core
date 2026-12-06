@@ -116,14 +116,17 @@ Changes for http `0.5.0`.
   extractors) answers `400` with `source.parameter` for an unknown
   all-lowercase query parameter; the body and relationship extractors check
   `Content-Type` first, so a wrong media type is still `415`. A `POST` or
-  `PATCH` with `?foo=1` now fails. Names containing any character other than
-  `a`-`z` (`camelCase`, `foo_bar`) and the standard `sort`, `include`,
-  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected, per the
-  spec's rule for implementation-specific parameters. A misused family is
-  rejected the same way: a bare `filter`, `page` or `fields` (no `[...]`), or a
-  `sort` or `include` with a `[...]` suffix. Allow custom lowercase names with
-  `allow_query_params` on any of the three `jsonapi_http` guard layers (the
-  extractors check against the merged list, so a route-level layer works too),
+  `PATCH` with `?foo=1` now fails. The standard `sort`, `include`,
+  `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected. A name
+  containing any character other than `a`-`z` (`camelCase`, `foo_bar`) is
+  implementation-specific and passes when it is a valid JSON:API member name;
+  any other (`_`, `-x`, `a$b`) is rejected with reason `invalid query parameter
+  name`, as JSON:API 1.1 requires. A misused family is rejected the same way: a
+  bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or `include` with
+  a `[...]` suffix. Allow such names with `allow_query_params` on any of the
+  three `jsonapi_http` guard layers (the extractors check against the merged
+  list, so a route-level layer works too); listing a family name such as
+  `page` accepts its bare form,
   or call `jsonapi_http::check_query_param_names` in handlers that use no
   extractor. The guard layers themselves reject unknown parameters only when
   opted in with `reject_unknown_query_params()`, so routes without a JSON:API
@@ -222,7 +225,11 @@ Changes for http `0.5.0`.
   answering `409` when a member's `type` differs.
 - `jsonapi_http`: `check_query_param_names` and `AllowedQueryParams` (both
   re-exported by `jsonapi_axum`), plus `allow_query_params` on `JsonApiLayer`,
-  `ContentTypeLayer` and `AcceptLayer` (see Changed). Each layer merges its
+  `ContentTypeLayer` and `AcceptLayer` (see Changed). The check strips one
+  leading `?`, percent-decodes names (lossily, so an undecodable name is still
+  checked by its base name), and answers `400` with reason `unknown query
+  parameter`, `missing [...] suffix`, `unexpected [...] suffix` or `invalid
+  query parameter name`. Each layer merges its
   list into any `AllowedQueryParams` already on the request (union, from an
   outer layer or an `Extension(AllowedQueryParams(..))`), and the extractors
   check against the merged list.
@@ -325,6 +332,11 @@ Changes for http `0.5.0`.
   on `POST` and `PATCH`. List the names your API accepts with
   `.allow_query_params([..])` on `JsonApiLayer`, `ContentTypeLayer` or
   `AcceptLayer`, or with an `Extension(AllowedQueryParams(..))`.
+- A bare `page`, `filter` or `fields`, or a `sort` / `include` with brackets,
+  is now 400 from every extractor. List the bare name in `allow_query_params`
+  to accept it; core does not parse bare `page` / `filter`, so read the value
+  from the request `Uri`. A name with a non-`a-z` character must be a valid
+  JSON:API member name or be allowlisted (for example `_`).
 - With feature `sqlx`, unique and foreign-key violations are now `409` and
   not-null and check violations `422`, where they were `500`. Update clients
   and tests that expected `500`; on create and update queries where a

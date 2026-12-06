@@ -28,6 +28,8 @@ The rejection maps the failure to the right status automatically:
 | Wrong `Content-Type` | `415` |
 | Body over the size limit (axum's `DefaultBodyLimit`) | `413` |
 | Malformed JSON | `400` |
+| Unknown all-lowercase query parameter | `400`, `source.parameter` |
+| Invalid query parameter name | `400`, `source.parameter` |
 | Wire `type` ≠ the struct's `type` | `409`, `source.pointer` `/data/type` |
 | A required attribute is missing | `422`, `source.pointer` `/data/attributes/<name>` |
 
@@ -150,16 +152,24 @@ answer `400` to one it does not support. Every JSON:API extractor therefore
 rejects an unknown all-lowercase parameter (for example `?foo=1`) with a `400`
 whose `source.parameter` names it; body and relationship extractors check
 `Content-Type` (`415`) first. Names with any other character
-(`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific and pass through.
-A misused family is a `400` too: a bare `filter`, `page` or `fields` without a
-`[...]` suffix, or a `sort` or `include` with one (`sort[x]=title`).
+(`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific: they pass when
+they are valid JSON:API member names, and anything else (`_`, `-x`, `a$b`) is a
+`400` with reason `invalid query parameter name`. A misused family is a `400`
+too: a bare `filter`, `page` or `fields` without a `[...]` suffix, or a `sort`
+or `include` with one (`sort[x]=title`). Names are percent-decoded first.
 
-To accept custom lowercase names, list them on a guard layer (all three layers
-have `allow_query_params`):
+To accept such names, list them on a guard layer (all three layers have
+`allow_query_params`). This works for custom lowercase names, for names that
+are not valid member names (such as jQuery's `_` cache-buster), and for a bare
+family:
 
 ```rust,ignore
-let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
+let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug", "_"]));
 ```
+
+Listing `page` or `filter` only lets the bare name through the check:
+`jsonapi_core` does not parse a bare `page` or `filter`, so read the value from
+the request `Uri` yourself.
 
 A layer merges its list into any allowlist already on the request (from an outer
 layer or an `Extension`), and the extractors check against the merged list, so a

@@ -1,10 +1,23 @@
-//! Rejection of unknown query parameters.
+//! Rejection of unknown and invalid query parameter names.
 //!
-//! JSON:API reserves every query parameter name made up solely of `a`-`z`
-//! (after percent-decoding and stripping a `[...]` suffix) for the
-//! specification; an implementation must answer `400` to one it does not
-//! support. Names containing any other character are implementation-specific
-//! and pass through.
+//! Each name is percent-decoded (invalid UTF-8 is decoded lossily) and a
+//! `[...]` suffix is stripped to get its base name. Then:
+//!
+//! - JSON:API reserves every base name made up solely of `a`-`z` for the
+//!   specification, and an implementation must answer `400` to one it does not
+//!   support. Only the spec families (`sort`, `include`, `fields`, `page`,
+//!   `filter`) and names listed in the allowlist pass. A family must also be
+//!   used in its spec form: `fields`, `page` and `filter` need a `[...]`
+//!   suffix, and `sort` and `include` must not have one.
+//! - Any other base name is implementation-specific, and must be a valid
+//!   JSON:API member name (`fooBar`, `foo_bar` and `foo-bar` are; `_`, `-x`
+//!   and `a$b` are not).
+//!
+//! The allowlist ([`AllowedQueryParams`], filled by `allow_query_params` on the
+//! guard layers) is the escape hatch for both rules: a listed name passes even
+//! when it is not a valid member name (for example jQuery's `_` cache-buster),
+//! and a listed family name skips the suffix rule, so listing `page` accepts a
+//! bare `?page=2`.
 
 use http::Uri;
 use jsonapi_core::Error;
@@ -72,33 +85,62 @@ impl QueryNamesChecked {
     }
 }
 
-/// Reject any all-lowercase query parameter that is neither a JSON:API family
-/// (`sort`, `include`, `fields`, `page`, `filter`) nor listed in
-/// `allowed_custom`, and a misused family: a bare `filter`, `page` or `fields`
-/// (they need a `[...]` suffix) or a `sort` or `include` with one.
+/// Reject a query parameter name that JSON:API does not allow here: an
+/// unknown all-lowercase name, a misused family, or an invalid member name.
 ///
-/// Names are percent-decoded and a `[...]` suffix is stripped before the check;
-/// names containing anything other than `a`-`z` (for example `fooBar`,
-/// `foo-bar`, `foo_bar`) are never rejected. Undecodable names are skipped:
-/// query parsing reports those.
+/// Names are percent-decoded (lossily, so an undecodable name is still
+/// checked by its base name) and a `[...]` suffix is stripped to get the base
+/// name. One leading `?` in the query string is ignored. A base name is
+/// rejected when it:
+///
+/// - is all `a`-`z` and neither a JSON:API family (`sort`, `include`, `fields`,
+///   `page`, `filter`) nor listed in `allowed_custom`;
+/// - is a family used out of its spec form: a bare `filter`, `page` or
+///   `fields` (they need a `[...]` suffix) or a `sort` or `include` with one,
+///   unless the family name is listed in `allowed_custom`;
+/// - contains any other character and is not a valid JSON:API member name
+///   ([`jsonapi_core::validate_member_name`]), unless it is listed in
+///   `allowed_custom` (for example `_`).
+///
+/// Listing a bare family such as `page` only lets the name through this check:
+/// `jsonapi_core`'s query parser does not read a bare `page` or `filter`, so
+/// read its value from the request [`Uri`] yourself.
+///
+/// # Examples
+///
+/// ```
+/// use http::Uri;
+/// use jsonapi_http::check_query_param_names;
+///
+/// let uri: Uri = "/articles?foo=1".parse().unwrap();
+/// assert!(check_query_param_names(&uri, &[]).is_err());
+///
+/// let uri: Uri = "/articles?page[number]=2".parse().unwrap();
+/// assert!(check_query_param_names(&uri, &[]).is_ok());
+///
+/// let uri: Uri = "/articles?page=2".parse().unwrap();
+/// assert!(check_query_param_names(&uri, &[]).is_err());
+/// assert!(check_query_param_names(&uri, &["page"]).is_ok());
+/// ```
 ///
 /// # Errors
 /// [`Error::QueryParse`] (400, `source.parameter` set to the decoded name) with
-/// reason `unknown query parameter`, `missing [...] suffix` or
-/// `unexpected [...] suffix`.
+/// reason `unknown query parameter`, `missing [...] suffix`,
+/// `unexpected [...] suffix` or `invalid query parameter name`.
 pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(), Error> {
     let Some(query) = uri.query() else {
         return Ok(());
     };
+    let query = query.strip_prefix('?').unwrap_or(query);
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let raw_key = pair.split_once('=').map_or(pair, |(key, _)| key);
-        let Ok(name) = percent_decode_str(raw_key).decode_utf8() else {
-            continue;
-        };
+        let name = percent_decode_str(raw_key).decode_utf8_lossy();
         let (base, bracketed) = name
             .split_once('[')
             .map_or((&*name, false), |(base, _)| (base, true));
+        let allowed = allowed_custom.contains(&base);
         let misuse = match base {
+            _ if allowed => None,
             "filter" | "page" | "fields" if !bracketed => Some("missing [...] suffix"),
             "sort" | "include" if bracketed => Some("unexpected [...] suffix"),
             _ => None,
@@ -109,11 +151,18 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
                 reason: reason.to_owned(),
             });
         }
-        let reserved = !base.is_empty() && base.bytes().all(|b| b.is_ascii_lowercase());
-        if reserved && !SPEC_FAMILIES.contains(&base) && !allowed_custom.contains(&base) {
+        let all_lowercase = base.bytes().all(|b| b.is_ascii_lowercase());
+        let reserved = all_lowercase && !base.is_empty();
+        if reserved && !SPEC_FAMILIES.contains(&base) && !allowed {
             return Err(Error::QueryParse {
                 param: name.into_owned(),
                 reason: "unknown query parameter".to_owned(),
+            });
+        }
+        if !all_lowercase && !allowed && jsonapi_core::validate_member_name(base).is_err() {
+            return Err(Error::QueryParse {
+                param: name.into_owned(),
+                reason: "invalid query parameter name".to_owned(),
             });
         }
     }
@@ -189,5 +238,89 @@ mod tests {
     #[test]
     fn empty_query_passes() {
         assert!(check("", &[]).is_ok());
+    }
+
+    #[test]
+    fn doubled_question_mark_is_checked() {
+        assert!(check("??foo=1", &[]).is_err());
+        assert!(check("??filter=x", &[]).is_err());
+    }
+
+    #[test]
+    fn allowlisted_bare_family_passes() {
+        assert!(check("?page=2", &["page"]).is_ok());
+        assert!(check("?filter=term", &["filter"]).is_ok());
+        assert!(check("?page=2", &[]).is_err());
+    }
+
+    #[test]
+    fn undecodable_bracket_keeps_base_name() {
+        assert!(check("?foo[%FF]=1", &[]).is_err());
+    }
+
+    #[test]
+    fn invalid_member_names_are_rejected_unless_allowed() {
+        for q in ["?_=1", "?a$b=1", "?-x=1"] {
+            assert!(check(q, &[]).is_err(), "{q}");
+        }
+        assert!(check("?_=1", &["_"]).is_ok());
+        assert!(check("?fooBar=1&foo_bar=2&foo-bar=3", &[]).is_ok());
+    }
+
+    #[test]
+    fn invalid_member_name_reason() {
+        match check("?_=1", &[]) {
+            Err(Error::QueryParse { param, reason }) => {
+                assert_eq!(param, "_");
+                assert_eq!(reason, "invalid query parameter name");
+            }
+            other => panic!("expected QueryParse, got {other:?}"),
+        }
+    }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn verdict_invariant_under_key_encoding(name in "[a-z]{1,8}") {
+                let plain = check(&format!("?{name}=1"), &[]).is_ok();
+                let enc: String = name.bytes().map(|b| format!("%{b:02X}")).collect();
+                prop_assert_eq!(plain, check(&format!("?{enc}=1"), &[]).is_ok());
+            }
+
+            #[test]
+            fn lowercase_rejected_iff_unknown(name in "[a-z]{1,8}") {
+                let family = SPEC_FAMILIES.contains(&name.as_str());
+                let ok = check(&format!("?{name}[x]=1"), &[]).is_ok()
+                    || check(&format!("?{name}=1"), &[]).is_ok();
+                prop_assert_eq!(ok, family);
+                let bare = format!("?{name}=1");
+                prop_assert!(check(&bare, &[name.as_str()]).is_ok(), "{}", bare);
+            }
+
+            #[test]
+            fn valid_mixed_names_pass(name in "[a-z][a-zA-Z0-9]{0,6}[A-Z0-9]") {
+                let query = format!("?{name}=1");
+                prop_assert!(check(&query, &[]).is_ok(), "{}", query);
+            }
+
+            #[test]
+            fn bracketed_families_pass(
+                f in prop::sample::select(vec!["filter", "page", "fields"]),
+                k in "[a-z]{1,5}",
+            ) {
+                let query = format!("?{f}[{k}]=1");
+                prop_assert!(check(&query, &[]).is_ok(), "{}", query);
+            }
+
+            #[test]
+            fn never_panics(q in "[ -~]{0,40}") {
+                if let Ok(uri) = format!("/a?{q}").parse::<Uri>() {
+                    let _ = check_query_param_names(&uri, &[]);
+                }
+            }
+        }
     }
 }

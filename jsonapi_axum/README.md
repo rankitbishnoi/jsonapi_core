@@ -110,7 +110,10 @@ Every JSON:API extractor rejects an unknown all-lowercase query parameter with a
 `allow_query_params(["q"])` on any of the three guard layers (`JsonApiLayer`,
 `ContentTypeLayer`, `AcceptLayer`); in a handler without an extractor, call
 `jsonapi_axum::check_query_param_names(&uri, &["q"])`. Names containing anything other
-than `a`-`z` (`fooBar`, `foo_bar`) pass through.
+than `a`-`z` (`fooBar`, `foo_bar`) pass when they are valid JSON:API member names; others
+(`_`, `-x`) are a `400` unless allowlisted. A bare `page`, `filter` or `fields`, or a `sort`
+/ `include` with brackets, is a `400` too; list the bare name to accept it, and read its
+value from the request `Uri` (core does not parse a bare `page` / `filter`).
 
 Each layer merges its list into any allowlist already on the request, so an outer
 `axum::Extension(jsonapi_axum::AllowedQueryParams(vec!["q".into()]))` or a route-level

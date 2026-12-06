@@ -35,7 +35,7 @@ assert_eq!(q.filter.get("status").unwrap(), &vec!["published".to_string()]);
 | `filter[...]` | `BTreeMap<String, Vec<String>>` | generic; repeated keys accumulate |
 
 Filter and page semantics are intentionally left to your application — JSON:API does not
-define them. Unknown top-level parameters are ignored. Repeated `filter[k]` keys accumulate
+define them. Unknown top-level parameters are ignored (the `jsonapi_axum` extractors reject them; see [Unknown query parameters](./axum-extractors-responders.md#unknown-query-parameters)). Repeated `filter[k]` keys accumulate
 into a `Vec`; repeated `page[k]` keys are last-wins.
 
 ## Typed sort keys and filter allowlists
