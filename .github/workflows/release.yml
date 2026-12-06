@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
       - name: Resolve release line from tag
         id: line
         run: |
@@ -94,7 +94,7 @@ jobs:
       # Every later tag on any line is checked normally.
       - name: SemVer compliance (core line)
         if: steps.line.outputs.line == 'core' && github.ref_name != 'v1.0.0'
-        uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
         with:
           # jsonapi_core only. jsonapi_core_derive is a proc-macro crate;
           # cargo-semver-checks cannot check it. jsonapi_core_validation is not
@@ -102,12 +102,12 @@ jobs:
           package: jsonapi_core
       - name: SemVer compliance (http line)
         if: steps.line.outputs.line == 'http' && github.ref_name != 'http-v0.4.0'
-        uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
         with:
           package: jsonapi_http, jsonapi_axum
       - name: SemVer compliance (openapi line)
         if: steps.line.outputs.line == 'openapi' && github.ref_name != 'openapi-v0.1.0'
-        uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
         with:
           # jsonapi_openapi only. jsonapi_openapi_derive is a proc-macro crate;
           # cargo-semver-checks cannot check it.
@@ -140,7 +140,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
           toolchain: "1.94.1"
-      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
         with:
           key: msrv
       - run: cargo build --workspace --all-features
@@ -158,7 +158,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
 
       # Publish the line's crates in dependency order, waiting for each to be
       # visible on the index before the next one (which may depend on it).
@@ -240,7 +240,7 @@ jobs:
             echo "::notice::Curated release notes extracted from CHANGELOG.md [$TAG_VERSION]"
           fi
       - name: Create GitHub release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           body_path: release-notes.md
           generate_release_notes: true
