@@ -1093,6 +1093,27 @@ mod tests {
     }
 
     #[test]
+    fn content_type_layer_skips_ext_check_for_bodiless_requests() {
+        pollster::block_on(async {
+            for method in ["GET", "DELETE"] {
+                let res = ContentTypeLayer::new()
+                    .layer(ok_service!())
+                    .oneshot(request_to(
+                        method,
+                        "/articles/1",
+                        &[(
+                            header::CONTENT_TYPE,
+                            r#"application/vnd.api+json; ext="https://jsonapi.org/ext/atomic""#,
+                        )],
+                    ))
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), StatusCode::OK, "method {method}");
+            }
+        });
+    }
+
+    #[test]
     fn layers_pass_unknown_query_param_by_default() {
         pollster::block_on(async {
             for res in [
