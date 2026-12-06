@@ -468,3 +468,61 @@ async fn atomic_remove_with_invalid_ref_type_points_at_ref_type() {
         "/atomic:operations/0/ref/type"
     );
 }
+
+#[tokio::test]
+async fn atomic_add_empty_title_is_422_at_operation() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "articles",
+                        "attributes": { "title": "", "body": "b" },
+                        "relationships": { "author": { "data": { "type": "authors", "id": "a1" } } } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let errors = res.errors();
+    assert_eq!(
+        errors[0]["source"]["pointer"],
+        "/atomic:operations/0/data/attributes/title"
+    );
+    assert!(
+        !errors[0]["detail"]
+            .as_str()
+            .expect("detail")
+            .starts_with("operation "),
+        "{errors}"
+    );
+}
+
+#[tokio::test]
+async fn atomic_error_detail_does_not_repeat_the_index() {
+    let app = support::app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "not a valid type!",
+                        "attributes": { "name": "X", "email": "x@example.com" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let errors = res.errors();
+    assert_eq!(
+        errors[0]["source"]["pointer"],
+        "/atomic:operations/0/data/type"
+    );
+    let detail = errors[0]["detail"].as_str().expect("detail");
+    assert!(!detail.starts_with("operation "), "{detail}");
+}

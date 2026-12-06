@@ -8,11 +8,12 @@ use jsonapi_axum::{
     OffsetParams, PageNumberParams, SqlxResultExt, resolve_includes, with_status,
 };
 use jsonapi_core::{
-    JsonApiMediaType, Link, Resource, SortDir as CoreSortDir, SortKey, resource_self,
+    Field, JsonApiMediaType, Link, Query, Resource, SortDir, SortKey, resource_self,
 };
+use sqlx::SqlitePool;
 
-use crate::domain::{ArticlePatch, NewArticle};
-use crate::repo::article_repo::{self, ArticleQuery, ArticleSort, SortDir};
+use crate::domain::{Article, ArticlePatch, NewArticle};
+use crate::repo::article_repo::{self, ArticleQuery, ArticleSort};
 use crate::repo::{comment_repo, tag_repo};
 use crate::resource::conv::article_resource_from_parts;
 use crate::resource::{ArticlePatchResource, ArticleResource, NewArticleResource};
@@ -29,22 +30,65 @@ pub(crate) enum ArticleSortField {
 
 /// Map the typed sort keys onto the repo's whitelisted [`ArticleSort`],
 /// defaulting to `createdAt` ascending when none were requested.
-fn article_sorts(keys: Vec<(ArticleSortField, CoreSortDir)>) -> Vec<ArticleSort> {
+fn article_sorts(keys: Vec<(ArticleSortField, SortDir)>) -> Vec<ArticleSort> {
     if keys.is_empty() {
         return vec![ArticleSort::CreatedAt(SortDir::Asc)];
     }
     keys.into_iter()
-        .map(|(field, dir)| {
-            let dir = match dir {
-                CoreSortDir::Asc => SortDir::Asc,
-                CoreSortDir::Desc => SortDir::Desc,
-            };
-            match field {
-                ArticleSortField::CreatedAt => ArticleSort::CreatedAt(dir),
-                ArticleSortField::Title => ArticleSort::Title(dir),
-            }
+        .map(|(field, dir)| match field {
+            ArticleSortField::CreatedAt => ArticleSort::CreatedAt(dir),
+            ArticleSortField::Title => ArticleSort::Title(dir),
         })
         .collect()
+}
+
+/// Reject `sort` on a route whose order is fixed by its pagination strategy.
+fn reject_sort(query: &Query) -> Result<(), JsonApiError> {
+    if query.sort.is_empty() {
+        return Ok(());
+    }
+    Err(JsonApiError::from_api_error(
+        with_status(StatusCode::BAD_REQUEST)
+            .parameter("sort")
+            .detail("this endpoint has a fixed order and does not support `sort`"),
+    ))
+}
+
+/// Build article primaries carrying their full tag and comment linkage, so
+/// `include=tags` and `include=comments` have ids to follow.
+async fn article_resources(
+    pool: &SqlitePool,
+    rows: Vec<Article>,
+) -> Result<Vec<ArticleResource>, JsonApiError> {
+    let ids: Vec<String> = rows.iter().map(|a| a.id.clone()).collect();
+    let mut tags = tag_repo::ids_for_articles(pool, &ids).await?;
+    let mut comments = comment_repo::ids_for_articles(pool, &ids).await?;
+    Ok(rows
+        .into_iter()
+        .map(|a| {
+            let tag_ids = tags.remove(&a.id).unwrap_or_default();
+            let comment_ids = comments.remove(&a.id).unwrap_or_default();
+            article_resource_from_parts(a, &tag_ids, &comment_ids)
+        })
+        .collect())
+}
+
+/// Resolve the request's `include` paths against `primaries`. Empty when
+/// nothing was requested, so the document carries no `included` member.
+async fn resolve_article_includes(
+    state: &AppState,
+    primaries: &[ArticleResource],
+    include: &[String],
+) -> Result<Vec<Resource>, JsonApiError> {
+    if include.is_empty() {
+        return Ok(Vec::new());
+    }
+    let primaries = primaries
+        .iter()
+        .map(Resource::from_typed)
+        .collect::<Result<Vec<_>, _>>()?;
+    let paths: Vec<&str> = include.iter().map(String::as_str).collect();
+    resolve_includes(&primaries, &paths, &*state.includes).await
 }
 
 pub async fn list(
@@ -68,23 +112,26 @@ pub async fn list(
     let rows = article_repo::list(&state.pool, &opts).await?;
     let total = article_repo::count(&state.pool, author_id.as_deref()).await?;
 
-    let resources: Vec<ArticleResource> = rows
-        .into_iter()
-        .map(|a| article_resource_from_parts(a, &[], &[]))
-        .collect();
+    let resources = article_resources(&state.pool, rows).await?;
+    let included = resolve_article_includes(&state, &resources, &query.include).await?;
 
     let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
-    Ok(
-        JsonApiResponse::new(DocumentBuilder::collection(resources).links(l).build())
-            .fields(query.fields),
+    Ok(JsonApiResponse::new(
+        DocumentBuilder::collection(resources)
+            .links(l)
+            .include_many(included)
+            .build(),
     )
+    .fields(query.fields))
 }
 
 pub async fn list_offset(
     State(state): State<AppState>,
+    JsonApiQueryValidated { query, .. }: JsonApiQueryValidated<ArticleResource>,
     page: OffsetParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
+    reject_sort(&query)?;
     let w = page.window();
 
     let opts = ArticleQuery {
@@ -97,22 +144,26 @@ pub async fn list_offset(
     let rows = article_repo::list(&state.pool, &opts).await?;
     let total = article_repo::count(&state.pool, None).await?;
 
-    let resources: Vec<ArticleResource> = rows
-        .into_iter()
-        .map(|a| article_resource_from_parts(a, &[], &[]))
-        .collect();
+    let resources = article_resources(&state.pool, rows).await?;
+    let included = resolve_article_includes(&state, &resources, &query.include).await?;
 
     let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
     Ok(JsonApiResponse::new(
-        DocumentBuilder::collection(resources).links(l).build(),
-    ))
+        DocumentBuilder::collection(resources)
+            .links(l)
+            .include_many(included)
+            .build(),
+    )
+    .fields(query.fields))
 }
 
 pub async fn list_cursor(
     State(state): State<AppState>,
+    JsonApiQueryValidated { query, .. }: JsonApiQueryValidated<ArticleResource>,
     cursor: CursorParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
+    reject_sort(&query)?;
     let size = cursor.size();
 
     let rows =
@@ -126,19 +177,21 @@ pub async fn list_cursor(
         None
     };
 
-    let resources: Vec<ArticleResource> = rows
-        .into_iter()
-        .map(|a| article_resource_from_parts(a, &[], &[]))
-        .collect();
+    let resources = article_resources(&state.pool, rows).await?;
+    let included = resolve_article_includes(&state, &resources, &query.include).await?;
 
     let l = cursor.links_with_base(&state.base_url.0, next_cursor, None);
 
     let media_type = JsonApiMediaType::with_profile([CURSOR_PAGINATION_PROFILE]);
 
-    Ok(
-        JsonApiResponse::new(DocumentBuilder::collection(resources).links(l).build())
-            .media_type(media_type),
+    Ok(JsonApiResponse::new(
+        DocumentBuilder::collection(resources)
+            .links(l)
+            .include_many(included)
+            .build(),
     )
+    .media_type(media_type)
+    .fields(query.fields))
 }
 
 pub async fn get(
@@ -154,24 +207,8 @@ pub async fn get(
     let comment_ids = comment_repo::ids_for_article(&state.pool, &article.id).await?;
 
     let resource = article_resource_from_parts(article, &tag_ids, &comment_ids);
-
-    // Clone the fieldset config before consuming `query` so we can use the
-    // `include` list independently.
-    let fieldset = query.fields.clone();
-
-    if query.include.is_empty() {
-        return Ok(JsonApiResponse::new(
-            DocumentBuilder::single(resource)
-                .link("self", Link::String(self_link))
-                .build(),
-        )
-        .media_type(media)
-        .fields(fieldset));
-    }
-
-    let primary = Resource::from_typed(&resource).map_err(|e| JsonApiError::from_core(&e))?;
-    let paths: Vec<&str> = query.include.iter().map(String::as_str).collect();
-    let included = resolve_includes(&[primary], &paths, &*state.includes).await?;
+    let included =
+        resolve_article_includes(&state, std::slice::from_ref(&resource), &query.include).await?;
 
     Ok(JsonApiResponse::new(
         DocumentBuilder::single(resource)
@@ -180,7 +217,7 @@ pub async fn get(
             .build(),
     )
     .media_type(media)
-    .fields(fieldset))
+    .fields(query.fields))
 }
 
 pub async fn create(
@@ -255,6 +292,17 @@ pub async fn patch(
     document.require_id(&id)?;
 
     let patch_res = document.0.into_single()?;
+
+    // `Field<T>` has no validator impl, so check by hand what POST's validator
+    // enforces: a title, when sent, must be a non-empty string.
+    if matches!(&patch_res.title, Field::Null)
+        || patch_res.title.as_set().is_some_and(String::is_empty)
+    {
+        return Err(JsonApiError::unprocessable_with_pointer(
+            "/data/attributes/title",
+            "title must be a non-empty string",
+        ));
+    }
 
     // Verify the article exists before patching.
     article_repo::get(&state.pool, &id).await?;

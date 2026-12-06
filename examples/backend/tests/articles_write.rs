@@ -197,3 +197,33 @@ async fn create_with_wrong_author_type_is_409() {
         .assert_status(StatusCode::CONFLICT)
         .assert_error_pointer("/data/relationships/author/data/type");
 }
+
+async fn patch_title(title: serde_json::Value) -> jsonapi_axum::testing::JsonApiTestResponse {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::patch("/articles/art-01")
+            .body_json(&json!({
+                "data": { "type": "articles", "id": "art-01", "attributes": { "title": title } }
+            }))
+            .build(),
+    )
+    .await
+}
+
+/// PATCH with an empty `title` is rejected like POST would reject it.
+#[tokio::test]
+async fn patch_empty_title_is_422() {
+    patch_title(json!(""))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .assert_error_pointer("/data/attributes/title");
+}
+
+/// PATCH with a `null` title cannot clear the required column.
+#[tokio::test]
+async fn patch_null_title_is_422() {
+    patch_title(serde_json::Value::Null)
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .assert_error_pointer("/data/attributes/title");
+}

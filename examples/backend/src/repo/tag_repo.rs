@@ -4,13 +4,15 @@ use sqlx::SqlitePool;
 
 use crate::domain::Tag;
 
-pub async fn ids_for_article(
-    pool: &SqlitePool,
+/// Ids related to one article. Accepts a pool or a transaction connection, so
+/// atomic operations can read linkage inside their transaction.
+pub async fn ids_for_article<'e, E: sqlx::SqliteExecutor<'e>>(
+    exec: E,
     article_id: &str,
 ) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar("SELECT tag_id FROM article_tags WHERE article_id = ? ORDER BY tag_id")
         .bind(article_id)
-        .fetch_all(pool)
+        .fetch_all(exec)
         .await
 }
 

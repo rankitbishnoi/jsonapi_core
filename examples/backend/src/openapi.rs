@@ -104,14 +104,14 @@ fn paths() -> Paths {
             ok(schema_ref::<ArticleList>())(op("List articles by offset")),
             &[bad],
         ),
-        params::page_offset(5, 50),
+        read_query().chain(params::page_offset(5, 50)),
     );
     let cursor = with_params(
         err(
             ok(schema_ref::<ArticleList>())(op("List articles by cursor")),
             &[bad],
         ),
-        params::page_cursor(5, 50),
+        read_query().chain(params::page_cursor(5, 50)),
     );
 
     let get_one = with_params(

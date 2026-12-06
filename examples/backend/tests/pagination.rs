@@ -100,6 +100,10 @@ async fn cursor_links_are_absolute_and_keep_params() {
         )
         .await;
     let res = res.assert_status(StatusCode::OK);
+    // The fieldset echoed in the links is also applied to the body.
+    let attrs = &res.json()["data"][0]["attributes"];
+    assert_eq!(attrs["title"], "Article 1", "{attrs}");
+    assert!(attrs.get("body").is_none(), "{attrs}");
     let next = res.json()["links"]["next"].as_str().unwrap();
     assert!(
         next.starts_with("http://api.test/articles/cursor?"),
@@ -107,4 +111,33 @@ async fn cursor_links_are_absolute_and_keep_params() {
     );
     assert!(next.contains("fields[articles]=title"), "{next}");
     assert!(next.contains("page[after]=art-05"), "{next}");
+}
+
+#[tokio::test]
+async fn offset_applies_fields() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles/offset?fields[articles]=title")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    let res = res.assert_status(StatusCode::OK);
+    let attrs = &res.json()["data"][0]["attributes"];
+    assert!(attrs["title"].is_string(), "{attrs}");
+    assert!(attrs.get("body").is_none(), "{attrs}");
+}
+
+#[tokio::test]
+async fn offset_and_cursor_reject_sort() {
+    let app = support::seeded_app().await;
+    for path in ["/articles/offset?sort=title", "/articles/cursor?sort=title"] {
+        let res = app
+            .clone()
+            .send(TestRequest::get(path).accept_json_api().build())
+            .await;
+        let res = res.assert_error(StatusCode::BAD_REQUEST);
+        assert_eq!(res.errors()[0]["source"]["parameter"], "sort", "{path}");
+    }
 }

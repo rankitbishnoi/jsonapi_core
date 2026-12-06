@@ -2,11 +2,9 @@ use sqlx::SqlitePool;
 
 use crate::domain::{Article, ArticlePatch, NewArticle};
 
-#[derive(Debug, Clone, Copy)]
-pub enum SortDir {
-    Asc,
-    Desc,
-}
+/// The core sort direction, re-exported so callers of [`ArticleSort`] need
+/// only this module.
+pub use jsonapi_core::SortDir;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ArticleSort {

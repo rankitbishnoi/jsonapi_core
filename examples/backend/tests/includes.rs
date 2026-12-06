@@ -102,3 +102,55 @@ async fn include_limit_runs_after_content_negotiation() {
         .await;
     res.assert_error(StatusCode::NOT_ACCEPTABLE);
 }
+
+#[tokio::test]
+async fn list_resolves_include() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?include=author,tags")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    let res = res.assert_status(StatusCode::OK);
+    let body = res.json();
+    let types: Vec<&str> = body["included"]
+        .as_array()
+        .expect("included array")
+        .iter()
+        .map(|r| r["type"].as_str().unwrap())
+        .collect();
+    assert!(types.contains(&"authors"), "{types:?}");
+    assert!(types.contains(&"tags"), "{types:?}");
+    // List primaries carry their real to-many linkage, not empty arrays.
+    assert!(
+        !body["data"][0]["relationships"]["tags"]["data"]
+            .as_array()
+            .expect("tags linkage array")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn offset_and_cursor_resolve_include() {
+    let app = support::seeded_app().await;
+    for path in [
+        "/articles/offset?include=author",
+        "/articles/cursor?include=author",
+    ] {
+        let res = app
+            .clone()
+            .send(TestRequest::get(path).accept_json_api().build())
+            .await;
+        let res = res.assert_status(StatusCode::OK);
+        let included = res.json()["included"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{path}: included array"))
+            .clone();
+        assert!(
+            included.iter().all(|r| r["type"] == "authors") && !included.is_empty(),
+            "{path}: {included:?}"
+        );
+    }
+}
