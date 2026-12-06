@@ -35,7 +35,7 @@ Plain functions and tower layers over `http::Request` / `http::Response`:
 | `query_names` | `check_query_param_names` / `AllowedQueryParams` | Reject unknown all-lowercase query parameters, misused families (bare `page`) and names that are not valid member names (→ 400); the guard layers' `allow_query_params` allowlists custom names, a bare family and names like `_`, and `reject_unknown_query_params()` (opt in) enforces it in the layer for every request. |
 | `layer` | `ContentTypeLayer::ext` | Advertise the `ext` URIs the server supports; a request `Content-Type` carrying an unlisted `ext` gets 415, also on a `DELETE` that carries a JSON:API `Content-Type`, which gets the same check as a `POST` (so `; charset=utf-8` is 415 too). |
 | `query_names` | `QueryNamesChecked` | Request extension recording the query string that passed the name check; later extractors skip their own check while the URI query is unchanged. |
-| `marker` | `ExplicitMediaType` | Response extension a responder sets when it chose its `Content-Type` explicitly, so `stamp_negotiated_profiles()` leaves that response alone. |
+| crate root | `ExplicitMediaType` (`jsonapi_http::ExplicitMediaType`) | Response extension a responder sets when it chose its `Content-Type` explicitly, so `stamp_negotiated_profiles()` leaves that response alone. |
 | `layer` | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that reject non-conforming requests (415 / 406, and opt in 400 for unknown query parameters) before they reach a handler. `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`; `stamp_negotiated_profiles()` (opt in) stamps the negotiated `profile` onto bare JSON:API `Content-Type`s. |
 
 Every failure — from an extractor, a layer, or a handler — funnels through

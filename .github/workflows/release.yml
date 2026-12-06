@@ -88,9 +88,9 @@ jobs:
         if: steps.line.outputs.line == 'core' && github.ref_name != 'v1.0.0'
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
         with:
-          # jsonapi_core only. jsonapi_core_derive is a proc-macro crate with no
-          # library target for rustdoc JSON to check, and jsonapi_core_validation
-          # is not covered by SemVer (core pins it with `=`).
+          # jsonapi_core only. jsonapi_core_derive is a proc-macro crate;
+          # cargo-semver-checks cannot check it. jsonapi_core_validation is not
+          # covered by SemVer (core pins it with `=`).
           package: jsonapi_core
       - name: SemVer compliance (http line)
         if: steps.line.outputs.line == 'http' && github.ref_name != 'http-v0.4.0'

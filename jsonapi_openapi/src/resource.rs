@@ -37,8 +37,8 @@ fn requires(member: &str) -> Schema {
 /// `Some(type)` pins `type` to that value; `None` (a heterogeneous target such
 /// as `Relationship<Resource>`) accepts any string `type`. Either `id` or `lid`
 /// satisfies the identifier:
-// `allOf: [<object>, {anyOf: [{required: [id]}, {required: [lid]}]}]` (each
-/// `anyOf` branch also carries `type: object`; see `requires`).
+/// `allOf: [<object>, {anyOf: [{required: [id]}, {required: [lid]}]}]` (each
+/// `anyOf` branch also carries `type: object`).
 pub fn identifier_schema(target_type: Option<&str>) -> Schema {
     let type_prop = match target_type {
         None => string().build(),

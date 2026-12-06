@@ -95,10 +95,15 @@ published version of the line being released (skipped for `openapi-v0.1.0`,
 which has no published baseline). Run it when you change public API:
 
 ```sh
-cargo semver-checks -p jsonapi_core -p jsonapi_core_derive   # core line
-cargo semver-checks -p jsonapi_http -p jsonapi_axum          # HTTP line
-cargo semver-checks -p jsonapi_openapi -p jsonapi_openapi_derive  # OpenAPI line
+cargo semver-checks -p jsonapi_core --baseline-rev v1.0.0                       # core line
+cargo semver-checks -p jsonapi_http -p jsonapi_axum --baseline-rev http-v0.4.0  # HTTP line
+cargo semver-checks -p jsonapi_openapi                                          # OpenAPI line
 ```
+
+The proc-macro crates (`jsonapi_core_derive`, `jsonapi_openapi_derive`) have
+no rustdoc JSON for `cargo semver-checks` to compare, so they are not listed.
+Skip the OpenAPI line until openapi 0.1.0 is published: it has no baseline
+yet. Use the last published tag of the line as `--baseline-rev`.
 
 New behaviour needs test coverage, and public items need rustdoc — the crate
 builds with `#![deny(missing_docs)]`.
@@ -141,7 +146,9 @@ user can now do.
    lead-ins and the openapi "rename this heading" note. Re-add empty
    `[Unreleased]`, `[http-Unreleased]` and `[openapi-Unreleased]` headings
    above them.
-2. Point the Unreleased footer references at the new tags.
+2. Point the Unreleased footer references at the new tags. For example,
+   `[openapi-Unreleased]` becomes `compare/openapi-v0.1.0...HEAD`, and
+   `[openapi-0.1.0]` stays a `tree/openapi-v0.1.0` link.
 3. Push `vX.Y.Z` and wait for its publish job to finish. The HTTP and OpenAPI
    lines depend on the new core version being on crates.io.
 4. Then push `http-vX.Y.Z` and `openapi-vX.Y.Z`. They are independent of each

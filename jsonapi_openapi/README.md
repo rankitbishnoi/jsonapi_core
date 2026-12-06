@@ -124,7 +124,7 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
   `NullableDocument<T>` (`data` may be `null`), `ToOneDocument<T>`,
   `ToManyDocument<T>`, `ErrorDocument`, and with `atomic-ops`
   `AtomicRequestDocument` and `AtomicResponseDocument`. The resource documents
-  need `T: ResourceType` (a `#[derive(JsonApi)]` resource).
+  need `T` to implement `ResourceType` (normally via `#[derive(JsonApi)]`).
 - `schema_ref::<S>()` for a `$ref` to a component, and `register::<S>()`.
 - `identifier_schema(target_type)` and `relationship_schema(target_type,
   cardinality)` for resource identifiers and relationship objects; `None`

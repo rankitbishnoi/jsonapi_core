@@ -212,7 +212,7 @@ array of `$ref`s to the resource), `included` (an array of `JsonApiResource`),
 and `links`, `meta` and `jsonapi`. `NullableDocument<T>` is the same with `data`
 as the resource or `null`, for a to-one related-resource endpoint such as
 `GET /articles/1/author` when the article may have no author. These three need
-`T: ResourceType`, so `T` must be a `#[derive(JsonApi)]` resource.
+`T` to implement `ResourceType` (normally via `#[derive(JsonApi)]`).
 `ToOneDocument<T>` has `data` as an identifier or `null`; `ToManyDocument<T>`
 has an array of identifiers. `ErrorDocument` describes `errors` plus the
 optional `meta`, `jsonapi` and `links`.

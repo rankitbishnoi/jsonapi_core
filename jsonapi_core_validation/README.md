@@ -1,6 +1,6 @@
 # jsonapi_core_validation
 
-Implementation detail of `jsonapi_core`, shared with `jsonapi_core_derive`. Not covered by SemVer; depend on `jsonapi_core` instead.
+Implementation detail shared by `jsonapi_core` and `jsonapi_core_derive`. Not covered by SemVer; depend on `jsonapi_core` instead.
 
 ## License
 

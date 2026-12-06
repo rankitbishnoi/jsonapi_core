@@ -294,8 +294,9 @@ extension. A global `JsonApiLayer::new()` plus
 the outer layer answers `415` or `406` first.
 
 The extractor answers `415` unless the `Content-Type` carries the atomic `ext` and no other
-`ext` URI (a `profile` may sit alongside it), `400` for an unknown query
-parameter, `413` past the body limit, and `400` with `source.pointer`
+`ext` URI (a `profile` may sit alongside it), `400` for a malformed or
+non-UTF-8 `Content-Type`, `400` for a query parameter name that fails
+`check_query_param_names`, `413` past the body limit, and `400` with `source.pointer`
 `/atomic:operations` or `/atomic:operations/{i}` for a malformed body. Every
 `415` detail names the atomic media type, so the client sees what the route
 expects.

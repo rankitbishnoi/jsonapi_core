@@ -27,7 +27,7 @@ body:
     id: version
     attributes:
       label: Crate version
-      description: The version of the affected crate e.g. 1.1.0 (core), 0.5.0 (http), 0.1.0 (openapi).
+      description: The version of the affected crate, for example 1.1.0 (core), 0.5.0 (http) or 0.1.0 (openapi).
       placeholder: "1.1.0"
     validations:
       required: true
