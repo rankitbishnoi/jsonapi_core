@@ -163,7 +163,7 @@ The workspace publishes three independently versioned release lines:
 - **HTTP (0.x)** — `jsonapi_http` and `jsonapi_axum`, released together under an
   `http-v<version>` tag. Their public API exposes pre-1.0 ecosystem crates
   (`axum` 0.8, `tower` 0.5, `http-body-util` 0.1, and optionally `validator`
-  0.20 and `sqlx` 0.8), so they stay on 0.x and take a minor bump whenever one
+  0.20 and `sqlx` 0.9), so they stay on 0.x and take a minor bump whenever one
   of those crates does — without forcing a `jsonapi_core` major release. They
   depend on `jsonapi_core = "1.1"`.
 - **OpenAPI (0.x)** — `jsonapi_openapi` and `jsonapi_openapi_derive`, released

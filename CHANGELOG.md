@@ -131,6 +131,12 @@ Changes for http `0.5.0`.
   extractor. The guard layers themselves reject unknown parameters only when
   opted in with `reject_unknown_query_params()`, so routes without a JSON:API
   extractor are unaffected by default.
+- **`jsonapi_axum` feature `sqlx` now targets sqlx 0.9.** The optional `sqlx`
+  dependency moves from 0.8 to 0.9, so `From<sqlx::Error>` and
+  `SqlxResultExt` take sqlx 0.9 types. sqlx 0.8's SQLite driver pulls in
+  `libsqlite3-sys` 0.30, which carries RUSTSEC-2026-0459; sqlx 0.9 fixes that.
+  sqlx 0.9's new `ErrorKind::ExclusionViolation` (a Postgres exclusion
+  constraint, `Other` under 0.8) stays `500`, so no status changes.
 - **`jsonapi_axum`: `From<sqlx::Error> for JsonApiError` maps constraint
   violations** (feature `sqlx`). Unique and foreign-key violations are `409`,
   and not-null and check violations are `422`. Details are generic (constraint
@@ -359,6 +365,9 @@ Changes for http `0.5.0`.
   Upgrading from core 1.0) even on http 0.4.
 - Replace a bare `ContentTypeLayer` value with `ContentTypeLayer::new()` (or
   `ContentTypeLayer::default()`).
+- With feature `sqlx`, bump your own `sqlx` requirement to `0.9`. A `0.8`
+  `sqlx::Error` no longer converts into `JsonApiError`. sqlx 0.9 also wants
+  `sqlx::AssertSqlSafe(..)` around a query string built at runtime.
 - Requests with an unknown all-lowercase query parameter (for example
   `?q=` or `?foo=1`) now get `400` from every JSON:API extractor, including
   on `POST` and `PATCH`. List the names your API accepts with

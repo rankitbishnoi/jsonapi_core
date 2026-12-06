@@ -40,7 +40,7 @@ validator = { version = "0.20", optional = true, default-features = false }
 anyhow = { version = "1", optional = true }
 # G12: only the `sqlx::Error` type is needed; default-features = false avoids
 # pulling in a runtime or driver.
-sqlx = { version = "0.8", optional = true, default-features = false }
+sqlx = { version = "0.9", optional = true, default-features = false }
 # G13: fallback correlation-id generation when no upstream id is present.
 uuid = { version = "1", optional = true, default-features = false, features = ["v4"] }
 

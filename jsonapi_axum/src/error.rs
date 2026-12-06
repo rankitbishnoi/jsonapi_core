@@ -260,7 +260,8 @@ impl From<sqlx::Error> for JsonApiError {
     /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations
     /// to **409**, not-null and check violations to **422**, `RowNotFound` to
     /// **404**, pool exhaustion (`PoolTimedOut`, `PoolClosed`) to **503**, and
-    /// everything else to **500**. Details are fixed generic text;
+    /// everything else (including `ErrorKind::ExclusionViolation`) to **500**.
+    /// Details are fixed generic text;
     /// the database message is appended only when `debug-errors` is enabled.
     ///
     /// A foreign-key violation is ambiguous (a create or update naming a
@@ -681,6 +682,9 @@ mod tests {
                     sqlx::error::ErrorKind::NotNullViolation
                 }
                 sqlx::error::ErrorKind::CheckViolation => sqlx::error::ErrorKind::CheckViolation,
+                sqlx::error::ErrorKind::ExclusionViolation => {
+                    sqlx::error::ErrorKind::ExclusionViolation
+                }
                 _ => sqlx::error::ErrorKind::Other,
             }
         }
@@ -787,6 +791,21 @@ mod tests {
     fn other_db_is_500() {
         let (status, _) = read(db_error(sqlx::error::ErrorKind::Other).into_response());
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// sqlx 0.9 reports a Postgres exclusion-constraint violation as
+    /// `ExclusionViolation`; under 0.8 it was `Other`. It stays 500, so the
+    /// move to 0.9 changes no status.
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn exclusion_violation_stays_500() {
+        let (status, json) =
+            read(db_error(sqlx::error::ErrorKind::ExclusionViolation).into_response());
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        #[cfg(not(feature = "debug-errors"))]
+        assert!(!json.to_string().contains("uq_articles_title"));
+        #[cfg(feature = "debug-errors")]
+        let _ = json;
     }
 
     #[cfg(all(feature = "sqlx", not(feature = "debug-errors")))]

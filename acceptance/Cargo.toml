@@ -23,7 +23,7 @@ axum = { version = "0.8", default-features = false }
 tower = { version = "0.5", features = ["util"] }
 pollster = "0.4"
 anyhow = "1"
-sqlx = { version = "0.8", default-features = false }
+sqlx = { version = "0.9", default-features = false }
 validator = { version = "0.20", features = ["derive"] }
 
 [lints]
