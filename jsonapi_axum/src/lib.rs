@@ -12,11 +12,21 @@
 //!   documents.
 //! - [`extract`] — [`JsonApi`], [`JsonApiQuery`], [`JsonApiQueryValidated`]
 //!   extractors.
+//! - [`pagination`] — [`PageNumberParams`], [`OffsetParams`] and
+//!   [`CursorParams`] extractors, plus the [`pagination_links`] builders.
+//! - [`relationship`] — [`JsonApiToOne`] and [`JsonApiToMany`] extractors for
+//!   relationship endpoints.
 //! - [`normalize`] — [`not_found`] fallback and [`NormalizeErrorsLayer`] to
 //!   JSON:API-shape framework-generated error responses.
 //! - [`request_id`] — [`RequestIdLayer`] + [`RequestId`] extractor for
 //!   correlation ids on error documents (`errors[].id`) and the `x-request-id`
 //!   response header.
+//! - `validation` (feature `validator`) — `JsonApiValidated` and the
+//!   `validator` error mapping.
+//! - `atomic` (feature `atomic-ops`) — `JsonApiAtomic` and
+//!   `AtomicJsonApiResponse` for the Atomic Operations extension.
+//! - `testing` (feature `testing`) — in-process test helpers and the
+//!   conformance kit.
 //!
 //! The framework-agnostic tower layers from [`jsonapi_http`] and the most-used
 //! [`jsonapi_core`] types are re-exported so handler code can import from

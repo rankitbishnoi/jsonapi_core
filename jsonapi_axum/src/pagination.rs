@@ -377,6 +377,31 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn base_path_never_doubles_prefix(
+            prefix in "(/[a-z]{1,5}){1,3}",
+            rest in "(/[a-z]{1,5}){1,3}",
+        ) {
+            prop_assume!(!rest.starts_with(&prefix));
+            let uri: Uri = format!("{prefix}{rest}").parse().unwrap();
+            let out = base_path(&format!("https://host.test{prefix}"), &uri);
+            let doubled = format!("{prefix}{prefix}");
+            prop_assert!(!out.contains(&doubled));
+            prop_assert_eq!(out, format!("https://host.test{prefix}{rest}"));
+        }
+
+        #[test]
+        fn origin_only_base_appends_path(path in "(/[a-z]{1,5}){1,3}") {
+            let uri: Uri = path.parse().unwrap();
+            prop_assert_eq!(
+                base_path("https://host.test", &uri),
+                format!("https://host.test{path}")
+            );
+        }
+    }
 
     fn link_str(links: &Links, rel: &str) -> String {
         match links.get(rel).unwrap() {

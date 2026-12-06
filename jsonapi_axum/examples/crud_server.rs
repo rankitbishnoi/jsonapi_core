@@ -9,7 +9,7 @@
 //! - [`JsonApiQuery`] for `sort`/`page`/`filter`/`include`/`fields`,
 //! - [`JsonApiResponse`] to serialize responses — with sparse fieldsets,
 //!   self links, the negotiated media type, and `201 Created` + `Location`,
-//! - [`pagination_links`](jsonapi_axum::pagination_links) for a paginated list,
+//! - [`PageNumberParams`] for a paginated list and its links,
 //! - id consistency ([`JsonApi::require_id`]) and a client-id policy
 //!   ([`JsonApi::check_client_id`]),
 //! - a `/articles/{id}/relationships/tags` endpoint via [`JsonApiToMany`] +
@@ -41,7 +41,7 @@ use axum::Router;
 use axum::extract::{FromRef, Path, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
-use http::{StatusCode, Uri};
+use http::StatusCode;
 
 // Runtime types are re-exported from jsonapi_axum, so a handler crate imports
 // from one place. (Deriving `JsonApi` below still needs a direct `jsonapi_core`
@@ -49,13 +49,10 @@ use http::{StatusCode, Uri};
 use jsonapi_axum::{
     ApiErrorExt, BaseUrl, ClientIdPolicy, DocumentBuilder, Field, IntoJsonApiError, JsonApi,
     JsonApiError, JsonApiLayer, JsonApiQuery, JsonApiResponse, JsonApiToMany, NegotiatedMediaType,
-    NormalizeErrorsLayer, RelationshipResponse, RequestIdLayer, ResultExt, pagination_links,
+    NormalizeErrorsLayer, PageNumberParams, RelationshipResponse, RequestIdLayer, ResultExt,
     with_status,
 };
-use jsonapi_core::{
-    Link, PageNumberPage, PageStrategy, RelationshipData, ResourceIdentifier, relationship_links,
-    resource_self,
-};
+use jsonapi_core::{Link, RelationshipData, ResourceIdentifier, relationship_links, resource_self};
 use tower_http::request_id::{MakeRequestUuid, SetRequestIdLayer};
 
 /// The domain resource, as returned in responses — `id` is always present.
@@ -170,14 +167,12 @@ fn validate_title(title: &str) -> Result<(), BlankTitle> {
 async fn list_articles(
     State(state): State<AppState>,
     NegotiatedMediaType(media): NegotiatedMediaType,
-    uri: Uri,
     JsonApiQuery(query): JsonApiQuery,
+    // The server's page-size policy lives in the const generics: default 2,
+    // hard cap 100 (so a client can't request an unbounded page).
+    page: PageNumberParams<2, 100>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let page = PageNumberPage::from_query(&query)?;
-    // Apply the server's page-size policy in one call: default 2, hard cap 100
-    // (so a client can't request an unbounded page). Gives a clamped
-    // offset/limit window plus the 1-based number for links.
-    let window = page.resolve(2, 100);
+    let window = page.window();
 
     let all: Vec<Article> = state.articles.lock().unwrap().values().cloned().collect();
     let total = all.len() as u64;
@@ -188,11 +183,7 @@ async fn list_articles(
         .take(window.limit as usize)
         .collect();
 
-    let strategy = PageStrategy::PageNumber {
-        number: window.number,
-        size: window.limit,
-    };
-    let links = pagination_links(&uri, strategy, Some(total));
+    let links = page.links(Some(total));
 
     Ok(
         JsonApiResponse::new(DocumentBuilder::collection(items).links(links).build())

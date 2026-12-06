@@ -64,3 +64,15 @@ async fn to_one_null_is_none() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"None");
 }
+
+#[tokio::test]
+async fn to_one_wrong_type_is_409() {
+    let (status, bytes) = send(
+        "/articles/1/relationships/author",
+        json!({"data": {"type": "tags", "id": "1"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json["errors"][0]["source"]["pointer"], "/data/type");
+}

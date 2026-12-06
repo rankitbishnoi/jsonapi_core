@@ -70,6 +70,7 @@ testing = ["tower/util"]
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 pollster = "0.4"
+proptest = "1"
 # Server runtime for the CRUD example only (feature-unified onto the lib's
 # default-features=false axum for example/test builds; never affects consumers).
 axum = { version = "0.8", features = ["tokio", "http1"] }
