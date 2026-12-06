@@ -50,6 +50,20 @@ This is off by default because most JSON:API consumers don't need batching.
   `JsonApiAtomic` extractor and `JsonApiError::at_operation`, and re-exports
   `LidMap`, `deserialize_atomic_body` and `operation_pointer`.
 
+## `jsonapi_openapi`
+
+`jsonapi_openapi` has one feature, `atomic-ops`, off by default. It adds
+`AtomicRequestDocument`, `AtomicResponseDocument`, `ATOMIC_MEDIA_TYPE`,
+`atomic_request_body` and `atomic_response`. It does not enable
+`jsonapi_core/atomic-ops`.
+
+```toml
+[dependencies]
+jsonapi_openapi = { version = "0.1", features = ["atomic-ops"] }
+```
+
+See [OpenAPI Generation](./openapi.md).
+
 ## Combining features
 
 | Combo | What you get |
