@@ -231,7 +231,11 @@ whose `source.parameter` names it; body and relationship extractors check
 they are valid JSON:API member names, and anything else (`_`, `-x`, `a$b`) is a
 `400` with reason `invalid query parameter name`. A misused family is a `400`
 too: a bare `filter`, `page` or `fields` without a `[...]` suffix, or a `sort`
-or `include` with one (`sort[x]=title`). Names are percent-decoded first.
+or `include` with one (`sort[x]=title`). Each `[...]` group must be empty or
+a valid member name (`page[a.b]` is a `400`), except inside `filter[...]`:
+JSON:API leaves filter semantics to the server, so `filter[author.name]` passes
+and your handler validates the keys, for example with `check_filter_keys`.
+Names are percent-decoded first.
 
 To accept such names, list them on a guard layer (all three layers have
 `allow_query_params`). This works for custom lowercase names, for names that

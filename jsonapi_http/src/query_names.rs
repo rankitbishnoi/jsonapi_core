@@ -12,9 +12,13 @@
 //! - Any other base name is implementation-specific, and must be a valid
 //!   JSON:API member name (`fooBar`, `foo_bar` and `foo-bar` are; `_`, `-x`,
 //!   `a$b` and an empty name such as `[x]` or `=1` are not).
-//! - The `[...]` suffix must be one or more bracket groups, each empty (`[]`)
-//!   or holding a valid member name (`filter[author][name]` is fine;
-//!   `filter[a$b]`, `filter[x`, `page[x]y` and `filter[a[b]]` are not).
+//! - The `[...]` suffix must be one or more bracket groups with nothing after
+//!   the last `]` (`filter[x`, `page[x]y` and `filter[a[b]]` are not). Outside
+//!   the `filter` family each group must be empty (`[]`) or hold a valid
+//!   member name (`page[a$b]` and `fields[a.b]` are not). JSON:API leaves
+//!   filter semantics to the server, so `filter` groups may hold any key
+//!   (`filter[author.name]`, `filter[author][name]`); validate them with
+//!   `check_filter_keys` on the parsed query.
 //!
 //! The allowlist ([`AllowedQueryParams`], filled by `allow_query_params` on the
 //! guard layers) is the escape hatch for both rules: a listed name passes even
@@ -107,10 +111,14 @@ impl QueryNamesChecked {
 /// - is empty (`?=1` or `?[x]=1`), unless the empty name is listed.
 ///
 /// The `[...]` suffix, when present, must be one or more bracket groups with
-/// nothing after the last `]`, each group empty (`[]`) or a valid member name,
-/// so `filter[author][name]` passes and `filter[a$b]`, `filter[x`,
-/// `page[x]y` and `filter[a[b]]` get `invalid query parameter name`. A name
-/// whose base is listed in `allowed_custom` skips this check. Empty pairs
+/// nothing after the last `]`, so `filter[x`, `page[x]y` and `filter[a[b]]`
+/// get `invalid query parameter name`. Outside the `filter` family each group
+/// must also be empty (`[]`) or a valid member name, so `page[a$b]` and
+/// `fields[a.b]` are rejected too. `filter` groups may hold any key, because
+/// JSON:API leaves filter semantics to the server: `filter[author.name]` and
+/// `filter[author][name]` both pass, and the app validates the keys (for
+/// example with `check_filter_keys`). A name whose base is listed in
+/// `allowed_custom` skips this check. Empty pairs
 /// (`?&` or `a=1&&b=2`) are skipped.
 ///
 /// Listing a bare family such as `page` only lets the name through this check:
@@ -177,7 +185,11 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
             });
         }
         let invalid_base = !all_lowercase && jsonapi_core::validate_member_name(base).is_err();
-        let invalid_suffix = !brackets_are_valid(&name[base.len()..]);
+        // JSON:API leaves filter semantics to the server, so `filter` groups
+        // may hold any key (`filter[author.name]`); only their bracket
+        // structure is checked here.
+        let check_names = base != "filter";
+        let invalid_suffix = !brackets_are_valid(&name[base.len()..], check_names);
         if !allowed && (invalid_base || invalid_suffix) {
             return Err(Error::QueryParse {
                 param: name.into_owned(),
@@ -189,15 +201,16 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
 }
 
 /// Whether `suffix` (the part of a name after its base) is zero or more
-/// `[...]` groups, each empty or holding a valid JSON:API member name.
-fn brackets_are_valid(mut suffix: &str) -> bool {
+/// `[...]` groups. With `check_names`, each group must also be empty or hold a
+/// valid JSON:API member name.
+fn brackets_are_valid(mut suffix: &str, check_names: bool) -> bool {
     while let Some(rest) = suffix.strip_prefix('[') {
         let Some((segment, after)) = rest.split_once(']') else {
             return false;
         };
-        if segment.contains('[')
-            || !(segment.is_empty() || jsonapi_core::validate_member_name(segment).is_ok())
-        {
+        let invalid_name = check_names
+            && !(segment.is_empty() || jsonapi_core::validate_member_name(segment).is_ok());
+        if segment.contains('[') || invalid_name {
             return false;
         }
         suffix = after;
@@ -387,7 +400,7 @@ mod tests {
     #[test]
     fn invalid_bracket_segments_are_rejected() {
         for query in [
-            "?filter[a$b]=1",
+            "?page[a$b]=1",
             "?fooBar[$$]=1",
             "?page[x]junk=1",
             "?filter[x=1",
@@ -395,8 +408,12 @@ mod tests {
             "?filter[a]]=1",
             "?filter[a][=1",
             "?filter[a]b[c]=1",
-            "?filter[_]=1",
-            "?filter%5Ba%24b%5D=1",
+            "?page[_]=1",
+            "?fields%5Ba%24b%5D=1",
+            "?page[x.y]=1",
+            "?fields[a.b]=title",
+            "?fields[articles][a.b]=title",
+            "?fooBar[a.b]=1",
         ] {
             let (_, reason) = rejected(query, &[]);
             assert_eq!(reason, "invalid query parameter name", "{query}");
@@ -406,9 +423,9 @@ mod tests {
     #[test]
     fn rejected_bracket_name_is_reported_decoded() {
         assert_eq!(
-            rejected("?filter%5Ba%24b%5D=1", &[]),
+            rejected("?page%5Ba%24b%5D=1", &[]),
             (
-                "filter[a$b]".to_owned(),
+                "page[a$b]".to_owned(),
                 "invalid query parameter name".to_owned()
             )
         );
@@ -443,8 +460,25 @@ mod tests {
     #[test]
     fn allowlisted_base_skips_bracket_check() {
         assert!(check("?debug[a$b]=1", &["debug"]).is_ok());
-        assert!(check("?filter[a.b]=1", &["filter"]).is_ok());
-        assert!(check("?filter[a.b]=1", &[]).is_err());
+        assert!(check("?page[a.b]=1", &["page"]).is_ok());
+        assert!(check("?page[a.b]=1", &[]).is_err());
+    }
+
+    // JSON:API leaves filter semantics to the server, so the groups inside
+    // `filter[...]` skip the member-name check; apps validate the keys with
+    // `check_filter_keys`. The bracket structure is still checked.
+    #[test]
+    fn filter_groups_skip_the_member_name_check() {
+        for query in [
+            "?filter[author.name]=x",
+            "?filter%5Bauthor.name%5D=x",
+            "?filter[a][b]=x",
+            "?filter[author.name][eq]=x",
+            "?filter[a$b]=1",
+            "?filter[_]=1",
+        ] {
+            assert!(check(query, &[]).is_ok(), "{query}");
+        }
     }
 
     mod props {

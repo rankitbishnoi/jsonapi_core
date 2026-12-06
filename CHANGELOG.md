@@ -150,10 +150,13 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   implementation-specific and passes when it is a valid JSON:API member name;
   any other (`_`, `-x`, `a$b`, an empty name such as `[x]` or `?=1`) is
   rejected with reason `invalid query parameter name`, as JSON:API 1.1
-  requires. The `[...]` suffix is checked too: one or more bracket groups,
-  each empty or a legal member name, with nothing after the last `]`, so
-  `filter[a$b]`, `filter[a.b]`, `filter[x` and `page[x]y` are rejected the same
-  way while `filter[author][name]` passes. A
+  requires. The `[...]` suffix is checked too: one or more bracket groups
+  with nothing after the last `]`, each empty or a legal member name, so
+  `page[a$b]`, `fields[a.b]`, `filter[x` and `page[x]y` are rejected the same
+  way. Groups inside `filter[...]` skip the member-name check, because
+  JSON:API leaves filter semantics to the server: `filter[author.name]` and
+  `filter[author][name]` both pass; validate filter keys with
+  `check_filter_keys`. A
   misused family is rejected the same way: a
   bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or `include` with
   a `[...]` suffix. Allow such names with `allow_query_params` on any of the
@@ -451,10 +454,12 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `filter`, so read the value from the request `Uri`. A name with a non-`a-z`
   character must be a valid JSON:API member name or be allowlisted (for
   example jQuery's `_` or Google's `_gl`).
-- Each `[...]` group in a query parameter name must be empty or a legal
-  member name, so a dotted key such as `filter[author.name]` is now `400`.
-  Send `filter[author][name]` instead, or list `filter` in
-  `allow_query_params` to accept any bracket content.
+- Outside the `filter` family, each `[...]` group in a query parameter name
+  must be empty or a legal member name, so a key such as `page[x.y]` or
+  `fields[a.b]` is now `400`. List the base name in `allow_query_params` to
+  accept any bracket content. `filter[...]` groups may hold any key
+  (`filter[author.name]` still passes); validate them with
+  `check_filter_keys`.
 - `RequestIdLayer` ignores a client request id longer than 128 characters or
   containing spaces or control characters. Clients that send such ids no
   longer see them echoed or stamped into `errors[].id`; send a shorter
