@@ -18,7 +18,8 @@ pub async fn by_ids(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Author>, sq
         .join(", ");
     let sql =
         format!("SELECT id, name, email, created_at FROM authors WHERE id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Author>(&sql);
+    // Only `?` placeholders are interpolated; every id is bound.
+    let mut query = sqlx::query_as::<_, Author>(sqlx::AssertSqlSafe(sql));
     for id in ids {
         query = query.bind(id);
     }

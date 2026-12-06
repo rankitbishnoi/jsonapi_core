@@ -29,7 +29,8 @@ pub async fn ids_for_articles(
     let sql = format!(
         "SELECT article_id, tag_id FROM article_tags WHERE article_id IN ({placeholders}) ORDER BY tag_id"
     );
-    let mut query = sqlx::query_as::<_, (String, String)>(&sql);
+    // Only `?` placeholders are interpolated; every id is bound.
+    let mut query = sqlx::query_as::<_, (String, String)>(sqlx::AssertSqlSafe(sql));
     for id in article_ids {
         query = query.bind(id);
     }
@@ -49,7 +50,8 @@ pub async fn by_ids(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Tag>, sqlx:
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!("SELECT id, name FROM tags WHERE id IN ({placeholders})");
-    let mut query = sqlx::query_as::<_, Tag>(&sql);
+    // Only `?` placeholders are interpolated; every id is bound.
+    let mut query = sqlx::query_as::<_, Tag>(sqlx::AssertSqlSafe(sql));
     for id in ids {
         query = query.bind(id);
     }
