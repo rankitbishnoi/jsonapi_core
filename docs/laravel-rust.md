@@ -243,7 +243,8 @@ optional because a create request leaves it out; `author` is optional because a
 `PATCH` may leave it out, and `store` rejects a create without one. A `PATCH`
 that carries `author` gets a `403` with the pointer `/data/relationships/author`,
 because the example doesn't change an article's author
-(`update_with_author_is_403`).
+(`update_with_author_is_403`). For what an absent, `null` and present
+`author` each mean, see [Optional relationships](./relationships.md#optional-relationships).
 
 Generating the resources from the models is not possible yet; see
 [Known gaps](#known-gaps-and-upstream-issues).

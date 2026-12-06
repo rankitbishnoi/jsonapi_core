@@ -140,6 +140,50 @@ relationship key — i.e.
 That shape is outside JSON:API 1.1. If you find yourself wanting it for a
 standard API, you probably want `Relationship<T>` instead.
 
+## Optional relationships
+
+Declare a to-one relationship as `Option<Relationship<T>>` when one struct has
+to serve both `POST` and `PATCH`. A create sends the relationship; a `PATCH`
+usually leaves it out. With a bare `Relationship<T>`, the missing member fails
+the parse, so a `PATCH` body without it can't use that struct.
+
+```rust,ignore
+#[derive(JsonApi)]
+#[jsonapi(type = "articles")]
+struct Article {
+    #[jsonapi(id)]
+    id: String,
+    title: String,
+    #[jsonapi(relationship, type = "people")]
+    author: Option<Relationship<Person>>,
+}
+```
+
+The three wire states stay distinct:
+
+| Wire | Parsed as | Meaning on a `PATCH` |
+|------|-----------|----------------------|
+| No `author` member | `None` | Leave the relationship alone. |
+| `"author": {"data": null}` | `Some(rel)` with `RelationshipData::ToOne(None)` | Clear it. |
+| `"author": {"data": {"type": "people", "id": "9"}}` | `Some(rel)` with `RelationshipData::ToOne(Some(..))` | Replace it with that resource. |
+
+Checking `is_none()` alone would treat "clear it" as "leave it", so match on
+`Some(rel)` and read `rel.data` to tell them apart. The tests
+`absent_relationship_deserializes_to_none`,
+`present_relationship_deserializes_to_some` and
+`null_linkage_is_some_with_null_data` in
+`jsonapi_core/tests/optional_relationship.rs` pin all three.
+
+Serializing `None` leaves the member out of `relationships` entirely
+(`none_is_omitted_on_serialize`). It does not write `"data": null`, so a `None`
+never clears a relationship by accident.
+
+A required relationship that is missing fails the parse with
+`Error::Json`, carrying serde's `missing field` message, for example
+``in primary data: missing field `author` `` (`required_relationship_missing_is_an_error`).
+Use `Option` only where a missing relationship is valid; otherwise keep
+`Relationship<T>` and let the parse reject the body.
+
 ## Looking up the related value
 
 Once you have a deserialized document, the [`Registry`] resolves identifiers
