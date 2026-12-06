@@ -1,11 +1,14 @@
+use std::time::Duration;
+
 use axum::Router;
 use axum::http::header::{ACCEPT, CONTENT_TYPE, LOCATION, VARY};
-use axum::http::{HeaderName, Method};
+use axum::http::{HeaderName, Method, StatusCode};
 use axum::routing::get;
 use jsonapi_axum::{
     IncludeLimitLayer, JsonApiLayer, NormalizeErrorsLayer, RequestIdLayer, not_found,
 };
 use tower_http::cors::CorsLayer;
+use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::openapi;
@@ -60,12 +63,18 @@ pub fn build_router(state: AppState) -> Router {
     // content-negotiation guard) still receive `Access-Control-Allow-Origin`;
     // otherwise the browser blocks those error responses as CORS failures.
     // Order from innermost to outermost: IncludeLimit, JsonApi (api routes
-    // only), then Trace, NormalizeErrors, RequestId, CORS (all routes).
+    // only), then Trace, NormalizeErrors, Timeout, RequestId, CORS (all
+    // routes). The timeout sits outside NormalizeErrors so it also bounds the
+    // error-body read that layer does.
     Router::new()
         .route("/openapi.json", get(openapi::openapi_json))
         .merge(api)
         .layer(TraceLayer::new_for_http())
         .layer(NormalizeErrorsLayer::new())
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ))
         .layer(RequestIdLayer::new().generate())
         .layer(cors)
         .with_state(state)

@@ -290,7 +290,8 @@ status, and `not_found` is a `Router::fallback` that answers `404` as one.
   error, or an empty or non-UTF-8 body gives no `detail`.
 - On a 5xx it does not read the body and sets no `detail`, unless the `debug-errors` feature
   is on.
-- It has no timer; wrap the app in tower-http's `TimeoutLayer` to bound slow bodies.
+- It has no timer. Add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
+  `NormalizeErrorsLayer`, so the timeout covers the body read; or use `ResponseBodyTimeoutLayer`.
 
 ### Correlation / request ids
 

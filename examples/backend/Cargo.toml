@@ -14,7 +14,7 @@ jsonapi_openapi = { path = "../../jsonapi_openapi", version = "0.1", features = 
 axum = { version = "0.8", features = ["tokio", "http1", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "timeout", "trace"] }
 
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 serde = { version = "1", features = ["derive"] }

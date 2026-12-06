@@ -202,8 +202,10 @@ by parameters such as `ext`) pass through untouched. A lookalike such as
   so internal text such as a SQL error is never echoed. With the `debug-errors`
   feature on, a 5xx body becomes `detail` the same way as a 4xx; use that for
   local debugging only.
-- **Slow bodies.** The layer has no timer. Wrap the app in tower-http's
-  `TimeoutLayer` to bound how long a slow inner body can hold the request.
+- **Slow bodies.** The layer has no timer. Add
+  `tower_http::timeout::TimeoutLayer` outside (after, in `.layer` order)
+  `NormalizeErrorsLayer`, so the timeout covers the body read; or use
+  `ResponseBodyTimeoutLayer`.
 
 ## Correlation / request ids
 

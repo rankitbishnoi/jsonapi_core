@@ -35,8 +35,9 @@
 //! 4xx, for local debugging only.
 //!
 //! The layer has no timer: a slow inner body holds the request until it ends or
-//! hits the size cap. Wrap the app in `tower_http::timeout::TimeoutLayer` to
-//! bound that.
+//! hits the size cap. Add `tower_http::timeout::TimeoutLayer` outside (after,
+//! in `.layer` order) `NormalizeErrorsLayer`, so the timeout covers the body
+//! read; or use `ResponseBodyTimeoutLayer`.
 //!
 //! The reusable status→document synthesis lives in
 //! [`jsonapi_http::error_response_for_status`]; this module only wires it into
@@ -614,6 +615,39 @@ mod tests {
             assert_eq!(detail, None);
             #[cfg(feature = "debug-errors")]
             assert_eq!(detail.as_deref(), Some("upstream db-7 refused"));
+        });
+    }
+
+    /// A body that panics if it is ever polled.
+    #[cfg(not(feature = "debug-errors"))]
+    struct PanicsWhenPolled;
+
+    #[cfg(not(feature = "debug-errors"))]
+    impl Body for PanicsWhenPolled {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+            panic!("a 5xx body must not be read without debug-errors");
+        }
+    }
+
+    #[cfg(not(feature = "debug-errors"))]
+    #[test]
+    fn server_error_body_is_never_polled() {
+        pollster::block_on(async {
+            let response = through_layer(inner(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Some("text/plain"),
+                AxumBody::new(PanicsWhenPolled),
+            ))
+            .await;
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let json = body_json(response).await;
+            assert!(json["errors"][0].get("detail").is_none());
         });
     }
 

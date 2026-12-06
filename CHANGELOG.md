@@ -205,8 +205,10 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   is on. Only a `Content-Type` whose essence is `application/vnd.api+json` (in
   any case, optionally with parameters) counts as already JSON:API, so a
   lookalike such as `application/vnd.api+jsonx` is now rewritten and an
-  upper-case `APPLICATION/VND.API+JSON` now passes through. The layer has no timer; wrap
-  the app in tower-http's `TimeoutLayer` to bound slow bodies.
+  upper-case `APPLICATION/VND.API+JSON` now passes through. The layer has no
+  timer: add `tower_http::timeout::TimeoutLayer` outside (after, in `.layer`
+  order) `NormalizeErrorsLayer`, so the timeout covers the body read; or use
+  `ResponseBodyTimeoutLayer`.
 
 ### Added
 
