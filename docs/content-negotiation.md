@@ -46,6 +46,26 @@ match validate_content_type(headers.get("content-type").unwrap_or("")) {
 }
 ```
 
+`validate_content_type` accepts any `ext` URI: it parses, it does not know which
+extensions your server supports. JSON:API 1.1 also requires a `415` when the
+`Content-Type` carries an `ext` the server does not support. In `jsonapi_http`,
+`check_content_type_with_ext(headers, server_ext)` applies that rule (a
+`profile` in `Content-Type` is ignored):
+
+```rust,ignore
+use jsonapi_http::check_content_type_with_ext;
+
+// Err(MediaTypeMismatch) -> 415 unless every `ext` URI is listed.
+let media = check_content_type_with_ext(&headers, &["https://jsonapi.org/ext/atomic"])?;
+```
+
+The tower layers enforce it for a whole router: advertise the URIs with
+`ContentTypeLayer::ext(..)` or `JsonApiLayer::ext(..)`. With none advertised, any
+`ext` on a request `Content-Type` is a `415`, so a server that accepts atomic
+operations must advertise `ATOMIC_EXT_URI`. The body extractors do not know the
+server's extensions and keep the plain `check_content_type`; the layer is where
+the unsupported-`ext` rule lives.
+
 ## Negotiating `Accept`
 
 `negotiate_accept` chooses the response media type. Pass it the client's

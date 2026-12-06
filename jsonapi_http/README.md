@@ -74,6 +74,11 @@ use jsonapi_http::JsonApiLayer;
 // service.layer(JsonApiLayer::new().ext(["https://jsonapi.org/ext/atomic"]))
 ```
 
+`ext(..)` advertises the extensions the server supports for both `Accept`
+negotiation and the `Content-Type` check: a request `Content-Type` carrying an
+`ext` URI that is not listed gets `415` (see `check_content_type_with_ext`).
+`ContentTypeLayer::ext(..)` does the same on its own.
+
 ## Features
 
 | Feature | Adds |

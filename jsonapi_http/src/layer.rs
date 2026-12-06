@@ -46,7 +46,7 @@ use jsonapi_core::{Error, JsonApiMediaType};
 use crate::error::error_response_for;
 use crate::marker::ExplicitMediaType;
 use crate::query_names::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
-use crate::request::{check_content_type, negotiate};
+use crate::request::{check_content_type_with_ext, negotiate};
 use crate::response::content_type_value;
 
 /// Boxed error type shared by every response body a guard produces.
@@ -58,11 +58,15 @@ pub(crate) type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
 // --- Public layers -------------------------------------------------------
 
 /// Rejects requests whose `Content-Type` is not `application/vnd.api+json` with
-/// a `415` JSON:API error document (via [`crate::request::check_content_type`]).
+/// a `415` JSON:API error document (via
+/// [`crate::request::check_content_type_with_ext`]). A `Content-Type` carrying an
+/// `ext` URI the server did not advertise with [`ContentTypeLayer::ext`] is
+/// rejected too, as JSON:API 1.1 requires.
 /// Unknown query parameters are rejected only when opted in (see the
 /// [module docs](crate::layer#query-parameter-names)).
 #[derive(Clone, Debug, Default)]
 pub struct ContentTypeLayer {
+    ext: Vec<String>,
     query_params: Vec<String>,
     reject_unknown: bool,
 }
@@ -86,6 +90,15 @@ impl ContentTypeLayer {
         names: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Advertise the extension URIs this server supports. A request whose
+    /// `Content-Type` carries an `ext` URI not listed here is rejected with
+    /// `415` (JSON:API 1.1). With none advertised, any `ext` is rejected.
+    #[must_use]
+    pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.ext.extend(uris.into_iter().map(Into::into));
         self
     }
 
@@ -116,7 +129,7 @@ impl<S> Layer<S> for ContentTypeLayer {
         GuardService {
             inner,
             guard: Guard {
-                check_content_type: true,
+                content_type_ext: Some(self.ext.as_slice().into()),
                 accept: None,
                 allowed_query: self.query_params.as_slice().into(),
                 reject_unknown: self.reject_unknown,
@@ -230,7 +243,7 @@ impl<S> Layer<S> for AcceptLayer {
         GuardService {
             inner,
             guard: Guard {
-                check_content_type: false,
+                content_type_ext: None,
                 accept: Some(AcceptConfig {
                     ext: self.ext.as_slice().into(),
                     profile: self.profile.as_slice().into(),
@@ -263,7 +276,10 @@ impl JsonApiLayer {
         Self::default()
     }
 
-    /// Advertise the extension URIs this server supports.
+    /// Advertise the extension URIs this server supports. They feed both the
+    /// `Accept` negotiation and the `Content-Type` check: a request whose
+    /// `Content-Type` carries an `ext` URI not listed here gets `415`. A server
+    /// handling atomic operations must advertise `ATOMIC_EXT_URI` here.
     #[must_use]
     pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.ext.extend(uris.into_iter().map(Into::into));
@@ -338,7 +354,7 @@ impl<S> Layer<S> for JsonApiLayer {
         GuardService {
             inner,
             guard: Guard {
-                check_content_type: true,
+                content_type_ext: Some(self.ext.as_slice().into()),
                 accept: Some(AcceptConfig {
                     ext: self.ext.as_slice().into(),
                     profile: self.profile.as_slice().into(),
@@ -362,7 +378,8 @@ struct AcceptConfig {
 
 #[derive(Clone, Debug)]
 struct Guard {
-    check_content_type: bool,
+    /// `Some` when the `Content-Type` is checked: the `ext` URIs it may carry.
+    content_type_ext: Option<Arc<[String]>>,
     accept: Option<AcceptConfig>,
     /// This layer's custom query parameter names, merged into any
     /// [`AllowedQueryParams`] already on the request.
@@ -407,9 +424,12 @@ where
         Box::pin(async move {
             // Content-Type describes a request body, so only enforce it for
             // body-bearing methods; a GET/DELETE without a body must not 415.
-            if guard.check_content_type
+            if let Some(server_ext) = &guard.content_type_ext
                 && request_carries_body(req.method())
-                && let Err(err) = check_content_type(req.headers())
+                && let Err(err) = {
+                    let server_ext: Vec<&str> = server_ext.iter().map(String::as_str).collect();
+                    check_content_type_with_ext(req.headers(), &server_ext)
+                }
             {
                 return Ok(reject(&err, vary_accept));
             }
@@ -615,6 +635,48 @@ mod tests {
             let res = svc.oneshot(req).await.unwrap();
 
             assert_eq!(res.status(), StatusCode::OK);
+        });
+    }
+
+    const CT_ATOMIC: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
+
+    #[test]
+    fn content_type_layer_rejects_unadvertised_ext_with_415() {
+        pollster::block_on(async {
+            let svc = ContentTypeLayer::new().layer(ok_service!());
+            let req = request_with("POST", &[(header::CONTENT_TYPE, CT_ATOMIC)]);
+            let res = svc.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+            // Advertising it lets the same request through.
+            let svc = ContentTypeLayer::new()
+                .ext(["https://jsonapi.org/ext/atomic"])
+                .layer(ok_service!());
+            let req = request_with("POST", &[(header::CONTENT_TYPE, CT_ATOMIC)]);
+            let res = svc.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn json_api_layer_with_atomic_ext_accepts_atomic_content_type() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new()
+                .ext(["https://jsonapi.org/ext/atomic"])
+                .layer(ok_service!());
+            let req = request_with("POST", &[(header::CONTENT_TYPE, CT_ATOMIC)]);
+            let res = svc.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn json_api_layer_without_ext_rejects_atomic_content_type() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new().layer(ok_service!());
+            let req = request_with("POST", &[(header::CONTENT_TYPE, CT_ATOMIC)]);
+            let res = svc.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
         });
     }
 

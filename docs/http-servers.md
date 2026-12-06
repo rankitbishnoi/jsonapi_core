@@ -116,6 +116,13 @@ let app = router.layer(
 );
 ```
 
+The same list feeds the `Content-Type` check: a request whose `Content-Type`
+carries an `ext` URI that is not listed is rejected with `415`, as JSON:API 1.1
+requires. A router that serves Atomic Operations must therefore advertise the
+atomic URI (`.ext([ATOMIC_EXT_URI])`, as above); `JsonApiLayer::new()` alone
+answers `415` to an atomic request. `ContentTypeLayer::ext(..)` does the same for
+the content-type guard on its own.
+
 The negotiated [`JsonApiMediaType`] is placed in the request extensions. A
 responder cannot see the request, so to echo the negotiated `ext` / `profile`
 back on the response `Content-Type` a handler reads it (via the

@@ -94,6 +94,10 @@ extensions. A handler that wants the response `Content-Type` to carry negotiated
 `JsonApiResponse::media_type` — a responder's `IntoResponse` cannot see the request, so it
 cannot apply it automatically.
 
+`ContentTypeLayer` / `JsonApiLayer` also answer `415` to a `Content-Type` whose `ext` URI the
+server did not advertise with `.ext([..])`; a router with `JsonApiAtomic` needs
+`JsonApiLayer::new().ext([ATOMIC_EXT_URI])`. The extractors keep the plain content-type check.
+
 `AcceptLayer` and `JsonApiLayer` add `Vary: Accept` to every response (`ContentTypeLayer` does not negotiate `Accept`, so it does not). Stamping the negotiated
 `profile` onto the response `Content-Type` is opt in (`.stamp_negotiated_profiles()`);
 enable it only when every route under the layer applies the profiles it advertises,
