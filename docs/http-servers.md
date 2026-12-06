@@ -94,8 +94,10 @@ use jsonapi_axum::JsonApiLayer;
 let app = router.layer(JsonApiLayer::new());
 ```
 
-- `Content-Type` is enforced only on **body-bearing** methods (`POST` / `PUT` /
-  `PATCH`). A `GET` or `DELETE` with no body is never rejected with a `415`.
+- `Content-Type` is enforced on **body-bearing** methods (`POST` / `PUT` /
+  `PATCH`), and on a `DELETE` whose `Content-Type` is a JSON:API media type
+  (a to-many relationship `DELETE` has a body). A `GET`, or a `DELETE` with no
+  JSON:API `Content-Type`, is never rejected with a `415`.
 - A request whose `Content-Type` isn't `application/vnd.api+json` gets a `415`
   error document; when checked together with `Accept`, content type wins first.
 - An `Accept` header with nothing acceptable gets a `406`. A **missing** `Accept`
@@ -121,8 +123,9 @@ carries an `ext` URI that is not listed is rejected with `415`, as JSON:API 1.1
 requires. A router that serves Atomic Operations must therefore advertise the
 atomic URI (`.ext([ATOMIC_EXT_URI])`, as above); `JsonApiLayer::new()` alone
 answers `415` to an atomic request. `ContentTypeLayer::ext(..)` does the same for
-the content-type guard on its own. The rule is also enforced on `DELETE` when it
-carries a JSON:API `Content-Type`.
+the content-type guard on its own. A `DELETE` that carries a JSON:API
+`Content-Type` gets the same check, so an unlisted `ext`, or a parameter other
+than `ext` / `profile` (such as `charset`), is `415`.
 
 The negotiated [`JsonApiMediaType`] is placed in the request extensions. A
 responder cannot see the request, so to echo the negotiated `ext` / `profile`

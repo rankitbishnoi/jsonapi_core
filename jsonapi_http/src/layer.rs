@@ -100,8 +100,10 @@ impl ContentTypeLayer {
 
     /// Advertise the extension URIs this server supports. A request whose
     /// `Content-Type` carries an `ext` URI not listed here is rejected with
-    /// `415` (JSON:API 1.1). With none advertised, any `ext` is rejected. Also
-    /// enforced on DELETE when it carries a JSON:API `Content-Type`.
+    /// `415` (JSON:API 1.1). With none advertised, any `ext` is rejected. A
+    /// DELETE that carries a JSON:API `Content-Type` gets the same check as a
+    /// POST, so an unlisted `ext` or a parameter other than `ext` / `profile`
+    /// is `415`.
     #[must_use]
     pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.ext.extend(uris.into_iter().map(Into::into));
@@ -290,9 +292,9 @@ impl JsonApiLayer {
     /// Advertise the extension URIs this server supports. They feed both the
     /// `Accept` negotiation and the `Content-Type` check: a request whose
     /// `Content-Type` carries an `ext` URI not listed here gets `415`. A server
-    /// handling atomic operations must advertise `ATOMIC_EXT_URI` here. The
-    /// `Content-Type` rule also applies to DELETE when it carries a JSON:API
-    /// `Content-Type`.
+    /// handling atomic operations must advertise `ATOMIC_EXT_URI` here. A
+    /// DELETE that carries a JSON:API `Content-Type` gets the same
+    /// `Content-Type` check as a POST.
     #[must_use]
     pub fn ext(mut self, uris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.ext.extend(uris.into_iter().map(Into::into));
@@ -440,20 +442,14 @@ where
         let vary_accept = guard.accept.is_some();
 
         Box::pin(async move {
-            // Content-Type describes a request body: POST/PUT/PATCH get the
-            // full check, DELETE only the ext rule and only when it carries a
-            // JSON:API Content-Type, and everything else is skipped.
-            if let Some(server_ext) = &guard.content_type_ext {
+            // Content-Type describes a request body: POST/PUT/PATCH always get
+            // the check, DELETE only when it carries a JSON:API Content-Type
+            // (its essence), and everything else is skipped.
+            if let Some(server_ext) = &guard.content_type_ext
+                && content_type_check_applies(req.method(), req.headers())
+            {
                 let server_ext: Vec<&str> = server_ext.iter().map(String::as_str).collect();
-                let result = match ext_check_applies(req.method(), req.headers()) {
-                    // For DELETE the media type already parsed, so only the
-                    // ext rule can fail here.
-                    ExtCheck::Full | ExtCheck::ExtOnly => {
-                        check_content_type_with_ext(req.headers(), &server_ext).map(drop)
-                    }
-                    ExtCheck::Skip => Ok(()),
-                };
-                if let Err(err) = result {
+                if let Err(err) = check_content_type_with_ext(req.headers(), &server_ext) {
                     return Ok(reject(&err, vary_accept));
                 }
             }
@@ -517,29 +513,24 @@ where
 
 // --- Body helpers --------------------------------------------------------
 
-/// How much of the `Content-Type` check applies to a request.
-enum ExtCheck {
-    /// POST/PUT/PATCH: the media type and its `ext` parameter.
-    Full,
-    /// DELETE carrying a JSON:API `Content-Type`: only the `ext` rule.
-    ExtOnly,
-    /// Everything else.
-    Skip,
-}
-
-fn ext_check_applies(method: &http::Method, headers: &http::HeaderMap) -> ExtCheck {
-    if matches!(
-        *method,
-        http::Method::POST | http::Method::PUT | http::Method::PATCH
-    ) {
-        ExtCheck::Full
-    } else if *method == http::Method::DELETE
-        && headers.contains_key(header::CONTENT_TYPE)
-        && crate::request::check_content_type(headers).is_ok()
-    {
-        ExtCheck::ExtOnly
-    } else {
-        ExtCheck::Skip
+/// Whether the `Content-Type` check applies: always for POST/PUT/PATCH, and
+/// for a DELETE whose `Content-Type` essence (the part before any `;`,
+/// trimmed) is `application/vnd.api+json` in any case. That DELETE then gets
+/// the same check as a POST, so an `ext` the server does not advertise, or a
+/// parameter other than `ext` / `profile`, is `415`.
+fn content_type_check_applies(method: &http::Method, headers: &http::HeaderMap) -> bool {
+    match *method {
+        http::Method::POST | http::Method::PUT | http::Method::PATCH => true,
+        http::Method::DELETE => headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|essence| {
+                essence
+                    .trim()
+                    .eq_ignore_ascii_case(crate::JSON_API_MEDIA_TYPE)
+            }),
+        _ => false,
     }
 }
 
@@ -1159,6 +1150,45 @@ mod tests {
             );
             // DELETE without a Content-Type has no body to check.
             assert_eq!(status_for_ct("DELETE", None).await, StatusCode::OK);
+            // Neither OPTIONS nor HEAD carries a JSON:API body.
+            for method in ["OPTIONS", "HEAD"] {
+                assert_eq!(
+                    status_for_ct(method, Some(CT_UNKNOWN_EXT)).await,
+                    StatusCode::OK,
+                    "{method}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn delete_with_json_api_media_type_and_other_parameter_is_415() {
+        pollster::block_on(async {
+            for content_type in [
+                "application/vnd.api+json; charset=utf-8",
+                "APPLICATION/VND.API+JSON; charset=utf-8",
+                "application/vnd.api+json; ext=\"https://example.com/unknown\"; foo=bar",
+            ] {
+                assert_eq!(
+                    status_for_ct("DELETE", Some(content_type)).await,
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "{content_type}"
+                );
+            }
+            // `profile` alone is allowed, as on POST/PATCH.
+            assert_eq!(
+                status_for_ct(
+                    "DELETE",
+                    Some("application/vnd.api+json; profile=\"https://example.com/p\"")
+                )
+                .await,
+                StatusCode::OK
+            );
+            // A lookalike is not a JSON:API media type, so DELETE skips it.
+            assert_eq!(
+                status_for_ct("DELETE", Some("application/vnd.api+jsonx; charset=utf-8")).await,
+                StatusCode::OK
+            );
         });
     }
 

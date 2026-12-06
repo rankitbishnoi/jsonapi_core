@@ -180,6 +180,13 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `check_content_type` is unchanged, and the body extractors (`JsonApi<T>`,
   `JsonApiAtomic`) keep using it: the layer is where the rule is enforced. See
   Upgrading for atomic servers.
+- **`jsonapi_http`: a `DELETE` with a JSON:API `Content-Type` gets the full
+  `Content-Type` check.** When its `Content-Type` essence is
+  `application/vnd.api+json` (in any case), `ContentTypeLayer` and
+  `JsonApiLayer` check it as they check a `POST`, so a parameter other than
+  `ext` / `profile` (`; charset=utf-8`) is `415`, as JSON:API 1.1 requires for
+  every request. A `DELETE` with no `Content-Type` or a non-JSON:API one is
+  still not checked.
 - **`jsonapi_http`: an unknown include path names the `include` parameter.** It
   still answers `400`, now with `source.parameter: "include"` (it had no
   `source`), matching `IncludeLimitLayer`.
@@ -411,6 +418,10 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   is now `415`, on `POST` / `PUT` / `PATCH` and on a `DELETE` with a JSON:API
   `Content-Type`. List every extension you accept with `.ext([..])` on
   `JsonApiLayer` or `ContentTypeLayer`.
+- A `DELETE` whose `Content-Type` is `application/vnd.api+json` with a
+  parameter other than `ext` / `profile` (for example `; charset=utf-8`) is now
+  `415`; 0.4 passed it. Send the bare media type, or no `Content-Type` on a
+  `DELETE` without a body.
 - Atomic Operations servers: advertise the extension with
   `.ext([ATOMIC_EXT_URI])` on `JsonApiLayer` (or on both `AcceptLayer` and
   `ContentTypeLayer`). Without it, core `1.1` answers `406` to
