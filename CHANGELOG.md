@@ -125,15 +125,15 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `fields[..]`, `page[..]` and `filter[..]` parameters are unaffected. A name
   containing any character other than `a`-`z` (`camelCase`, `foo_bar`) is
   implementation-specific and passes when it is a valid JSON:API member name;
-  any other (`_`, `-x`, `a$b`) is rejected with reason `invalid query parameter
-  name`, as JSON:API 1.1 requires. A misused family is rejected the same way: a
+  any other (`_`, `-x`, `a$b`, or an empty name such as `[x]`) is rejected
+  with reason `invalid query parameter name`, as JSON:API 1.1 requires. A
+  misused family is rejected the same way: a
   bare `filter`, `page` or `fields` (no `[...]`), or a `sort` or `include` with
   a `[...]` suffix. Allow such names with `allow_query_params` on any of the
   three `jsonapi_http` guard layers (the extractors check against the merged
   list, so a route-level layer works too); listing a family name such as
-  `page` accepts its bare form,
-  or call `jsonapi_http::check_query_param_names` in handlers that use no
-  extractor. The guard layers themselves reject unknown parameters only when
+  `page` accepts its bare form. In a handler with no extractor, call
+  `jsonapi_http::check_query_param_names`. The guard layers themselves reject unknown parameters only when
   opted in with `reject_unknown_query_params()`, so routes without a JSON:API
   extractor are unaffected by default.
 - **`jsonapi_axum` feature `sqlx` now targets sqlx 0.9.** The optional `sqlx`
@@ -396,10 +396,11 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `.allow_query_params([..])` on `JsonApiLayer`, `ContentTypeLayer` or
   `AcceptLayer`, or with an `Extension(AllowedQueryParams(..))`.
 - A bare `page`, `filter` or `fields`, or a `sort` / `include` with brackets,
-  is now 400 from every extractor. List the bare name in `allow_query_params`
-  to accept it; core does not parse bare `page` / `filter`, so read the value
-  from the request `Uri`. A name with a non-`a-z` character must be a valid
-  JSON:API member name or be allowlisted (for example `_`).
+  is now 400 from every extractor. List the family name in
+  `allow_query_params` to accept it; core does not parse bare `page` /
+  `filter`, so read the value from the request `Uri`. A name with a non-`a-z`
+  character must be a valid JSON:API member name or be allowlisted (for
+  example jQuery's `_` or Google's `_gl`).
 - With feature `sqlx`, unique and foreign-key violations are now `409` and
   not-null and check violations `422`, where they were `500`. Update clients
   and tests that expected `500`; on create and update queries where a

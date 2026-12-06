@@ -22,8 +22,9 @@
 //! Every layer merges its `allow_query_params` list into any
 //! [`AllowedQueryParams`] already on the request (union), so the JSON:API
 //! extractors under it, which reject unknown all-lowercase query parameters,
-//! misused families and invalid member names, accept those names. By default a layer does not reject unknown parameters
-//! itself, so routes without a JSON:API extractor are unaffected.
+//! misused families and invalid member names, accept those names. By default
+//! a layer does not reject unknown parameters itself, so routes without a
+//! JSON:API extractor are unaffected.
 //!
 //! With `reject_unknown_query_params()`, the layer also rejects them with a
 //! `400` (via [`check_query_param_names`]) for every request under it, after

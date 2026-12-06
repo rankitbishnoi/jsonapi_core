@@ -22,7 +22,7 @@ use jsonapi_http::{
 
 use crate::error::JsonApiError;
 
-/// Reject unknown or invalid query parameter names (see
+/// Reject unknown, misused or invalid query parameter names (see
 /// [`check_query_param_names`]), unless an enforcing guard
 /// layer or an earlier extractor already checked this exact query string (a
 /// [`QueryNamesChecked`] marker that covers `uri`). The allowlist comes from

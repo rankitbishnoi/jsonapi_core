@@ -10,8 +10,8 @@
 //!   used in its spec form: `fields`, `page` and `filter` need a `[...]`
 //!   suffix, and `sort` and `include` must not have one.
 //! - Any other base name is implementation-specific, and must be a valid
-//!   JSON:API member name (`fooBar`, `foo_bar` and `foo-bar` are; `_`, `-x`
-//!   and `a$b` are not).
+//!   JSON:API member name (`fooBar`, `foo_bar` and `foo-bar` are; `_`, `-x`,
+//!   `a$b` and an empty name such as `[x]` are not).
 //!
 //! The allowlist ([`AllowedQueryParams`], filled by `allow_query_params` on the
 //! guard layers) is the escape hatch for both rules: a listed name passes even
@@ -139,6 +139,12 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
             .split_once('[')
             .map_or((&*name, false), |(base, _)| (base, true));
         let allowed = allowed_custom.contains(&base);
+        if base.is_empty() && !name.is_empty() && !allowed {
+            return Err(Error::QueryParse {
+                param: name.into_owned(),
+                reason: "invalid query parameter name".to_owned(),
+            });
+        }
         let misuse = match base {
             _ if allowed => None,
             "filter" | "page" | "fields" if !bracketed => Some("missing [...] suffix"),
@@ -278,6 +284,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn allowlisting_a_family_admits_its_misuse() {
+        assert!(check("?sort[x]=1", &["sort"]).is_ok());
+        assert!(check("?include[x]=1", &["include"]).is_ok());
+        // Listing one family does not admit another.
+        assert!(check("?filter=x", &["page"]).is_err());
+    }
+
+    #[test]
+    fn double_question_mark_strips_one() {
+        // The URI query is `?foo=1`; one leading `?` is stripped, as core does.
+        match check("??foo=1", &[]) {
+            Err(Error::QueryParse { param, .. }) => assert_eq!(param, "foo"),
+            other => panic!("expected QueryParse, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn empty_base_name_is_invalid() {
+        for query in ["?[x]=1", "?%5Bx%5D=1"] {
+            match check(query, &[]) {
+                Err(Error::QueryParse { param, reason }) => {
+                    assert_eq!(param, "[x]", "{query}");
+                    assert_eq!(reason, "invalid query parameter name", "{query}");
+                }
+                other => panic!("{query}: expected QueryParse, got {other:?}"),
+            }
+        }
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -291,7 +327,12 @@ mod tests {
             }
 
             #[test]
-            fn lowercase_rejected_iff_unknown(name in "[a-z]{1,8}") {
+            fn lowercase_rejected_iff_unknown(
+                name in prop_oneof![
+                    prop::sample::select(SPEC_FAMILIES.to_vec()).prop_map(String::from),
+                    "[a-z]{1,8}",
+                ],
+            ) {
                 let family = SPEC_FAMILIES.contains(&name.as_str());
                 let ok = check(&format!("?{name}[x]=1"), &[]).is_ok()
                     || check(&format!("?{name}=1"), &[]).is_ok();
