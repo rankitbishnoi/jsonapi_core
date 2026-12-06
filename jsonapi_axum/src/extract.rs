@@ -200,7 +200,8 @@ impl<T: ResourceObject> JsonApi<T> {
 
 /// The application's base URL for building `self`/`related` links and the
 /// `Location` header, provided from application state via
-/// [`FromRef`].
+/// [`FromRef`]. Apps without state use `axum::Extension<BaseUrl>` instead;
+/// see "Without application state" below.
 ///
 /// The base URL is an explicit,
 /// app-configured value rather than one derived from the request `Host` /
@@ -220,6 +221,26 @@ impl<T: ResourceObject> JsonApi<T> {
 ///
 /// async fn handler(BaseUrl(base): BaseUrl) -> String { base }
 /// ```
+///
+/// # Without application state
+///
+/// `BaseUrl` is also a plain value, so a router whose state is `()` (or a
+/// framework that owns the state type) can supply it as an axum extension
+/// and read it back with `Extension<BaseUrl>`:
+///
+/// ```no_run
+/// use axum::{Extension, Router, routing::get};
+/// use jsonapi_axum::BaseUrl;
+///
+/// async fn handler(Extension(BaseUrl(base)): Extension<BaseUrl>) -> String { base }
+///
+/// let app: Router = Router::new()
+///     .route("/", get(handler))
+///     .layer(Extension(BaseUrl("https://api.example".into())));
+/// ```
+///
+/// A request that reaches the handler without the layer is rejected by axum
+/// with a 500.
 #[derive(Debug, Clone)]
 pub struct BaseUrl(pub String);
 
@@ -256,11 +277,67 @@ where
 /// JSON:API query extractor that additionally validates `include` paths against
 /// an [`Arc<TypeRegistry>`] pulled from application state, rooted at `T`'s
 /// resource type. Opt-in: apps without a registry use [`JsonApiQuery`] instead.
+///
+/// Apps without axum state, or with a registry from a DI container or request
+/// extension, call [`from_query`](Self::from_query) instead.
 #[derive(Debug, Clone)]
 pub struct JsonApiQueryValidated<T> {
     /// The parsed and include-validated query.
     pub query: Query,
     _marker: PhantomData<T>,
+}
+
+impl<T: ResourceObject + 'static> JsonApiQueryValidated<T> {
+    /// Validate the `include` paths of an already-parsed [`Query`] against
+    /// `registry`, rooted at `T`'s resource type.
+    ///
+    /// Use this when the registry does not come from axum state, for example
+    /// when it is resolved from a DI container (such as Laravel's `Inject`) or
+    /// from a request extension. The state-based extractor calls this same
+    /// function, so both routes produce identical errors.
+    ///
+    /// It does not parse the query or check parameter names. Take the `Query`
+    /// from [`JsonApiQuery`], which does both.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use axum::Extension;
+    /// use jsonapi_axum::{JsonApiError, JsonApiQuery, JsonApiQueryValidated};
+    /// use jsonapi_core::TypeRegistry;
+    ///
+    /// #[derive(Debug, Clone, jsonapi_core::JsonApi)]
+    /// #[jsonapi(type = "articles")]
+    /// struct Article {
+    ///     #[jsonapi(id)]
+    ///     id: String,
+    ///     title: String,
+    /// }
+    ///
+    /// async fn list(
+    ///     Extension(registry): Extension<Arc<TypeRegistry>>,
+    ///     JsonApiQuery(query): JsonApiQuery,
+    /// ) -> Result<(), JsonApiError> {
+    ///     let validated = JsonApiQueryValidated::<Article>::from_query(query, &registry)?;
+    ///     let _includes = &validated.query.include;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// A 400 [`JsonApiError`] naming the offending segment when an `include`
+    /// path is not a known relationship path from `T`.
+    pub fn from_query(query: Query, registry: &TypeRegistry) -> Result<Self, JsonApiError> {
+        let root = T::type_info().type_name;
+        let includes: Vec<&str> = query.include.iter().map(String::as_str).collect();
+        registry
+            .validate_include_paths(root, &includes)
+            .map_err(|err| JsonApiError::from_core(&err))?;
+
+        Ok(JsonApiQueryValidated {
+            query,
+            _marker: PhantomData,
+        })
+    }
 }
 
 impl<T, S> FromRequestParts<S> for JsonApiQueryValidated<T>
@@ -273,18 +350,7 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let query = parsed_query(parts)?;
-
-        let registry = Arc::<TypeRegistry>::from_ref(state);
-        let root = T::type_info().type_name;
-        let includes: Vec<&str> = query.include.iter().map(String::as_str).collect();
-        registry
-            .validate_include_paths(root, &includes)
-            .map_err(|err| JsonApiError::from_core(&err))?;
-
-        Ok(JsonApiQueryValidated {
-            query: Query::clone(&query),
-            _marker: PhantomData,
-        })
+        Self::from_query(Query::clone(&query), &Arc::<TypeRegistry>::from_ref(state))
     }
 }
 
@@ -670,6 +736,68 @@ mod tests {
                     .unwrap()
                     .contains("bogus")
             );
+        });
+    }
+
+    fn query_with_include(include: &[&str]) -> Query {
+        let uri = format!("/articles?include={}", include.join(","));
+        parse_query(&uri.parse().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn from_query_accepts_known_include() {
+        let validated = JsonApiQueryValidated::<Article>::from_query(
+            query_with_include(&["author"]),
+            &registry(),
+        )
+        .unwrap();
+        assert_eq!(validated.query.include, ["author"]);
+    }
+
+    #[test]
+    fn from_query_rejects_unknown_include() {
+        pollster::block_on(async {
+            let err = JsonApiQueryValidated::<Article>::from_query(
+                query_with_include(&["bogus"]),
+                &registry(),
+            )
+            .unwrap_err();
+            let (status, json) = status_of(axum::response::IntoResponse::into_response(err)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(
+                json["errors"][0]["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("bogus")
+            );
+        });
+    }
+
+    #[test]
+    fn from_query_and_extractor_errors_are_identical() {
+        pollster::block_on(async {
+            let request = Request::builder()
+                .uri("/articles?include=bogus")
+                .body(Body::empty())
+                .unwrap();
+            let via_extractor = validated_router().oneshot(request).await.unwrap();
+            let via_status = via_extractor.status();
+            let via_extractor = axum::body::to_bytes(via_extractor.into_body(), usize::MAX)
+                .await
+                .unwrap();
+
+            let direct = JsonApiQueryValidated::<Article>::from_query(
+                query_with_include(&["bogus"]),
+                &registry(),
+            )
+            .unwrap_err();
+            let direct = axum::response::IntoResponse::into_response(direct);
+            let direct_status = direct.status();
+            let direct = axum::body::to_bytes(direct.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(via_status, direct_status);
+            assert_eq!(via_extractor, direct);
         });
     }
 

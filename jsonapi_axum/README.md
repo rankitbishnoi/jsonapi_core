@@ -15,9 +15,9 @@ can back adapters for other frameworks.
 |------|------|
 | `JsonApi<T>` | Extract and deserialize a typed request document (`415` / `400` / `409` / `422` on failure, with `source.pointer`). |
 | `JsonApiQuery` | Parse `sort` / `page` / `filter` / `fields` / `include` into a typed `Query`. Needs no application state. |
-| `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` in state. Opt-in. |
+| `JsonApiQueryValidated<T>` | Like `JsonApiQuery`, but also validates `include` paths against a `TypeRegistry` from state, or one you pass to `from_query`. Opt-in. |
 | `JsonApiResponse<P, I>` | An `IntoResponse` that serializes a document with the JSON:API media type. Supports custom status and `ext`/`profile`. |
-| `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. |
+| `JsonApiError` | The shared rejection + error responder — every failure renders as a spec-shaped error document. Also a `std::error::Error`, so it can pass through other error types. |
 | `ContentTypeLayer` / `AcceptLayer` / `JsonApiLayer` | tower layers that enforce `Content-Type` (415) and `Accept` (406) for a whole router, add `Vary: Accept` (the two that negotiate `Accept`), allowlist custom query parameters, and (opt in) reject unknown query parameters (400) and stamp negotiated profiles. |
 | `IncludeLimitLayer` | tower layer that rejects an `include` with more than 20 paths or a path deeper than 3 (both configurable) with a `400` before any handler runs. |
 | `PageNumberParams` / `OffsetParams` / `CursorParams` | Pagination extractors with a per-route default and max page size (`<DEFAULT, MAX>`) and link builders. |
@@ -140,6 +140,8 @@ async fn list(query: JsonApiQueryValidated<Article>) -> JsonApiResponse<Article>
 }
 
 // Router::new().route("/articles", get(list)).with_state(Arc::new(registry))
+//
+// Without state: JsonApiQueryValidated::<Article>::from_query(query, &registry)
 ```
 
 Apps that don't need include validation use `JsonApiQuery`, which requires no state.
@@ -297,7 +299,7 @@ A handler can read the resolved id with the `RequestId` extractor.
 | Feature | Effect |
 |---|---|
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`; also `JsonApiValidated<T>`. |
-| `anyhow` | `From<anyhow::Error> for JsonApiError` = `500`. |
+| `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |

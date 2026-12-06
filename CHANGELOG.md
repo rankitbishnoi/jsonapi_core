@@ -95,6 +95,16 @@ Changes for http `0.5.0`.
 
 ### Added
 
+- `jsonapi_axum`: `JsonApiQueryValidated::from_query` validates include paths
+  against a registry you pass in, for apps without axum state or with a DI
+  container. The guide and the `BaseUrl` rustdoc show how to supply `BaseUrl`
+  without state through `axum::Extension<BaseUrl>`.
+- `jsonapi_axum`: `JsonApiError` implements `std::error::Error` and `Display`,
+  and has `status()`, so it can travel through another framework's error type
+  (such as `anyhow::Error` or `laravel::Error`) and be recovered by
+  downcasting. With the `anyhow` feature, `From<anyhow::Error>` returns a
+  wrapped `JsonApiError` unchanged, including under `.context()`; any other
+  `anyhow::Error` is still a `500`.
 - `jsonapi_http`: feature `atomic-ops` (also enabled by `jsonapi_axum`'s
   `atomic-ops`) and module `jsonapi_http::atomic`. `deserialize_atomic_body`
   parses an Atomic Operations body into an `AtomicRequest`, answering `400`
