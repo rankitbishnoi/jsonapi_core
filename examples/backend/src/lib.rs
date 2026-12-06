@@ -1,5 +1,6 @@
 pub mod config;
 pub mod domain;
+pub mod openapi;
 pub mod repo;
 pub mod resource;
 pub mod router;

@@ -33,6 +33,7 @@
 - [Error Handling in axum](./axum-error-handling.md)
 - [Compound Documents and Pagination](./axum-includes-pagination.md)
 - [Testing axum Handlers](./axum-testing.md)
+- [OpenAPI Generation](./openapi.md)
 
 # Extensions
 

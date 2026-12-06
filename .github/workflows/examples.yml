@@ -10,6 +10,8 @@ on:
       - 'jsonapi_core_validation/**'
       - 'jsonapi_http/**'
       - 'jsonapi_axum/**'
+      - 'jsonapi_openapi/**'
+      - 'jsonapi_openapi_derive/**'
       - '.github/workflows/examples.yml'
   pull_request:
     branches: [main]
@@ -20,6 +22,8 @@ on:
       - 'jsonapi_core_validation/**'
       - 'jsonapi_http/**'
       - 'jsonapi_axum/**'
+      - 'jsonapi_openapi/**'
+      - 'jsonapi_openapi_derive/**'
       - '.github/workflows/examples.yml'
 
 concurrency:

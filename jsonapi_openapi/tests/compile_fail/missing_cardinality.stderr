@@ -1,0 +1,5 @@
+error: relationship field `author` needs #[jsonapi_schema(to_one)] or #[jsonapi_schema(to_many)]
+  --> tests/compile_fail/missing_cardinality.rs:10:5
+   |
+10 |     author: jsonapi_core::Relationship<jsonapi_core::Resource>,
+   |     ^^^^^^

@@ -22,6 +22,7 @@ A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for R
 - **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
 - **Sparse fieldsets** — typed and dynamic filtering paths
 - **Include path validation** — relationship graph walking with static type metadata
+- **OpenAPI generation** — [`jsonapi_openapi`](https://docs.rs/jsonapi_openapi) derives OpenAPI 3.1 schemas for your resources with `utoipa`
 - **Atomic Operations extension** — feature-gated `atomic` module implementing the JSON:API v1.1 Atomic Operations extension (add/update/remove, lid cross-refs)
 
 ## Install
@@ -140,6 +141,8 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 | `jsonapi_core_validation/` | Shared member-name validation used by both the runtime and derive crates (internal implementation detail). |
 | `jsonapi_http/` | Framework-agnostic HTTP integration (request parsing, response building, tower layers). |
 | `jsonapi_axum/` | [axum](https://docs.rs/axum) adapter: JSON:API extractors, responders, and middleware. |
+| `jsonapi_openapi/` | OpenAPI 3.1 schemas for JSON:API resources and documents, on utoipa. |
+| `jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
 | `acceptance/` | Spec-conformance integration tests. |
 | `docs/` | The guide book (this is what you're reading). |
 
@@ -149,7 +152,7 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 
 ### Release lines
 
-The workspace publishes two independently versioned release lines:
+The workspace publishes three independently versioned release lines:
 
 - **Core (1.x)** — `jsonapi_core`, `jsonapi_core_derive`, and
   `jsonapi_core_validation`, versioned in lockstep and released together under a
@@ -160,11 +163,19 @@ The workspace publishes two independently versioned release lines:
   0.20 and `sqlx` 0.8), so they stay on 0.x and take a minor bump whenever one
   of those crates does — without forcing a `jsonapi_core` major release. They
   depend on `jsonapi_core = "1.1"`.
+- **OpenAPI (0.x)** — `jsonapi_openapi` and `jsonapi_openapi_derive`, released
+  together under an `openapi-v<version>` tag, with `jsonapi_openapi` depending on
+  the derive crate by exact version. Their public API exposes `utoipa` 6, so
+  they stay on 0.x and take a minor bump whenever `utoipa` takes a major.
+  `jsonapi_core` has no `utoipa` dependency. They depend on
+  `jsonapi_core = "1.1"`, so that version must be on crates.io before the first
+  OpenAPI release.
 
 Pin only the crates you depend on directly (e.g. `jsonapi_core = "1"` for the
-type model, `jsonapi_axum = "0.5"` for an axum service); `jsonapi_core_derive`
-is re-exported via the `derive` feature and `jsonapi_core_validation` is an
-internal detail.
+type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"`
+for OpenAPI schemas); `jsonapi_core_derive` is re-exported via the `derive`
+feature, `jsonapi_openapi_derive` is re-exported by `jsonapi_openapi`, and
+`jsonapi_core_validation` is an internal detail.
 
 ### What is public API
 
@@ -245,8 +256,9 @@ is deliberately not sealed.
 ### MSRV policy
 
 The minimum supported Rust version is currently **1.94.1**. MSRV bumps require
-a minor-version release (`1.x.0` on the core line, `0.x.0` on the HTTP line) and
-will be called out in the [changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
+a minor-version release (`1.x.0` on the core line, `0.x.0` on the HTTP and
+OpenAPI lines) and will be called out in the
+[changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
 
 ### Stability
 

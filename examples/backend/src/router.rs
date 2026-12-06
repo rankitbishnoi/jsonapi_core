@@ -8,6 +8,7 @@ use jsonapi_axum::{
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
+use crate::openapi;
 use crate::routes;
 use crate::state::AppState;
 
@@ -16,7 +17,7 @@ pub fn build_router(state: AppState) -> Router {
     // Read cors_origins before state is moved into `.with_state`.
     let cors = build_cors(&state.cors_origins);
 
-    Router::new()
+    let api = Router::new()
         .route("/health", get(routes::health::health))
         .route(
             "/articles",
@@ -47,14 +48,23 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::post(routes::operations::operations),
         )
         .fallback(not_found)
-        // Layers applied last-added = outermost. CORS must be OUTERMOST so that
-        // responses short-circuited by inner layers (e.g. JsonApiLayer's 415/406
-        // content-negotiation guard) still receive `Access-Control-Allow-Origin`;
-        // otherwise the browser blocks those error responses as CORS failures.
-        // Order from innermost to outermost:
-        .layer(TraceLayer::new_for_http())
         .layer(IncludeLimitLayer::new())
-        .layer(JsonApiLayer::new().ext([jsonapi_core::atomic::ATOMIC_EXT_URI]))
+        .layer(JsonApiLayer::new().ext([jsonapi_core::atomic::ATOMIC_EXT_URI]));
+
+    // `/openapi.json` is merged OUTSIDE `JsonApiLayer`: OpenAPI tooling (Swagger
+    // UI, codegen) sends `Accept: application/json`, which the JSON:API
+    // content-negotiation guard would answer with 406.
+    //
+    // Layers applied last-added = outermost. CORS must be OUTERMOST so that
+    // responses short-circuited by inner layers (e.g. JsonApiLayer's 415/406
+    // content-negotiation guard) still receive `Access-Control-Allow-Origin`;
+    // otherwise the browser blocks those error responses as CORS failures.
+    // Order from innermost to outermost: IncludeLimit, JsonApi (api routes
+    // only), then Trace, NormalizeErrors, RequestId, CORS (all routes).
+    Router::new()
+        .route("/openapi.json", get(openapi::openapi_json))
+        .merge(api)
+        .layer(TraceLayer::new_for_http())
         .layer(NormalizeErrorsLayer::new())
         .layer(RequestIdLayer::new().generate())
         .layer(cors)
