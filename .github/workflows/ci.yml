@@ -67,6 +67,10 @@ jobs:
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test --workspace --all-features --verbose
+      - name: Test jsonapi_axum without debug-errors (sqlx no-leak tests)
+        env:
+          SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
+        run: cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid --verbose
       - name: Test (no default features)
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}

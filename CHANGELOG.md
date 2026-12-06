@@ -139,6 +139,10 @@ Changes for http `0.5.0`.
   violation can only mean a missing related resource (create and update
   handlers), use the new `SqlxResultExt::fk_as_not_found` to answer `404`
   instead.
+- **`jsonapi_axum`: sqlx pool exhaustion is `503`, not `500`** (feature
+  `sqlx`). `sqlx::Error::PoolTimedOut` and `PoolClosed` now map to `503 Service
+  Unavailable` with no `detail`, so clients and load balancers can tell
+  "overloaded, retry" from a server bug.
 - **`jsonapi_axum`: `from_validation_errors` keeps nested and schema-level
   errors** (feature `validator`). `from_validation_errors` and
   `JsonApiError::from_validation_errors` now expand nested
@@ -370,6 +374,9 @@ Changes for http `0.5.0`.
   and tests that expected `500`; on create and update queries where a
   foreign-key violation means a missing related resource, call
   `.fk_as_not_found()` (from `SqlxResultExt`) to answer `404`.
+- With feature `sqlx`, `sqlx::Error::PoolTimedOut` and `PoolClosed` are now
+  `503`, where they were `500`. Update clients, alerts and tests that matched
+  `500` for pool exhaustion.
 - With feature `validator`, `from_validation_errors` now returns errors for
   nested `#[validate(nested)]` fields that it used to drop, and a schema-level
   error's `source.pointer` is `/data`, not `/data/attributes/__all__`. Update

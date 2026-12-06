@@ -259,7 +259,8 @@ impl From<anyhow::Error> for JsonApiError {
 impl From<sqlx::Error> for JsonApiError {
     /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations
     /// to **409**, not-null and check violations to **422**, `RowNotFound` to
-    /// **404**, and everything else to **500**. Details are fixed generic text;
+    /// **404**, pool exhaustion (`PoolTimedOut`, `PoolClosed`) to **503**, and
+    /// everything else to **500**. Details are fixed generic text;
     /// the database message is appended only when `debug-errors` is enabled.
     ///
     /// A foreign-key violation is ambiguous (a create or update naming a
@@ -271,6 +272,9 @@ impl From<sqlx::Error> for JsonApiError {
 
         let (status, detail) = match &error {
             sqlx::Error::RowNotFound => return Self::not_found("resource not found"),
+            sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => {
+                return Self::from_status(StatusCode::SERVICE_UNAVAILABLE, None);
+            }
             sqlx::Error::Database(db) => match db.kind() {
                 ErrorKind::UniqueViolation => (
                     StatusCode::CONFLICT,
@@ -796,6 +800,21 @@ mod tests {
         ] {
             let (_, json) = read(db_error(kind).into_response());
             assert!(!json.to_string().contains("uq_articles_title"));
+        }
+    }
+
+    #[cfg(feature = "sqlx")]
+    #[test]
+    fn pool_errors_are_503() {
+        for e in [sqlx::Error::PoolTimedOut, sqlx::Error::PoolClosed] {
+            let err = JsonApiError::from(e);
+            assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let (status, json) = read(err.into_response());
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            #[cfg(not(feature = "debug-errors"))]
+            assert!(json["errors"][0].get("detail").is_none());
+            #[cfg(feature = "debug-errors")]
+            let _ = json;
         }
     }
 

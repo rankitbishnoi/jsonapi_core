@@ -127,7 +127,7 @@ found and still becomes a `500`: the outer error type decides.
 |---------|--------|
 | `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` `/data/attributes/<field>`, deterministic ordering. `from_validation_errors_for::<T>` maps fields to wire names (and relationships to `/data/relationships/<wire>`) via `ResourceObject::wire_member`; nested segments stay Rust field names. `from_validation_errors_for_body::<T>(&errors, &body)` also maps nested members to the keys the client sent in `body`. Also enables the `JsonApiValidated<T>` extractor. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `409` (`SqlxResultExt::fk_as_not_found` turns it into `404`), not-null / check violation → `422`, else `500`. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` → `404`, unique violation → `409`, foreign-key violation → `409` (`SqlxResultExt::fk_as_not_found` turns it into `404`), not-null / check violation → `422`, pool timeout or closed (`PoolTimedOut`, `PoolClosed`) → `503`, else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500`, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (local debugging only). |
 
 ```toml
