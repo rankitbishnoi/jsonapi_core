@@ -42,6 +42,9 @@ impl sqlx::error::DatabaseError for FakeDbError {
     fn kind(&self) -> sqlx::error::ErrorKind {
         match self.kind {
             sqlx::error::ErrorKind::UniqueViolation => sqlx::error::ErrorKind::UniqueViolation,
+            sqlx::error::ErrorKind::ExclusionViolation => {
+                sqlx::error::ErrorKind::ExclusionViolation
+            }
             sqlx::error::ErrorKind::ForeignKeyViolation => {
                 sqlx::error::ErrorKind::ForeignKeyViolation
             }
@@ -64,6 +67,7 @@ fn status_of(error: impl Into<JsonApiError>) -> StatusCode {
 fn constraint_violations_map_to_409_and_422() {
     use sqlx::error::ErrorKind::*;
     assert_eq!(status_of(db(UniqueViolation)), StatusCode::CONFLICT);
+    assert_eq!(status_of(db(ExclusionViolation)), StatusCode::CONFLICT);
     assert_eq!(status_of(db(ForeignKeyViolation)), StatusCode::CONFLICT);
     assert_eq!(
         status_of(db(NotNullViolation)),

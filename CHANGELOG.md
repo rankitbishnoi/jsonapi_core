@@ -141,19 +141,21 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `SqlxResultExt` take sqlx 0.9 types. sqlx 0.8's SQLite driver pulls in
   `libsqlite3-sys` 0.30, which carries RUSTSEC-2026-0459; sqlx 0.9 fixes that.
   sqlx 0.9's new `ErrorKind::ExclusionViolation` (a Postgres exclusion
-  constraint, `Other` under 0.8) stays `500`, so no status changes.
+  constraint) is `409`, like a unique violation; under 0.8 it was `Other`
+  (`500`).
 - **`jsonapi_axum`: `From<sqlx::Error> for JsonApiError` maps constraint
-  violations** (feature `sqlx`). Unique and foreign-key violations are `409`,
-  and not-null and check violations are `422`. Details are generic (constraint
+  violations** (feature `sqlx`). Unique, exclusion and foreign-key violations
+  are `409`, and not-null and check violations are `422`. Details are generic (constraint
   and column names are never echoed unless `debug-errors` is on). A
   foreign-key violation no longer surfaces as `500`. Where a foreign-key
   violation can only mean a missing related resource (create and update
   handlers), use the new `SqlxResultExt::fk_as_not_found` to answer `404`
   instead.
-- **`jsonapi_axum`: sqlx pool exhaustion is `503`, not `500`** (feature
-  `sqlx`). `sqlx::Error::PoolTimedOut` and `PoolClosed` now map to `503 Service
-  Unavailable` with no `detail`, so clients and load balancers can tell
-  "overloaded, retry" from a server bug.
+- **`jsonapi_axum`: sqlx pool exhausted or closed is `503`, not `500`**
+  (feature `sqlx`). `sqlx::Error::PoolTimedOut` and `PoolClosed` now map to
+  `503 Service Unavailable` with the generic `detail` "database unavailable"
+  (plus the sqlx message under `debug-errors`), so clients and load balancers
+  can tell "overloaded, retry" from a server bug.
 - **`jsonapi_axum`: `from_validation_errors` keeps nested and schema-level
   errors** (feature `validator`). `from_validation_errors` and
   `JsonApiError::from_validation_errors` now expand nested
@@ -401,6 +403,10 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   and tests that expected `500`; on create and update queries where a
   foreign-key violation means a missing related resource, call
   `.fk_as_not_found()` (from `SqlxResultExt`) to answer `404`.
+- With feature `sqlx`, a Postgres exclusion-constraint violation
+  (`ErrorKind::ExclusionViolation` in sqlx 0.9, `Other` in 0.8) is now `409`,
+  like a unique violation, where it was `500`. Update clients and tests that
+  expected `500`.
 - With feature `sqlx`, `sqlx::Error::PoolTimedOut` and `PoolClosed` are now
   `503`, where they were `500`. Update clients, alerts and tests that matched
   `500` for pool exhaustion.

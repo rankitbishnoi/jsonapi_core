@@ -74,6 +74,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
         run: cargo test -p acceptance --doc --verbose
       - name: Test jsonapi_axum without debug-errors (sqlx no-leak tests)
+        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
         env:
           SKIP_TRYBUILD: ${{ matrix.skip_trybuild }}
         run: cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid --verbose

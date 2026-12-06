@@ -257,12 +257,12 @@ impl From<anyhow::Error> for JsonApiError {
 #[cfg(feature = "sqlx")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlx")))]
 impl From<sqlx::Error> for JsonApiError {
-    /// Maps by [`sqlx::error::ErrorKind`]: unique and foreign-key violations
-    /// to **409**, not-null and check violations to **422**, `RowNotFound` to
-    /// **404**, pool exhaustion (`PoolTimedOut`, `PoolClosed`) to **503**, and
-    /// everything else (including `ErrorKind::ExclusionViolation`) to **500**.
-    /// Details are fixed generic text;
-    /// the database message is appended only when `debug-errors` is enabled.
+    /// Maps by [`sqlx::error::ErrorKind`]: unique, exclusion and foreign-key
+    /// violations to **409**, not-null and check violations to **422**,
+    /// `RowNotFound` to **404**, pool exhaustion or closure (`PoolTimedOut`,
+    /// `PoolClosed`) to **503**, and everything else to **500**. Details are
+    /// fixed generic text; the database message is appended only when
+    /// `debug-errors` is enabled.
     ///
     /// A foreign-key violation is ambiguous (a create or update naming a
     /// missing related resource, or a delete blocked by dependents), so it
@@ -274,12 +274,16 @@ impl From<sqlx::Error> for JsonApiError {
         let (status, detail) = match &error {
             sqlx::Error::RowNotFound => return Self::not_found("resource not found"),
             sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => {
-                return Self::from_status(StatusCode::SERVICE_UNAVAILABLE, None);
+                (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             }
             sqlx::Error::Database(db) => match db.kind() {
                 ErrorKind::UniqueViolation => (
                     StatusCode::CONFLICT,
                     "resource conflicts with an existing resource",
+                ),
+                ErrorKind::ExclusionViolation => (
+                    StatusCode::CONFLICT,
+                    "operation conflicts with an existing resource",
                 ),
                 ErrorKind::ForeignKeyViolation => (
                     StatusCode::CONFLICT,
@@ -794,14 +798,14 @@ mod tests {
     }
 
     /// sqlx 0.9 reports a Postgres exclusion-constraint violation as
-    /// `ExclusionViolation`; under 0.8 it was `Other`. It stays 500, so the
-    /// move to 0.9 changes no status.
+    /// `ExclusionViolation` (under 0.8 it was `Other`, so 500). Like a unique
+    /// violation, it is a conflict with an existing resource.
     #[cfg(feature = "sqlx")]
     #[test]
-    fn exclusion_violation_stays_500() {
+    fn exclusion_violation_is_409() {
         let (status, json) =
             read(db_error(sqlx::error::ErrorKind::ExclusionViolation).into_response());
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(status, StatusCode::CONFLICT);
         #[cfg(not(feature = "debug-errors"))]
         assert!(!json.to_string().contains("uq_articles_title"));
         #[cfg(feature = "debug-errors")]
@@ -815,6 +819,7 @@ mod tests {
             sqlx::error::ErrorKind::UniqueViolation,
             sqlx::error::ErrorKind::ForeignKeyViolation,
             sqlx::error::ErrorKind::NotNullViolation,
+            sqlx::error::ErrorKind::ExclusionViolation,
             sqlx::error::ErrorKind::Other,
         ] {
             let (_, json) = read(db_error(kind).into_response());
@@ -830,10 +835,11 @@ mod tests {
             assert_eq!(err.status(), StatusCode::SERVICE_UNAVAILABLE);
             let (status, json) = read(err.into_response());
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            let detail = json["errors"][0]["detail"].as_str().unwrap();
             #[cfg(not(feature = "debug-errors"))]
-            assert!(json["errors"][0].get("detail").is_none());
+            assert_eq!(detail, "database unavailable");
             #[cfg(feature = "debug-errors")]
-            let _ = json;
+            assert!(detail.starts_with("database unavailable: "), "{detail}");
         }
     }
 
