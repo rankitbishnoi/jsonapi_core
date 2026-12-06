@@ -372,8 +372,8 @@
 //! let mt = validate_content_type("application/vnd.api+json").unwrap();
 //! assert!(mt.ext.is_empty());
 //!
-//! // Negotiate an Accept header (returns the client's requested ext/profile
-//! // filtered by server capabilities)
+//! // Negotiate an Accept header (returns the chosen entry's ext, each of which
+//! // must be advertised, and its profiles filtered to what the server supports)
 //! let response = negotiate_accept(
 //!     "application/vnd.api+json, application/json",
 //!     &[],  // server extensions

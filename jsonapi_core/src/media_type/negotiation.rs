@@ -215,6 +215,9 @@ pub fn validate_content_type(header: &str) -> crate::Result<JsonApiMediaType> {
 /// yields a plain media type. Requested `profile` URIs the server does not
 /// support are dropped, because servers may ignore profiles.
 ///
+/// A `*/*` or `application/*` entry accepts a plain response, so it rescues an
+/// `Accept` whose JSON:API entries ask only for unadvertised extensions.
+///
 /// An entry with `q=0` (or lower) is treated as "not acceptable" and ignored
 /// (RFC 7231 §5.3.1).
 ///

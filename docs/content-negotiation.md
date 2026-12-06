@@ -6,8 +6,9 @@ JSON:API 1.1 has strict rules about HTTP `Content-Type` and `Accept` headers:
 - The only allowed parameters are `ext` (extension URIs) and `profile`
   (profile URIs).
 - Any other parameter on a `Content-Type` is a **415 Unsupported Media Type**.
-- An `Accept` header where every JSON:API instance carries unknown parameters
-  is a **406 Not Acceptable**.
+- An `Accept` header where every JSON:API instance carries unknown parameters,
+  or asks for an `ext` the server does not advertise, is a **406 Not
+  Acceptable** (unless a wildcard entry accepts a plain response).
 
 `jsonapi_core::media_type` provides three building blocks for handling all of
 this:
@@ -143,9 +144,11 @@ assert!(mt.ext.is_empty());
 Requested `profile` URIs the server does not advertise are dropped, because
 JSON:API lets a server ignore profiles.
 
-If every JSON:API instance in `Accept` carries unknown parameters or an
-unsupported `ext`, you get `Error::AllMediaTypesUnsupportedParams` — translate
-to **406 Not Acceptable**.
+A `*/*` or `application/*` entry accepts a plain response, so it rescues an
+`Accept` whose JSON:API entries ask only for unadvertised extensions. If every
+JSON:API instance in `Accept` carries unknown parameters or an unsupported
+`ext`, and no wildcard entry is present, you get
+`Error::AllMediaTypesUnsupportedParams` — translate to **406 Not Acceptable**.
 
 ## Quality weights (`q`)
 

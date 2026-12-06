@@ -7,7 +7,7 @@
 //! cover exhaustively with hand-written cases.
 
 use jsonapi_core::{
-    FieldsetConfig, JsonApiMediaType, MemberNameKind, Query, QueryBuilder, SortField,
+    Error, FieldsetConfig, JsonApiMediaType, MemberNameKind, Query, QueryBuilder, SortField,
     negotiate_accept, validate_content_type, validate_member_name,
 };
 use proptest::prelude::*;
@@ -182,5 +182,57 @@ proptest! {
         let reparsed = JsonApiMediaType::parse(&mt.to_header_value())
             .expect("formatted media type must re-parse");
         prop_assert_eq!(reparsed, mt);
+    }
+}
+
+proptest! {
+    /// `negotiate_accept` with a server that advertises a subset of extensions:
+    /// it never panics, only ever returns advertised extensions, a wildcard
+    /// entry always rescues the request, and a header whose JSON:API entries are
+    /// all disqualified (q=0 or an unadvertised ext) with no wildcard is a 406.
+    #[test]
+    fn negotiate_with_server_ext(
+        entries in prop::collection::vec(
+            (prop::sample::select(vec!["https://e1", "https://e2", "https://e3"]), any::<bool>(), 0u8..=10),
+            1..5,
+        ),
+        server_mask in 0u8..8,
+        wildcard in any::<bool>(),
+    ) {
+        let all = ["https://e1", "https://e2", "https://e3"];
+        let server: Vec<&str> = all
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| server_mask & (1 << i) != 0)
+            .map(|(_, e)| *e)
+            .collect();
+        let mut parts: Vec<String> = entries
+            .iter()
+            .map(|(e, with_ext, q)| {
+                let q = f32::from(*q) / 10.0;
+                if *with_ext {
+                    format!("application/vnd.api+json; ext=\"{e}\"; q={q}")
+                } else {
+                    format!("application/vnd.api+json; q={q}")
+                }
+            })
+            .collect();
+        if wildcard {
+            parts.push("*/*".into());
+        }
+        let header = parts.join(", ");
+        let res = negotiate_accept(&header, &server, &[]);
+        if let Ok(m) = &res {
+            prop_assert!(m.ext.iter().all(|e| server.contains(&e.as_str())));
+        }
+        if wildcard {
+            prop_assert!(res.is_ok());
+        }
+        let all_disqualified = entries
+            .iter()
+            .all(|(e, with_ext, q)| *q == 0 || (*with_ext && !server.contains(e)));
+        if !wildcard && entries.iter().any(|(_, _, q)| *q > 0) && all_disqualified {
+            prop_assert!(matches!(res, Err(Error::AllMediaTypesUnsupportedParams)));
+        }
     }
 }
