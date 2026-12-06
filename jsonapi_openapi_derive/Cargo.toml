@@ -9,7 +9,7 @@ description = "Derive macro for jsonapi_openapi"
 documentation = "https://docs.rs/jsonapi_openapi_derive"
 readme = "README.md"
 keywords = ["jsonapi", "json-api", "openapi", "utoipa", "proc-macro"]
-categories = ["encoding"]
+categories = ["encoding", "development-tools::procedural-macro-helpers"]
 
 [lib]
 proc-macro = true

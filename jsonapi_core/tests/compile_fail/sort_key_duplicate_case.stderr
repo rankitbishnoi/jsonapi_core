@@ -1,0 +1,5 @@
+error: duplicate `case`; give it once per enum
+ --> tests/compile_fail/sort_key_duplicate_case.rs:4:35
+  |
+4 | #[sort(case = "camelCase", case = "snake_case")]
+  |                                   ^^^^^^^^^^^^

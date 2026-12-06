@@ -38,7 +38,7 @@ also available as `jsonapi_axum::jsonapi_core`.
 
 ## A minimal server
 
-```rust,ignore
+```rust
 use axum::routing::get;
 use axum::Router;
 use jsonapi_axum::{DocumentBuilder, JsonApi, JsonApiLayer, JsonApiResponse};
@@ -56,7 +56,28 @@ async fn create(JsonApi(document): JsonApi<Article>) -> JsonApiResponse<Article>
     let article = document.into_single().expect("single resource");
     JsonApiResponse::new(DocumentBuilder::single(article).build())
 }
+# fn main() {
+#     let _app: Router = Router::new()
+#         .route("/articles", get(|| async { "…" }).post(create))
+#         .layer(JsonApiLayer::new());
+# }
+```
 
+```rust,no_run
+# use axum::routing::get;
+# use axum::Router;
+# use jsonapi_axum::{DocumentBuilder, JsonApi, JsonApiLayer, JsonApiResponse};
+# #[derive(Clone, jsonapi_core::JsonApi)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     title: String,
+# }
+# async fn create(JsonApi(document): JsonApi<Article>) -> JsonApiResponse<Article> {
+#     let article = document.into_single().expect("single resource");
+#     JsonApiResponse::new(DocumentBuilder::single(article).build())
+# }
 #[tokio::main]
 async fn main() {
     let app = Router::new()
@@ -88,8 +109,9 @@ The JSON:API extractors answer 400 for unknown query parameters; a guard layer
 does so for every route under it only with `.reject_unknown_query_params()`. See
 [Unknown query parameters](axum-extractors-responders.md#unknown-query-parameters).
 
-```rust,ignore
+```rust
 use jsonapi_axum::JsonApiLayer;
+# let router: axum::Router = axum::Router::new();
 
 let app = router.layer(JsonApiLayer::new());
 ```
@@ -112,7 +134,9 @@ Advertise the `ext` / `profile` URIs your server supports; the layer negotiates
 the request's `Accept` against them and stores the result in the request
 extensions:
 
-```rust,ignore
+```rust
+# use jsonapi_axum::JsonApiLayer;
+# let router: axum::Router = axum::Router::new();
 let app = router.layer(
     JsonApiLayer::new().ext(["https://jsonapi.org/ext/atomic"]),
 );
@@ -155,8 +179,9 @@ helpers make those spec-shaped too:
   JSON:API pass through untouched. See
   [Framework-generated errors](./axum-error-handling.md#framework-generated-errors).
 
-```rust,ignore
+```rust
 use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, not_found};
+# let router: axum::Router = axum::Router::new();
 
 let app = router
     .fallback(not_found)

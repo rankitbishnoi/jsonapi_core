@@ -590,7 +590,9 @@ struct Game {
 }
 
 #[test]
-fn omitted_raw_identifier_field_is_400() {
+fn omitted_raw_identifier_field_is_422() {
+    // A missing raw-identifier attribute is `MissingAttribute` (422), as in
+    // core 1.0.
     async fn create(_doc: JsonApi<Game>) -> StatusCode {
         StatusCode::OK
     }
@@ -604,7 +606,7 @@ fn omitted_raw_identifier_field_is_400() {
         ))
         .unwrap();
     let (status, _, doc) = pollster::block_on(send(router, request));
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{doc}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{doc}");
 }
 
 #[test]

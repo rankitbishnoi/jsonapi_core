@@ -41,6 +41,12 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("rename") {
                     let value: LitStr = meta.value()?.parse()?;
+                    if rename.is_some() {
+                        return Err(syn::Error::new(
+                            value.span(),
+                            "duplicate `rename`; give it once per variant",
+                        ));
+                    }
                     validate_sort_name(&value.value(), value.span())?;
                     rename = Some(value.value());
                     Ok(())
@@ -119,6 +125,7 @@ fn validate_sort_name(name: &str, span: proc_macro2::Span) -> syn::Result<()> {
 
 fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
     let mut case = CaseKind::CamelCase;
+    let mut seen_case = false;
     for attr in &input.attrs {
         if !attr.path().is_ident("sort") {
             continue;
@@ -126,6 +133,13 @@ fn parse_case(input: &DeriveInput) -> syn::Result<CaseKind> {
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("case") {
                 let value: LitStr = meta.value()?.parse()?;
+                if seen_case {
+                    return Err(syn::Error::new(
+                        value.span(),
+                        "duplicate `case`; give it once per enum",
+                    ));
+                }
+                seen_case = true;
                 case = CaseKind::from_str(&value.value(), value.span())?;
                 Ok(())
             } else {

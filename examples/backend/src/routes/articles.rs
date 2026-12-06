@@ -54,6 +54,20 @@ fn reject_sort(query: &Query) -> Result<(), JsonApiError> {
     ))
 }
 
+/// Convert a page-window bound to the `i64` SQLite binds. A huge
+/// `page[number]` saturates the offset at `u64::MAX`, and an `as` cast would
+/// wrap it to a negative `OFFSET` that SQLite reads as 0, serving the first
+/// page. Answer 400 at `parameter` instead.
+fn sql_bound(value: u64, parameter: &str) -> Result<i64, JsonApiError> {
+    i64::try_from(value).map_err(|_| {
+        JsonApiError::from_api_error(
+            with_status(StatusCode::BAD_REQUEST)
+                .parameter(parameter)
+                .detail(format!("`{parameter}` is too large")),
+        )
+    })
+}
+
 /// Build article primaries carrying their full tag and comment linkage, so
 /// `include=tags` and `include=comments` have ids to follow.
 async fn article_resources(
@@ -103,8 +117,8 @@ pub async fn list(
     let author_id = query.filter_one("author").map(str::to_owned);
 
     let opts = ArticleQuery {
-        limit: w.limit as i64,
-        offset: w.offset as i64,
+        limit: sql_bound(w.limit, "page[size]")?,
+        offset: sql_bound(w.offset, "page[number]")?,
         sort,
         author_id: author_id.clone(),
     };
@@ -135,8 +149,8 @@ pub async fn list_offset(
     let w = page.window();
 
     let opts = ArticleQuery {
-        limit: w.limit as i64,
-        offset: w.offset as i64,
+        limit: sql_bound(w.limit, "page[limit]")?,
+        offset: sql_bound(w.offset, "page[offset]")?,
         sort: vec![ArticleSort::CreatedAt(SortDir::Asc)],
         author_id: None,
     };
@@ -216,7 +230,9 @@ pub async fn get(
             .include_many(included)
             .build(),
     )
-    .media_type(media)
+    // Echo only the negotiated profiles: the advertised atomic `ext` belongs
+    // to `/operations`, and this is not an atomic document.
+    .media_type(JsonApiMediaType::with_profile(media.profile))
     .fields(query.fields))
 }
 

@@ -43,19 +43,18 @@ pub async fn ids_for_articles(
 }
 
 pub async fn by_ids(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Tag>, sqlx::Error> {
-    if ids.is_empty() {
-        return Ok(vec![]);
+    let mut tags = Vec::new();
+    for chunk in ids.chunks(super::MAX_BIND_VARS) {
+        let placeholders = super::placeholders(chunk.len());
+        let sql = format!("SELECT id, name FROM tags WHERE id IN ({placeholders})");
+        // Only `?` placeholders are interpolated; every id is bound.
+        let mut query = sqlx::query_as::<_, Tag>(sqlx::AssertSqlSafe(sql));
+        for id in chunk {
+            query = query.bind(id);
+        }
+        tags.extend(query.fetch_all(pool).await?);
     }
-    let placeholders = std::iter::repeat_n("?", ids.len())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!("SELECT id, name FROM tags WHERE id IN ({placeholders})");
-    // Only `?` placeholders are interpolated; every id is bound.
-    let mut query = sqlx::query_as::<_, Tag>(sqlx::AssertSqlSafe(sql));
-    for id in ids {
-        query = query.bind(id);
-    }
-    query.fetch_all(pool).await
+    Ok(tags)
 }
 
 /// Replace all tags for an article atomically.

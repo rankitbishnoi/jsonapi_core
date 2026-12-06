@@ -52,7 +52,14 @@ pub fn build_router(state: AppState) -> Router {
         )
         .fallback(not_found)
         .layer(IncludeLimitLayer::new())
-        .layer(JsonApiLayer::new().ext([jsonapi_core::atomic::ATOMIC_EXT_URI]));
+        // `reject_unknown_query_params` also covers the routes with no query
+        // extractor (DELETE, the relationship GETs, `/health`), which would
+        // otherwise ignore `?foo=1`.
+        .layer(
+            JsonApiLayer::new()
+                .ext([jsonapi_core::atomic::ATOMIC_EXT_URI])
+                .reject_unknown_query_params(),
+        );
 
     // `/openapi.json` is merged OUTSIDE `JsonApiLayer`: OpenAPI tooling (Swagger
     // UI, codegen) sends `Accept: application/json`, which the JSON:API

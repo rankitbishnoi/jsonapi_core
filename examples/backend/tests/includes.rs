@@ -2,6 +2,7 @@
 mod support;
 use axum::http::{StatusCode, header};
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn include_author_and_tags_produces_compound_document() {
@@ -82,7 +83,7 @@ async fn include_deeper_than_limit_is_400() {
                 .build(),
         )
         .await;
-    let res = res.assert_error(StatusCode::BAD_REQUEST);
+    let res = res.assert_api_error(StatusCode::BAD_REQUEST);
     assert_eq!(res.errors()[0]["source"]["parameter"], "include");
 }
 
@@ -96,7 +97,7 @@ async fn include_limit_runs_after_content_negotiation() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::NOT_ACCEPTABLE);
+    res.assert_api_error(StatusCode::NOT_ACCEPTABLE);
 }
 
 #[tokio::test]

@@ -111,7 +111,9 @@ pub const DEFAULT_MAX_ATOMIC_OPERATIONS: usize = 100;
 /// Parse an Atomic Operations request body, allowing at most
 /// [`DEFAULT_MAX_ATOMIC_OPERATIONS`] operations.
 ///
-/// Same as [`deserialize_atomic_body_with_limit`] with the default cap.
+/// Same as [`deserialize_atomic_body_with_limit`] with the default cap. The
+/// whole body is parsed as JSON before the cap is checked, so the adapter's
+/// request body-size limit is what bounds parsing cost.
 ///
 /// # Errors
 ///
@@ -126,14 +128,19 @@ pub fn deserialize_atomic_body(body: &[u8]) -> Result<AtomicRequest, Box<ApiErro
 /// Each operation is deserialized once, in order. An empty
 /// `atomic:operations` array is accepted.
 ///
+/// The whole body is first parsed into a JSON value, and only then is the
+/// operation count checked, so `max_operations` bounds the typed
+/// deserialization work but not the JSON parse. The adapter's request
+/// body-size limit is what bounds parsing cost and memory.
+///
 /// # Errors
 ///
 /// Returns a boxed [`ApiError`]:
 ///
 /// - `413` with `source.pointer` `/atomic:operations` and detail
 ///   `at most {max_operations} operations per request` when the array holds
-///   more than `max_operations` operations. This is checked before any
-///   operation is deserialized.
+///   more than `max_operations` operations. This is checked after the body is
+///   parsed as JSON but before any operation is deserialized.
 /// - `400` with `source.pointer` `/atomic:operations` for a body that is not
 ///   JSON, or not an object with an `atomic:operations` array.
 /// - `400` with `source.pointer` `/atomic:operations/{i}` for the first
@@ -192,8 +199,9 @@ fn bad_envelope() -> Box<ApiError> {
 ///
 /// Entries are keyed by type and `lid`: `("articles", "a")` and
 /// `("people", "a")` are different entries. Core's
-/// [`AtomicRequest::validate_lid_refs`] also requires a `ref` to match the
-/// `add`'s type (and rejects reusing a `lid` for any type).
+/// [`AtomicRequest::validate_lid_refs`] also requires a `ref` (and any
+/// relationship linkage) to match the `add`'s type, and rejects introducing
+/// the same `(type, lid)` twice.
 ///
 /// Record each created resource with [`insert`](Self::insert); later
 /// operations then resolve `lid` references with [`resolve`](Self::resolve) or

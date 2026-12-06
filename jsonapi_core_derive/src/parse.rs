@@ -72,11 +72,11 @@ pub struct ParsedField {
     /// Such fields carry presence (absent / null / set) and are therefore never
     /// treated as required.
     pub is_field: bool,
-    /// Whether the field is a raw identifier without `rename`, so core 1.0
-    /// spellings (`r#match`, `rMatchDay`) are accepted as aliases. Such fields
-    /// are left out of `required_attribute_names`, so a body that omits one
-    /// stays a deserialization error (400), as in core 1.0.
-    pub has_legacy_raw_name: bool,
+    /// Whether the field, without `rename`, lands on the wire as `type` or
+    /// `id`, which JSON:API forbids as attribute or relationship names. The
+    /// derive emits a deprecation warning for it (an error would break code
+    /// that compiled on core 1.0).
+    pub reserved_wire_name: bool,
     pub rel_target_type: Option<String>,
 }
 
@@ -220,7 +220,6 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             })?;
         }
 
-        let has_legacy_raw_name = rename.is_none() && ident.to_string().starts_with("r#");
         let (wire_name, aliases) = match &kind {
             FieldKind::Attribute | FieldKind::Relationship => {
                 if let Some(ref renamed) = rename {
@@ -252,6 +251,10 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             }
             _ => (None, vec![]),
         };
+        // Only a raw identifier (`r#type`, `r#id`) can reach these names
+        // without `rename`; an explicit `rename` is taken as intended.
+        let reserved_wire_name =
+            rename.is_none() && matches!(wire_name.as_deref(), Some("type" | "id"));
 
         parsed.push(ParsedField {
             ident,
@@ -262,7 +265,7 @@ fn parse_fields(input: &DeriveInput, struct_attrs: &StructAttrs) -> syn::Result<
             is_option,
             is_vec,
             is_field,
-            has_legacy_raw_name,
+            reserved_wire_name,
             rel_target_type,
         });
     }

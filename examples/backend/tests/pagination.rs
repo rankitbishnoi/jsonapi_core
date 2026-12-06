@@ -2,6 +2,7 @@
 mod support;
 use axum::http::StatusCode;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn page_number_first_page_has_next_and_last_no_prev() {
@@ -138,7 +139,37 @@ async fn offset_and_cursor_reject_sort() {
             .clone()
             .send(TestRequest::get(path).accept_json_api().build())
             .await;
-        let res = res.assert_error(StatusCode::BAD_REQUEST);
+        let res = res.assert_api_error(StatusCode::BAD_REQUEST);
         assert_eq!(res.errors()[0]["source"]["parameter"], "sort", "{path}");
+    }
+}
+
+/// A `page[number]` whose offset saturates past `i64::MAX` is a 400, not a
+/// wrapped negative SQL `OFFSET` that serves the first page.
+#[tokio::test]
+async fn huge_page_number_is_400() {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::get("/articles?page[number]=18446744073709551615")
+            .accept_json_api()
+            .build(),
+    )
+    .await
+    .assert_api_error_at(StatusCode::BAD_REQUEST, "page[number]");
+}
+
+/// A `page[offset]` past `i64::MAX` is a 400 at `page[offset]`.
+#[tokio::test]
+async fn huge_page_offset_is_400() {
+    let app = support::seeded_app().await;
+    for offset in ["9223372036854775808", "18446744073709551615"] {
+        app.clone()
+            .send(
+                TestRequest::get(format!("/articles/offset?page[offset]={offset}"))
+                    .accept_json_api()
+                    .build(),
+            )
+            .await
+            .assert_api_error_at(StatusCode::BAD_REQUEST, "page[offset]");
     }
 }

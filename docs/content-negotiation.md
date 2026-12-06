@@ -8,7 +8,9 @@ JSON:API 1.1 has strict rules about HTTP `Content-Type` and `Accept` headers:
 - Any other parameter on a `Content-Type` is a **415 Unsupported Media Type**.
 - An `Accept` header where every JSON:API instance carries unknown parameters,
   or asks for an `ext` the server does not advertise, is a **406 Not
-  Acceptable** (unless a wildcard entry accepts a plain response).
+  Acceptable**. `jsonapi_core` makes one exception that JSON:API 1.1 does not:
+  a `*/*` or `application/*` entry still yields the plain media type (see
+  below).
 
 `jsonapi_core::media_type` provides three building blocks for handling all of
 this:
@@ -73,11 +75,20 @@ extensions your server supports. JSON:API 1.1 also requires a `415` when the
 `check_content_type_with_ext(headers, server_ext)` applies that rule (a
 `profile` in `Content-Type` is ignored):
 
-```rust,ignore
+```rust
 use jsonapi_http::check_content_type_with_ext;
+# fn main() -> Result<(), jsonapi_core::Error> {
+# let mut headers = http::HeaderMap::new();
+# headers.insert(
+#     http::header::CONTENT_TYPE,
+#     http::HeaderValue::from_static(r#"application/vnd.api+json; ext="https://jsonapi.org/ext/atomic""#),
+# );
 
 // Err(MediaTypeMismatch) -> 415 unless every `ext` URI is listed.
 let media = check_content_type_with_ext(&headers, &["https://jsonapi.org/ext/atomic"])?;
+# assert_eq!(media.ext, vec!["https://jsonapi.org/ext/atomic".to_string()]);
+# Ok(())
+# }
 ```
 
 The tower layers enforce it for a whole router: advertise the URIs with
@@ -152,7 +163,8 @@ assert!(mt.ext.is_empty());
 
 An entry that asks for an `ext` the server does not advertise is not
 acceptable, as JSON:API 1.1 requires. It is skipped like an entry with an
-unknown parameter, so a plain entry or a wildcard beside it still wins:
+unknown parameter, so a plain entry beside it still wins. So does a wildcard
+entry, which is a deliberate leniency (see below):
 
 ```rust
 # use jsonapi_core::negotiate_accept;
@@ -180,9 +192,12 @@ Requested `profile` URIs the server does not advertise are dropped, because
 JSON:API lets a server ignore profiles.
 
 A `*/*` or `application/*` entry accepts a plain response, so it rescues an
-`Accept` whose JSON:API entries ask only for unadvertised extensions. If every
-JSON:API instance in `Accept` carries unknown parameters or an unsupported
-`ext`, and no wildcard entry is present, you get
+`Accept` whose JSON:API entries are all disqualified (unknown parameters or
+unadvertised extensions): the result is the plain media type. This is a
+deliberate leniency kept from `jsonapi_core` 1.0. JSON:API 1.1 makes no
+wildcard exception: it asks for a `406` whenever every JSON:API instance in
+`Accept` is disqualified. If every JSON:API instance in `Accept` carries unknown
+parameters or an unsupported `ext`, and no wildcard entry is present, you get
 `Error::AllMediaTypesUnsupportedParams` — translate to **406 Not Acceptable**.
 
 ## Quality weights (`q`)
@@ -320,7 +335,9 @@ lists it or is `*`.
 
 Stamping the negotiated `profile` onto the response `Content-Type` is opt in:
 
-```rust,ignore
+```rust
+# use jsonapi_axum::JsonApiLayer;
+# let router: axum::Router = axum::Router::new();
 let app = router.layer(JsonApiLayer::new().profile(["https://example.com/p"]).stamp_negotiated_profiles());
 ```
 

@@ -257,13 +257,56 @@ fn lid_only_create_body_and_id_with_lid_validate() {
 #[cfg(feature = "atomic-ops")]
 #[test]
 fn atomic_request_with_lid_only_add_validates() {
+    use jsonapi_core::atomic::{AtomicOperation, AtomicRequest, OperationTarget};
+    use jsonapi_core::{PrimaryData, Resource};
     use jsonapi_openapi::AtomicRequestDocument;
-    // The wire shape `jsonapi_core::atomic::AtomicRequest` serializes (that
-    // module needs `jsonapi_core/atomic-ops`, which this crate does not enable).
-    let wire = json!({"atomic:operations": [
-        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {"name": "Ann"}}}
-    ]});
+    let add = AtomicOperation::Add {
+        target: OperationTarget::default(),
+        data: PrimaryData::Single(Box::new(
+            Resource::new("people")
+                .with_lid("p1")
+                .with_attributes(json!({"name": "Ann"})),
+        )),
+    };
+    let wire = serde_json::to_value(AtomicRequest::new(vec![add])).unwrap();
+    assert!(
+        wire["atomic:operations"][0]["data"].get("id").is_none(),
+        "{wire}"
+    );
     let v = validator_for::<AtomicRequestDocument>();
     assert_valid(&v, &wire);
     assert!(!v.is_valid(&json!({"atomic:operations": [{"op": "frob"}]})));
+}
+
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn core_atomic_response_validates() {
+    use jsonapi_core::atomic::{AtomicResponse, AtomicResult};
+    use jsonapi_core::{JsonApiObject, Link, Links, Meta, PrimaryData, Resource};
+    use jsonapi_openapi::AtomicResponseDocument;
+    let mut meta = Meta::new();
+    meta.insert("k".into(), json!(1));
+    let mut links = Links::new();
+    links.insert("self", Some(Link::String("https://e.x/ops".into())));
+    let mut jsonapi = JsonApiObject::default();
+    jsonapi.version = Some("1.1".into());
+    let created = AtomicResult::default()
+        .with_data(PrimaryData::Single(Box::new(
+            Resource::new("people")
+                .with_id("1")
+                .with_attributes(json!({"name": "Ann"})),
+        )))
+        .with_meta(meta.clone())
+        .with_links(links.clone());
+    // A successful `remove` serializes as `{}`.
+    let removed = AtomicResult::default();
+    let response = AtomicResponse::new(vec![created, removed])
+        .with_jsonapi(jsonapi)
+        .with_meta(meta)
+        .with_links(links);
+    let wire = serde_json::to_value(&response).unwrap();
+    assert_eq!(wire["atomic:results"][1], json!({}), "{wire}");
+    let v = validator_for::<AtomicResponseDocument>();
+    assert_valid(&v, &wire);
+    assert!(!v.is_valid(&json!({"atomic:results": [], "links": "x"})));
 }

@@ -6,7 +6,7 @@
 //! limit — this layer never buffers the body itself).
 
 use bytes::Bytes;
-use http::{HeaderMap, Uri, header};
+use http::{HeaderMap, HeaderValue, Uri, header};
 use serde::de::DeserializeOwned;
 
 use jsonapi_core::{
@@ -83,6 +83,9 @@ pub fn check_content_type_with_ext(
 /// advertised `server_ext` / `server_profile`: every requested `ext` must be
 /// advertised, while requested `profile` URIs are intersected.
 ///
+/// Repeated `Accept` header lines are combined (joined with `, `) before
+/// negotiating, as for any list-based header field.
+///
 /// A missing `Accept` header means the client accepts anything, so a plain
 /// `application/vnd.api+json` media type is returned. A present-but-unacceptable
 /// header yields an [`Error`] that maps to `406 Not Acceptable`. That includes a
@@ -94,15 +97,27 @@ pub fn negotiate(
     server_ext: &[&str],
     server_profile: &[&str],
 ) -> Result<JsonApiMediaType, Error> {
-    match headers.get(header::ACCEPT) {
-        None => Ok(JsonApiMediaType::plain()),
-        Some(value) => {
-            let text = value.to_str().map_err(|_| {
-                Error::MediaTypeParse("Accept header is not valid UTF-8".to_string())
-            })?;
-            negotiate_accept(text, server_ext, server_profile)
-        }
+    fn to_text(value: &HeaderValue) -> Result<&str, Error> {
+        value
+            .to_str()
+            .map_err(|_| Error::MediaTypeParse("Accept header is not valid UTF-8".to_string()))
     }
+    let mut values = headers.get_all(header::ACCEPT).iter();
+    let Some(first) = values.next() else {
+        return Ok(JsonApiMediaType::plain());
+    };
+    let first = to_text(first)?;
+    let Some(second) = values.next() else {
+        return negotiate_accept(first, server_ext, server_profile);
+    };
+    // `Accept` is a list-based field: repeated lines mean the same as one line
+    // joined with commas.
+    let mut combined = format!("{first}, {}", to_text(second)?);
+    for value in values {
+        combined.push_str(", ");
+        combined.push_str(to_text(value)?);
+    }
+    negotiate_accept(&combined, server_ext, server_profile)
 }
 
 /// Parse the query string of `uri` into a typed [`Query`]
@@ -131,7 +146,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use http::HeaderValue;
     use jsonapi_core::Resource;
 
     fn headers_with(name: header::HeaderName, value: &str) -> HeaderMap {
@@ -246,6 +260,44 @@ mod tests {
         );
         let media = negotiate(&headers, &[], &[]).unwrap();
         assert!(media.profile.is_empty());
+    }
+
+    #[test]
+    fn negotiate_combines_repeated_accept_lines() {
+        let mut headers = HeaderMap::new();
+        headers.append(header::ACCEPT, HeaderValue::from_static("text/html"));
+        headers.append(
+            header::ACCEPT,
+            HeaderValue::from_static(JSON_API_MEDIA_TYPE),
+        );
+        assert_eq!(
+            negotiate(&headers, &[], &[]).unwrap(),
+            JsonApiMediaType::plain()
+        );
+    }
+
+    #[test]
+    fn negotiate_rejects_when_no_accept_line_is_acceptable() {
+        let mut headers = HeaderMap::new();
+        headers.append(header::ACCEPT, HeaderValue::from_static("text/html"));
+        headers.append(header::ACCEPT, HeaderValue::from_static("text/plain"));
+        let err = negotiate(&headers, &[], &[]).unwrap_err();
+        assert!(matches!(err, Error::NoAcceptableMediaType));
+    }
+
+    #[test]
+    fn negotiate_rejects_non_utf8_second_accept_line() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            header::ACCEPT,
+            HeaderValue::from_static(JSON_API_MEDIA_TYPE),
+        );
+        headers.append(
+            header::ACCEPT,
+            HeaderValue::from_bytes(&[0xff, 0xfe]).unwrap(),
+        );
+        let err = negotiate(&headers, &[], &[]).unwrap_err();
+        assert!(matches!(err, Error::MediaTypeParse(_)));
     }
 
     #[test]

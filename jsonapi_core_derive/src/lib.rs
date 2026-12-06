@@ -62,7 +62,12 @@ use syn::{DeriveInput, parse_macro_input};
 ///
 /// A raw-identifier field drops the `r#` prefix on the wire: `r#match` is
 /// written as `match`. The `r#match` spelling that core 1.0 wrote is still
-/// accepted on input.
+/// accepted on input, including by the `Document` required-attribute check.
+///
+/// An `r#type` or `r#id` attribute or relationship without `rename` would go
+/// on the wire as `type` or `id`, which JSON:API forbids as field names. The
+/// macro emits a deprecation warning at such a field (not an error, so code
+/// that compiled on core 1.0 still compiles); add `#[jsonapi(rename = "...")]`.
 ///
 /// # Compile-Time Validation
 ///
@@ -125,7 +130,8 @@ pub fn derive_json_api(input: TokenStream) -> TokenStream {
 /// `rename` and `alias` values must be non-empty, contain no `,` and not start
 /// with `-` (a leading `-` is indistinguishable from the descending marker:
 /// `sort=--x` yields `-x`, descending); dots are allowed for
-/// relationship paths. Duplicate names (including aliases) and non-fieldless
+/// relationship paths. Duplicate names (including aliases), a `rename` given
+/// twice on one variant, `case` given twice on the enum, and non-fieldless
 /// enums are compile errors.
 ///
 /// ```ignore

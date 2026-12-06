@@ -23,7 +23,7 @@ pub fn generate(input: &DeriveInput, parsed: &Parsed) -> TokenStream {
     let name_str = parsed
         .schema_name
         .as_ref()
-        .map_or_else(|| name.to_string(), syn::LitStr::value);
+        .map_or_else(|| name.unraw().to_string(), syn::LitStr::value);
     let fields = &parsed.fields;
 
     let id_required = fields
@@ -36,12 +36,17 @@ pub fn generate(input: &DeriveInput, parsed: &Parsed) -> TokenStream {
 
     for f in fields {
         let ident_str = f.ident.unraw().to_string();
+        // The whole message is built here, so the generated code calls no
+        // macro that a user `macro_rules!` could shadow.
+        let missing = format!(
+            "JsonApiSchema: `{}::wire_member(\"{ident_str}\")` returned None; \
+             derive jsonapi_core::JsonApi on the same struct (a hand-written \
+             ResourceObject impl must return the field from wire_member)",
+            name.unraw()
+        );
         let wire = quote! {
             <#name as ::jsonapi_openapi::jsonapi_core::ResourceObject>::wire_member(#ident_str)
-                .expect(concat!(
-                    "JsonApiSchema: no wire member for `", #ident_str,
-                    "`; derive JsonApi on the same struct"
-                ))
+                .expect(#missing)
                 .1
         };
         match f.kind {
@@ -91,7 +96,7 @@ pub fn generate(input: &DeriveInput, parsed: &Parsed) -> TokenStream {
         }
 
         impl ::jsonapi_openapi::utoipa::ToSchema for #name {
-            fn name() -> ::std::borrow::Cow<'static, str> {
+            fn name() -> ::std::borrow::Cow<'static, ::core::primitive::str> {
                 ::std::borrow::Cow::Borrowed(#name_str)
             }
 

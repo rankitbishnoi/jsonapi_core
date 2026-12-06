@@ -44,12 +44,12 @@ Each test gets a fresh in-memory SQLite database, migrated and seeded with the r
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/articles` | `page[number]`, `page[size]` (default 10, max 50), `filter[title]` (exact match), `include=author` |
+| `GET` | `/api/articles` | `page[number]`, `page[size]` (default 10, max 50), `filter[title]` (exact match), `sort` (`id`, `title`; `-` for descending; other fields are `400`), `include=author`, `fields[articles]`, `fields[people]` |
 | `POST` | `/api/articles` | Needs `title` and an `author` relationship. Responds `201` with `Location`. |
-| `GET` | `/api/articles/{article}` | `include=author` |
+| `GET` | `/api/articles/{article}` | `include=author`, `fields[articles]`, `fields[people]` |
 | `PATCH` | `/api/articles/{article}` | Updates `title`. Responds `204`. The document must send `title` and can't change `author`: a PATCH carrying `author` gets `403`. |
 | `DELETE` | `/api/articles/{article}` | Responds `204`. |
-| `GET` | `/api/people/{person}` | |
+| `GET` | `/api/people/{person}` | `fields[people]`. A person has no relationships, so any `include` is `400`. |
 
 ## How it fits together
 
@@ -121,6 +121,7 @@ the client asks for JSON). A 3 MB `POST /api/articles` answers `413` with
 
 ## Dependencies
 
-The example's dependencies, including `laravel-rust` and its sub-crates, are not covered by the
-repository's `cargo deny` and `cargo audit` runs, which check the root workspace only.
+The example's dependencies, including `laravel-rust` and its sub-crates, are checked by
+`cargo audit` in the examples CI workflow, but not by the repository's `cargo deny` run, which
+checks the root workspace only.
 `laravel-rust` is pinned to `=0.2.0` because no lockfile is committed.

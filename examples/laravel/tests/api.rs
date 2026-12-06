@@ -371,3 +371,113 @@ async fn person_self_link_uses_canonical_id(app: Application) {
     let self_link = body["data"]["links"]["self"].as_str().unwrap_or_default();
     assert!(self_link.ends_with("/people/1"), "{body}");
 }
+
+#[laravel::test(app = common::create)]
+async fn index_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/articles?fields[articles]=title")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok().assert_json_count_at("data", 3);
+    let body = response.json();
+    for article in body["data"].as_array().expect("data is an array") {
+        assert!(article["attributes"]["title"].is_string(), "{body}");
+        assert!(article.get("relationships").is_none(), "{body}");
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn show_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/articles/1?include=author&fields[articles]=author&fields[people]=")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok();
+    let body = response.json();
+    assert!(body["data"].get("attributes").is_none(), "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["author"]["data"]["id"], "1",
+        "{body}"
+    );
+    assert_eq!(body["included"][0]["type"], "people", "{body}");
+    assert!(body["included"][0].get("attributes").is_none(), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn person_show_applies_sparse_fieldsets(app: Application) {
+    let response = app
+        .get("/api/people/1?fields[people]=")
+        .header("accept", JSON_API)
+        .await;
+
+    response.assert_ok().assert_json_path("data.id", "1");
+    let body = response.json();
+    assert!(body["data"].get("attributes").is_none(), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn person_show_rejects_unknown_query_parameters(app: Application) {
+    for (path, parameter) in [
+        ("/api/people/1?foo=1", "foo"),
+        ("/api/people/1?include=articles", "include"),
+    ] {
+        let response = app.get(path).header("accept", JSON_API).await;
+        response
+            .assert_status(400)
+            .assert_header("content-type", JSON_API);
+        let body = response.json();
+        assert_eq!(
+            body["errors"][0]["source"]["parameter"], parameter,
+            "{path}: {body}"
+        );
+    }
+}
+
+/// The titles of `GET path`, in response order.
+async fn titles(app: &Application, path: &str) -> Vec<String> {
+    let response = app.get(path).header("accept", JSON_API).await;
+    response.assert_ok();
+    response.json()["data"]
+        .as_array()
+        .expect("data is an array")
+        .iter()
+        .map(|article| {
+            article["attributes"]["title"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[laravel::test(app = common::create)]
+async fn index_sorts_by_title_and_id(app: Application) {
+    // SQLite compares bytes, so `Engines` sorts before the lowercase titles.
+    assert_eq!(
+        titles(&app, "/api/articles?sort=title").await,
+        ["Engines", "a b", "ab"]
+    );
+    assert_eq!(
+        titles(&app, "/api/articles?sort=-title").await,
+        ["ab", "a b", "Engines"]
+    );
+    assert_eq!(
+        titles(&app, "/api/articles?sort=-id").await,
+        ["Engines", "ab", "a b"]
+    );
+}
+
+#[laravel::test(app = common::create)]
+async fn unknown_sort_field_is_400(app: Application) {
+    let response = app
+        .get("/api/articles?sort=author")
+        .header("accept", JSON_API)
+        .await;
+
+    response
+        .assert_status(400)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path("errors.0.source.parameter", "sort");
+}

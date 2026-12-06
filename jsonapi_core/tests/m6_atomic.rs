@@ -255,19 +255,143 @@ fn lid_ref_with_matching_type_is_accepted() {
 }
 
 #[test]
-fn lid_reused_across_types_is_still_a_duplicate() {
-    // Duplicate detection stays keyed by `lid` alone (D7).
+fn lid_reused_across_types_is_accepted() {
+    // A `lid` is scoped by type, so `articles`/`a` and `people`/`a` are two
+    // different local identities.
     let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
         {"op": "add", "data": {"type": "articles", "lid": "a", "attributes": {}}},
+        {"op": "add", "data": {"type": "people", "lid": "a", "attributes": {}}},
+        {"op": "update", "ref": {"type": "people", "lid": "a"},
+         "data": {"type": "people", "lid": "a", "attributes": {}}}
+    ]}))
+    .unwrap();
+    req.validate_lid_refs().unwrap();
+}
+
+#[test]
+fn lid_reused_for_the_same_type_is_a_duplicate() {
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "a", "attributes": {}}},
         {"op": "add", "data": {"type": "people", "lid": "a", "attributes": {}}}
     ]}))
     .unwrap();
-    let err = req.validate_lid_refs().unwrap_err();
-    assert!(
-        matches!(
-            err,
-            jsonapi_core::Error::InvalidAtomicOperation { index: 1, .. }
-        ),
-        "{err:?}"
-    );
+    match req.validate_lid_refs().unwrap_err() {
+        jsonapi_core::Error::InvalidAtomicOperation { index, reason } => {
+            assert_eq!(index, 1);
+            assert_eq!(reason, "duplicate `lid` introduction: `people`/`a`");
+        }
+        other => panic!("expected InvalidAtomicOperation, got {other:?}"),
+    }
+}
+
+#[test]
+fn relationship_add_may_link_a_lid_introduced_earlier() {
+    // Create a person by `lid`, then add that person to an existing
+    // article's to-many relationship by the same `lid`.
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1",
+                               "attributes": {"name": "Dan"}}},
+        {"op": "add", "ref": {"type": "articles", "id": "1", "relationship": "authors"},
+         "data": [{"type": "people", "lid": "p1"}]}
+    ]}))
+    .unwrap();
+    req.validate_lid_refs().unwrap();
+}
+
+#[test]
+fn relationship_add_linking_an_unknown_lid_is_rejected() {
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {}}},
+        {"op": "add", "ref": {"type": "articles", "id": "1", "relationship": "authors"},
+         "data": [{"type": "people", "lid": "p1"}, {"type": "people", "lid": "ghost"}]}
+    ]}))
+    .unwrap();
+    match req.validate_lid_refs().unwrap_err() {
+        jsonapi_core::Error::InvalidAtomicOperation { index, reason } => {
+            assert_eq!(index, 1);
+            assert_eq!(
+                reason,
+                "`data` `people`/`ghost` not introduced by an earlier `add`"
+            );
+        }
+        other => panic!("expected InvalidAtomicOperation, got {other:?}"),
+    }
+}
+
+#[test]
+fn relationship_linkage_lid_must_match_the_introduced_type() {
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {}}},
+        {"op": "add", "ref": {"type": "articles", "id": "1", "relationship": "tags"},
+         "data": [{"type": "tags", "lid": "p1"}]}
+    ]}))
+    .unwrap();
+    assert!(matches!(
+        req.validate_lid_refs().unwrap_err(),
+        jsonapi_core::Error::InvalidAtomicOperation { index: 1, .. }
+    ));
+}
+
+#[test]
+fn relationship_update_linkage_lid_is_checked_as_a_reference() {
+    let ok: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {}}},
+        {"op": "update", "ref": {"type": "articles", "id": "1", "relationship": "author"},
+         "data": {"type": "people", "lid": "p1"}}
+    ]}))
+    .unwrap();
+    ok.validate_lid_refs().unwrap();
+
+    let dangling: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "update", "ref": {"type": "articles", "id": "1", "relationship": "author"},
+         "data": {"type": "people", "lid": "p1"}}
+    ]}))
+    .unwrap();
+    assert!(matches!(
+        dangling.validate_lid_refs().unwrap_err(),
+        jsonapi_core::Error::InvalidAtomicOperation { index: 0, .. }
+    ));
+}
+
+#[test]
+fn relationship_add_linkage_does_not_introduce_a_lid() {
+    // Linkage only names resources; it cannot introduce one.
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "ref": {"type": "articles", "id": "1", "relationship": "authors"},
+         "data": [{"type": "people", "lid": "p1"}]}
+    ]}))
+    .unwrap();
+    assert!(matches!(
+        req.validate_lid_refs().unwrap_err(),
+        jsonapi_core::Error::InvalidAtomicOperation { index: 0, .. }
+    ));
+}
+
+#[test]
+fn resource_update_identified_by_data_lid_must_reference_an_introduced_lid() {
+    // An `update` with no `ref` identifies its target by the `data`'s
+    // `type` and `lid`, which must name a resource created earlier.
+    let req: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "update", "data": {"type": "people", "lid": "ghost",
+                                  "attributes": {"name": "X"}}}
+    ]}))
+    .unwrap();
+    match req.validate_lid_refs().unwrap_err() {
+        jsonapi_core::Error::InvalidAtomicOperation { index, reason } => {
+            assert_eq!(index, 0);
+            assert_eq!(
+                reason,
+                "`data` `people`/`ghost` not introduced by an earlier `add`"
+            );
+        }
+        other => panic!("expected InvalidAtomicOperation, got {other:?}"),
+    }
+
+    let ok: AtomicRequest = serde_json::from_value(serde_json::json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {}}},
+        {"op": "update", "data": {"type": "people", "lid": "p1",
+                                  "attributes": {"name": "X"}}}
+    ]}))
+    .unwrap();
+    ok.validate_lid_refs().unwrap();
 }

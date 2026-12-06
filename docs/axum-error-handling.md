@@ -10,13 +10,13 @@ counterpart of the core [Error Handling](./error-handling.md) chapter.
 `JsonApiError` is used both as an extractor `Rejection` and as an `IntoResponse`
 error returned from a handler. Convenience constructors cover the common cases:
 
-```rust,ignore
+```rust
 use jsonapi_axum::JsonApiError;
 
 JsonApiError::not_found("article `9` does not exist");   // 404
 JsonApiError::forbidden("not your resource");            // 403
 JsonApiError::conflict("id already exists");             // 409, source.pointer /data/id
-JsonApiError::internal("db pool exhausted");             // 500 (detail scrubbed by default)
+JsonApiError::internal("unexpected state");              // 500 (detail scrubbed by default)
 ```
 
 `internal(detail)` returns a `500` whose body **never** echoes the raw `detail`,
@@ -31,7 +31,7 @@ It also converts from the lower-level types: `From<jsonapi_core::Error>`,
 Start from an HTTP status with `with_status`, then chain the `ApiErrorExt`
 setters (`pointer`, `detail`, `code`, `title`, `id`, `meta`, `about_link`):
 
-```rust,ignore
+```rust
 use jsonapi_axum::{with_status, ApiErrorExt, JsonApiError};
 use http::StatusCode;
 
@@ -53,7 +53,7 @@ Validation typically produces one error per bad field. Collect them into an
 document with one member per problem (the shared status becomes the top-level
 HTTP status):
 
-```rust,ignore
+```rust
 use jsonapi_axum::{with_status, ApiErrorExt, ApiErrors, JsonApiError};
 use http::StatusCode;
 
@@ -69,7 +69,7 @@ let response: JsonApiError = errors.into();   // one 422 document, two members
 Implement `IntoJsonApiError` for your own error type and use `.or_json_api()` so
 `?` stays clean in handlers:
 
-```rust,ignore
+```rust
 use jsonapi_axum::{IntoJsonApiError, JsonApiError, ResultExt};
 
 struct NotAuthorized;
@@ -143,8 +143,21 @@ resource (a create or update handler that sets relationships), call
 `fk_as_not_found()` on the query result to answer the spec's `404` ("related
 resource not found"):
 
-```rust,ignore
+```rust
 use jsonapi_axum::SqlxResultExt;
+# use jsonapi_axum::JsonApiError;
+# // Generic over the driver: the book's doctest crate enables no sqlx driver.
+# async fn create<DB: sqlx::Database>(
+#     pool: sqlx::Pool<DB>,
+#     id: String,
+#     title: String,
+#     author_id: String,
+# ) -> Result<(), JsonApiError>
+# where
+#     for<'t> &'t String: sqlx::Encode<'t, DB> + sqlx::Type<DB>,
+#     for<'c> &'c sqlx::Pool<DB>: sqlx::Executor<'c, Database = DB>,
+#     DB::Arguments: sqlx::IntoArguments<DB>,
+# {
 
 sqlx::query("INSERT INTO articles (id, title, author_id) VALUES ($1, $2, $3)")
     .bind(&id)
@@ -153,28 +166,54 @@ sqlx::query("INSERT INTO articles (id, title, author_id) VALUES ($1, $2, $3)")
     .execute(&pool)
     .await
     .fk_as_not_found()?; // unknown author -> 404; other errors map as usual
+# Ok(())
+# }
 ```
 
 With the `validator` feature, feed field errors straight into a document:
 
-```rust,ignore
+```rust
 use jsonapi_axum::{from_validation_errors, JsonApiError};
+# use validator::Validate;
+# #[derive(jsonapi_core::JsonApi, Validate)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     #[validate(length(min = 1))]
+#     title: String,
+# }
+# fn handler(article: Article) -> Result<(), JsonApiError> {
 
 article.validate()
     .map_err(|e| JsonApiError::from_api_errors(from_validation_errors(&e)))?;
+# Ok(())
+# }
 ```
 
 Nested `#[validate(nested)]` errors extend the pointer with the nested Rust
 field names. Only the request body knows the names the client used for nested
 members, so when you have it as a `serde_json::Value`, pass it in:
 
-```rust,ignore
+```rust
 use jsonapi_axum::JsonApiError;
+# use validator::Validate;
+# #[derive(jsonapi_core::JsonApi, Validate)]
+# #[jsonapi(type = "articles")]
+# struct Article {
+#     #[jsonapi(id)]
+#     id: String,
+#     #[validate(length(min = 1))]
+#     title: String,
+# }
+# fn handler(article: Article, body: serde_json::Value) -> Result<(), JsonApiError> {
 
 article.validate().map_err(|e| {
     // `/data/attributes/homeAddress/zipCode`, not `.../zip_code`
     JsonApiError::from_validation_errors_for_body::<Article>(&e, &body)
 })?;
+# Ok(())
+# }
 ```
 
 `JsonApiValidated<T>` does this for you.
@@ -212,17 +251,21 @@ by parameters such as `ext`) pass through untouched. A lookalike such as
 `RequestIdLayer` makes every error response traceable: it resolves a correlation
 id, echoes it as an `x-request-id` response header, and stamps it onto each
 `errors[].id` of a JSON:API error document (never overwriting an id a handler
-already set). Only error responses (`>= 400`) are buffered; success responses
-pass through untouched.
+already set). Only a JSON:API error response (`>= 400` with an
+`application/vnd.api+json` `Content-Type`) is buffered and stamped, and only up to
+16 KiB: a longer body, a non-JSON:API error body, or one whose stream fails
+passes through unstamped (the `x-request-id` header is still set). Success
+responses pass through untouched.
 
 Don't reinvent id generation — compose with `tower-http`'s `SetRequestIdLayer`.
 Install `RequestIdLayer` **outermost** relative to `NormalizeErrorsLayer` so it
 also stamps documents the normalize layer synthesizes (e.g. a `404`):
 
-```rust,ignore
+```rust
 use jsonapi_axum::{JsonApiLayer, NormalizeErrorsLayer, RequestIdLayer};
 use tower_http::request_id::{MakeRequestUuid, SetRequestIdLayer};
 
+# let router: axum::Router = axum::Router::new();
 let app = router
     .layer(JsonApiLayer::new())
     .layer(NormalizeErrorsLayer::new())

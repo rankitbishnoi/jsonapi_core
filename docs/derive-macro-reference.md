@@ -43,11 +43,11 @@ The `type_info()` impl returns a `TypeInfo` populated with:
 - `relationships` — `(field_name, target_type)` pairs for every relationship
   field that has `type = "..."` set.
 - `required_attribute_names` — wire names of attribute fields declared as
-  required (non-`Option`, non-`Vec`), which drive the `MissingAttribute` check
-  in `Document::parse` (see [Error Handling](./error-handling.md)), except
-  raw-identifier fields without `rename`, which are left out so their core 1.0
-  spellings still parse. The check accepts exactly the keys the derived
-  deserializer accepts: a name's fuzzy aliases (`created_at`, `created-at` or
+  required (not `Option`, `Vec` or `Field<T>`), which drive the
+  `MissingAttribute` check in `Document::parse` (see
+  [Error Handling](./error-handling.md)). The check accepts exactly the keys the
+  derived deserializer accepts, including a raw-identifier field's core 1.0
+  spelling (`r#match`): a name's fuzzy aliases (`created_at`, `created-at` or
   `CreatedAt` for `createdAt`), or only the wire name for a renamed field.
 
 ## Output casing rules
@@ -77,14 +77,13 @@ the wire as `match`, and `r#match_day` under `case = "camelCase"` as `matchDay`.
 (`r#match`, or its case conversion such as `rMatchDay`); deserialization still
 accepts those keys, so payloads written by 1.0 stay readable.
 
-So that `Document::from_slice` accepts those keys too, a raw-identifier field
-(without `rename`) is left out of `required_attribute_names`. A body that omits
-it still fails, with serde's `missing field` error (`Error::Json`) instead of
-`Error::MissingAttribute`.
+`Document::from_slice` accepts those keys too: the required-attribute check
+treats the 1.0 spelling as an alias, so a body that omits the field is still
+`Error::MissingAttribute` (422), as in 1.0.
 
 Don't name an attribute `r#type` or `r#id`: it would go on the wire as an
-attribute called `type` or `id`, which JSON:API forbids. Use
-`#[jsonapi(rename = "...")]` instead.
+attribute called `type` or `id`, which JSON:API forbids. The derive emits a
+deprecation warning on such a field; use `#[jsonapi(rename = "...")]` instead.
 
 ## Compile-time errors
 
@@ -103,13 +102,13 @@ Each of these has a `tests/compile_fail/` companion test in the crate.
 ## Hand-rolling `ResourceObject`
 
 When you need behaviour the macro can't express, implement `ResourceObject`
-yourself. All methods except `resource_lid` are required — `resource_lid`
-defaults to `None`. `type_info()` has no default; omitting it is a compile
-error.
+yourself. `resource_type`, `resource_id`, `field_names` and `type_info` are
+required; omitting `type_info()` is a compile error. `resource_lid` and
+`wire_member` have defaults that return `None` (see below for why you should
+still override `wire_member`).
 
 ```rust
-use jsonapi_core::model::{FieldKind, ResourceObject};
-use jsonapi_core::TypeInfo;
+use jsonapi_core::{FieldKind, ResourceObject, TypeInfo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]

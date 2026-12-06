@@ -49,6 +49,12 @@ fn any_value() -> Schema {
 /// not call `ToSchema::schemas`, so the `$ref` targets (`T`, `JsonApiResource`,
 /// `JsonApiError`) would be missing from the document. This inserts `S` plus
 /// every `(name, schema)` that `S::schemas` pushes.
+///
+/// A component whose name is already in `builder` is replaced without a
+/// warning. That includes the built-in `JsonApiResource`, `JsonApiError` and
+/// `JsonApiErrorDocument`: a resource component with one of those names
+/// collides with the built-in, and only one of the two is kept. Rename such a
+/// resource with `#[jsonapi_schema(name = "...")]`.
 pub fn register<S: ToSchema>(builder: ComponentsBuilder) -> ComponentsBuilder {
     let mut collected = Vec::new();
     S::schemas(&mut collected);
@@ -322,7 +328,9 @@ impl ToSchema for AtomicRequestDocument {
     }
 }
 
-/// Atomic Operations response document.
+/// Atomic Operations response document (`atomic:results`, each with optional
+/// `data`, `meta` and `links`, plus optional top-level `jsonapi`, `meta` and
+/// `links`).
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub struct AtomicResponseDocument;
@@ -333,11 +341,15 @@ impl PartialSchema for AtomicResponseDocument {
         let result = object()
             .property("data", any_value())
             .property("meta", object())
+            .property("links", object())
             .build();
         RefOr::T(Schema::Object(
             object()
                 .required("atomic:results")
                 .property("atomic:results", array_of(RefOr::T(Schema::Object(result))))
+                .property("jsonapi", object())
+                .property("meta", object())
+                .property("links", object())
                 .build(),
         ))
     }

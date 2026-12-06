@@ -11,7 +11,10 @@
 //!   suffix, and `sort` and `include` must not have one.
 //! - Any other base name is implementation-specific, and must be a valid
 //!   JSON:API member name (`fooBar`, `foo_bar` and `foo-bar` are; `_`, `-x`,
-//!   `a$b` and an empty name such as `[x]` are not).
+//!   `a$b` and an empty name such as `[x]` or `=1` are not).
+//! - The `[...]` suffix must be one or more bracket groups, each empty (`[]`)
+//!   or holding a valid member name (`filter[author][name]` is fine;
+//!   `filter[a$b]`, `filter[x`, `page[x]y` and `filter[a[b]]` are not).
 //!
 //! The allowlist ([`AllowedQueryParams`], filled by `allow_query_params` on the
 //! guard layers) is the escape hatch for both rules: a listed name passes even
@@ -100,7 +103,15 @@ impl QueryNamesChecked {
 ///   unless the family name is listed in `allowed_custom`;
 /// - contains any other character and is not a valid JSON:API member name
 ///   ([`jsonapi_core::validate_member_name`]), unless it is listed in
-///   `allowed_custom` (for example `_`).
+///   `allowed_custom` (for example `_`);
+/// - is empty (`?=1` or `?[x]=1`), unless the empty name is listed.
+///
+/// The `[...]` suffix, when present, must be one or more bracket groups with
+/// nothing after the last `]`, each group empty (`[]`) or a valid member name,
+/// so `filter[author][name]` passes and `filter[a$b]`, `filter[x`,
+/// `page[x]y` and `filter[a[b]]` get `invalid query parameter name`. A name
+/// whose base is listed in `allowed_custom` skips this check. Empty pairs
+/// (`?&` or `a=1&&b=2`) are skipped.
 ///
 /// Listing a bare family such as `page` only lets the name through this check:
 /// `jsonapi_core`'s query parser does not read a bare `page` or `filter`, so
@@ -139,7 +150,7 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
             .split_once('[')
             .map_or((&*name, false), |(base, _)| (base, true));
         let allowed = allowed_custom.contains(&base);
-        if base.is_empty() && !name.is_empty() && !allowed {
+        if base.is_empty() && !allowed {
             return Err(Error::QueryParse {
                 param: name.into_owned(),
                 reason: "invalid query parameter name".to_owned(),
@@ -165,7 +176,9 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
                 reason: "unknown query parameter".to_owned(),
             });
         }
-        if !all_lowercase && !allowed && jsonapi_core::validate_member_name(base).is_err() {
+        let invalid_base = !all_lowercase && jsonapi_core::validate_member_name(base).is_err();
+        let invalid_suffix = !brackets_are_valid(&name[base.len()..]);
+        if !allowed && (invalid_base || invalid_suffix) {
             return Err(Error::QueryParse {
                 param: name.into_owned(),
                 reason: "invalid query parameter name".to_owned(),
@@ -173,6 +186,23 @@ pub fn check_query_param_names(uri: &Uri, allowed_custom: &[&str]) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// Whether `suffix` (the part of a name after its base) is zero or more
+/// `[...]` groups, each empty or holding a valid JSON:API member name.
+fn brackets_are_valid(mut suffix: &str) -> bool {
+    while let Some(rest) = suffix.strip_prefix('[') {
+        let Some((segment, after)) = rest.split_once(']') else {
+            return false;
+        };
+        if segment.contains('[')
+            || !(segment.is_empty() || jsonapi_core::validate_member_name(segment).is_ok())
+        {
+            return false;
+        }
+        suffix = after;
+    }
+    suffix.is_empty()
 }
 
 #[cfg(test)]
@@ -312,6 +342,109 @@ mod tests {
                 other => panic!("{query}: expected QueryParse, got {other:?}"),
             }
         }
+    }
+
+    fn rejected(query: &str, allowed: &[&str]) -> (String, String) {
+        match check(query, allowed) {
+            Err(Error::QueryParse { param, reason }) => (param, reason),
+            other => panic!("expected QueryParse for {query}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn family_misuse_reasons() {
+        for (query, param, reason) in [
+            ("?filter=x", "filter", "missing [...] suffix"),
+            ("?page=1", "page", "missing [...] suffix"),
+            ("?fields=a", "fields", "missing [...] suffix"),
+            ("?sort[x]=a", "sort[x]", "unexpected [...] suffix"),
+            ("?include[x]=a", "include[x]", "unexpected [...] suffix"),
+        ] {
+            assert_eq!(
+                rejected(query, &[]),
+                (param.to_owned(), reason.to_owned()),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn empty_name_is_invalid() {
+        for query in ["?=1", "?=", "?sort=a&=2"] {
+            let (param, reason) = rejected(query, &[]);
+            assert_eq!(param, "", "{query}");
+            assert_eq!(reason, "invalid query parameter name", "{query}");
+        }
+    }
+
+    #[test]
+    fn empty_pairs_are_skipped() {
+        assert!(check("?&", &[]).is_ok());
+        assert!(check("?sort=a&&include=b", &[]).is_ok());
+        assert!(check("?&sort=a&", &[]).is_ok());
+    }
+
+    #[test]
+    fn invalid_bracket_segments_are_rejected() {
+        for query in [
+            "?filter[a$b]=1",
+            "?fooBar[$$]=1",
+            "?page[x]junk=1",
+            "?filter[x=1",
+            "?filter[a[b]]=1",
+            "?filter[a]]=1",
+            "?filter[a][=1",
+            "?filter[a]b[c]=1",
+            "?filter[_]=1",
+            "?filter%5Ba%24b%5D=1",
+        ] {
+            let (_, reason) = rejected(query, &[]);
+            assert_eq!(reason, "invalid query parameter name", "{query}");
+        }
+    }
+
+    #[test]
+    fn rejected_bracket_name_is_reported_decoded() {
+        assert_eq!(
+            rejected("?filter%5Ba%24b%5D=1", &[]),
+            (
+                "filter[a$b]".to_owned(),
+                "invalid query parameter name".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn valid_bracket_segments_pass() {
+        for query in [
+            "?page[size]=1",
+            "?page[number]=1",
+            "?page[offset]=1",
+            "?page[limit]=1",
+            "?page[cursor]=x",
+            "?page[after]=x",
+            "?page[before]=x",
+            "?fields[articles]=title",
+            "?fields[TYPE]=a",
+            "?filter[status]=x",
+            "?filter[first-name]=x",
+            "?filter[first_name]=x",
+            "?filter[]=x",
+            "?page[x][y]=1",
+            "?filter[author][name]=x",
+            "?filter[a][]=x",
+            "?fooBar[x]=1",
+            "?fooBar[]=1",
+        ] {
+            assert!(check(query, &[]).is_ok(), "{query}");
+        }
+    }
+
+    #[test]
+    fn allowlisted_base_skips_bracket_check() {
+        assert!(check("?debug[a$b]=1", &["debug"]).is_ok());
+        assert!(check("?filter[a.b]=1", &["filter"]).is_ok());
+        assert!(check("?filter[a.b]=1", &[]).is_err());
     }
 
     mod props {

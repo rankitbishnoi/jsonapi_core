@@ -36,6 +36,11 @@ use crate::{JsonApi, JsonApiError};
 /// and body-shape failures are rejected exactly as by [`JsonApi<T>`]. Documents
 /// without primary data (errors, meta-only) are not validated.
 ///
+/// Like [`JsonApi<T>`], it accepts any `ext` in the `Content-Type`: the 415
+/// for an extension the server does not support comes only from
+/// [`JsonApiLayer`](crate::JsonApiLayer) or
+/// [`ContentTypeLayer`](crate::ContentTypeLayer).
+///
 /// Derefs to [`JsonApi<T>`], so `require_id` / `check_client_id` work unchanged.
 ///
 /// ```no_run

@@ -363,7 +363,9 @@
 //! # Content Negotiation
 //!
 //! Validate incoming `Content-Type` headers and negotiate `Accept` headers per the
-//! JSON:API 1.1 protocol.
+//! JSON:API 1.1 protocol, with one deliberate leniency kept from 1.0: a `*/*` or
+//! `application/*` entry still yields the plain media type when every JSON:API
+//! entry is disqualified (see [`negotiate_accept`]).
 //!
 //! ```
 //! use jsonapi_core::{validate_content_type, negotiate_accept, JsonApiMediaType};

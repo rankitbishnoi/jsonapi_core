@@ -72,10 +72,13 @@ Source: `examples/laravel/src/respond.rs`. Handlers return
 `laravel::Result<Response<Body>>` and wrap the result in `json_api(..)`:
 
 ```rust,ignore
-Ok(json_api(JsonApiResponse::new(document)))
+Ok(json_api(JsonApiResponse::new(document).fields(query.fields)))
 ```
 
-Source: `examples/laravel/src/handlers/articles.rs`, `index`. `PATCH` and `DELETE`
+Source: `examples/laravel/src/handlers/articles.rs`, `index`. `.fields(..)`
+applies the request's sparse fieldsets (`fields[articles]`, `fields[people]`);
+`index_applies_sparse_fieldsets`, `show_applies_sparse_fieldsets` and
+`person_show_applies_sparse_fieldsets` cover it. `PATCH` and `DELETE`
 answer `204` with an empty body. `create_returns_201_with_location` checks the
 `201`, the `self` link and the `Location` header on a create;
 `update_returns_204_and_persists` and `delete_returns_204` read the article back
@@ -297,6 +300,37 @@ let page_of_articles = articles
 Source: `examples/laravel/src/handlers/articles.rs`, `index`.
 `bracket_query_reaches_extractor` checks that `page[size]=1` returns one article
 and a `next` link.
+
+`sort` maps onto the query builder through a `#[derive(SortKey)]` allowlist, so
+a field it does not list is a `400` at `source.parameter` `sort`. The id is
+always the last key, which keeps the pages stable:
+
+```rust,ignore
+#[derive(SortKey)]
+enum ArticleSort {
+    Id,
+    Title,
+}
+
+let sort = query
+    .sort_keys::<ArticleSort>()
+    .map_err(|error| json_api_error(error.into()))?;
+// ...
+let mut articles = Article::query();
+for (field, dir) in sort {
+    articles = articles.order_by(match (field, dir) {
+        (ArticleSort::Id, SortDir::Asc) => Article::id.asc(),
+        (ArticleSort::Id, SortDir::Desc) => Article::id.desc(),
+        (ArticleSort::Title, SortDir::Asc) => Article::title.asc(),
+        (ArticleSort::Title, SortDir::Desc) => Article::title.desc(),
+    });
+}
+// Break ties, and order an unsorted request, by id so pages are stable.
+articles = articles.order_by(Article::id);
+```
+
+Source: `examples/laravel/src/handlers/articles.rs`, `index`.
+`index_sorts_by_title_and_id` and `unknown_sort_field_is_400` cover it.
 
 ## Validation
 

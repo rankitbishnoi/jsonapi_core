@@ -1,5 +1,6 @@
 #[path = "support.rs"]
 mod support;
+use support::ErrorAssertExt;
 
 use axum::http::StatusCode;
 use jsonapi_axum::testing::{JsonApiTestResponse, RouterTestExt, TestRequest};
@@ -96,7 +97,8 @@ async fn patch_with_mismatched_id_is_409() {
         )
         .await;
 
-    res.assert_status(StatusCode::CONFLICT).assert_error(409);
+    res.assert_status(StatusCode::CONFLICT)
+        .assert_api_error(409);
 }
 
 /// POST /articles with both title and body empty returns 422 with >=2 aggregated errors.
@@ -151,7 +153,8 @@ async fn delete_returns_204_then_404() {
                 .build(),
         )
         .await;
-    res.assert_status(StatusCode::NOT_FOUND).assert_error(404);
+    res.assert_status(StatusCode::NOT_FOUND)
+        .assert_api_error(404);
 }
 
 /// POST /articles naming an author that does not exist is a 404 (the
@@ -173,7 +176,7 @@ async fn create_with_unknown_author_is_404() {
     app.send(TestRequest::post("/articles").body_json(&body).build())
         .await
         .assert_status(StatusCode::NOT_FOUND)
-        .assert_error(404);
+        .assert_api_error(404);
 }
 
 /// POST /articles whose author linkage names an existing id under the wrong
@@ -277,5 +280,5 @@ async fn patch_missing_article_with_invalid_title_is_404() {
     patch_attrs("no-such-article", json!({ "title": "" }))
         .await
         .assert_status(StatusCode::NOT_FOUND)
-        .assert_error(404);
+        .assert_api_error(404);
 }

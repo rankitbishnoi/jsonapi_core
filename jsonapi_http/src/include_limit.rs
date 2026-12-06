@@ -18,7 +18,7 @@ use tower::{Layer, Service};
 use crate::error::{ApiErrorExt, error_response, with_status};
 use crate::layer::{BoxError, ResponseBody, box_bytes, box_inner};
 
-/// Default maximum depth (`.`-separated segments) of one `include` path.
+/// Default maximum depth (non-empty `.`-separated segments) of one `include` path.
 const DEFAULT_MAX_DEPTH: usize = 3;
 /// Default maximum number of `include` paths in one request.
 const DEFAULT_MAX_PATHS: usize = 20;
@@ -27,8 +27,10 @@ const DEFAULT_MAX_PATHS: usize = 20;
 /// `400` JSON:API error (`source.parameter` = `include`).
 ///
 /// Defaults: depth `3`, `20` paths. Paths are counted across every `include`
-/// parameter after percent-decoding, duplicates included, and empty segments
-/// are ignored. A limit of `0` allows no include at all. Invalid UTF-8 after
+/// parameter after percent-decoding, duplicates included, and empty
+/// comma-separated entries are ignored. A path's depth is its number of
+/// non-empty `.`-separated segments (`a..b` is depth 2), and at least 1. A
+/// limit of `0` allows no include at all. Invalid UTF-8 after
 /// percent-decoding is decoded lossily, so the limits always apply.
 ///
 /// Mount `IncludeLimitLayer` to bound include fan-out; duplicate paths are
@@ -70,7 +72,7 @@ impl IncludeLimitLayer {
         }
     }
 
-    /// Set the maximum number of `.`-separated segments in one path.
+    /// Set the maximum number of non-empty `.`-separated segments in one path.
     #[must_use]
     pub fn max_depth(mut self, n: usize) -> Self {
         self.max_depth = n;
@@ -160,7 +162,9 @@ fn check_include_limits(query: Option<&str>, limits: &IncludeLimitLayer) -> Opti
         for path in value.split(',').filter(|segment| !segment.is_empty()) {
             count += 1;
             if too_deep.is_none() {
-                let depth = path.split('.').count();
+                // Empty `.` segments (`a..b`) do not add depth; a path still
+                // counts as at least one level.
+                let depth = path.split('.').filter(|s| !s.is_empty()).count().max(1);
                 if depth > limits.max_depth {
                     too_deep = Some((path.to_owned(), depth));
                 }
@@ -339,6 +343,25 @@ mod tests {
             assert_eq!(status, StatusCode::OK);
             assert!(called);
         });
+    }
+
+    #[test]
+    fn depth_ignores_empty_dot_segments() {
+        let l = IncludeLimitLayer::new().max_depth(2);
+        for path in ["a..b", ".a.b", "a.b.", "a...b"] {
+            assert_eq!(
+                check_include_limits(Some(&format!("include={path}")), &l),
+                None,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            check_include_limits(Some("include=a..b.c"), &l).as_deref(),
+            Some("include path `a..b.c` is 3 levels deep; at most 2 allowed")
+        );
+        // A path of only dots still counts as one level.
+        let zero = IncludeLimitLayer::new().max_depth(0);
+        assert!(check_include_limits(Some("include=."), &zero).is_some());
     }
 
     proptest::proptest! {

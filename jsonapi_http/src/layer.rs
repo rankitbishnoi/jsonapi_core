@@ -115,8 +115,8 @@ impl ContentTypeLayer {
     /// under it, including routes with no JSON:API extractor. Off by default:
     /// without it only the JSON:API extractors reject them.
     ///
-    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
-    /// checks, against the merged allowlist (see
+    /// The check runs after the `Content-Type` (`415`) check, against the
+    /// merged allowlist (see
     /// [`allow_query_params`](Self::allow_query_params)). Applied with
     /// `Router::layer` (which also wraps the fallback), an unknown route that
     /// also carries an unknown parameter answers `400`, not `404`.
@@ -487,7 +487,9 @@ where
                 extensions.insert(AllowedQueryParams(allowed));
             }
 
-            if guard.reject_unknown {
+            // With no query there is nothing to check, so skip building the
+            // allowlist view; the marker still records the (absent) query.
+            if guard.reject_unknown && req.uri().query().is_some() {
                 let names: Vec<&str> = req
                     .extensions()
                     .get::<AllowedQueryParams>()
@@ -496,6 +498,8 @@ where
                 if let Err(err) = check_query_param_names(req.uri(), &names) {
                     return Ok(reject(&err, vary_accept));
                 }
+            }
+            if guard.reject_unknown {
                 let checked = QueryNamesChecked::for_uri(req.uri());
                 req.extensions_mut().insert(checked);
             }
@@ -1127,18 +1131,54 @@ mod tests {
 
     const CT_UNKNOWN_EXT: &str = r#"application/vnd.api+json; ext="https://example.com/unknown""#;
 
+    /// The status from both `ContentTypeLayer` and `JsonApiLayer` (with the
+    /// same advertised ext), asserting they agree.
     async fn status_for_ct(method: &str, content_type: Option<&str>) -> StatusCode {
         let headers: Vec<(header::HeaderName, &str)> = content_type
             .map(|ct| (header::CONTENT_TYPE, ct))
             .into_iter()
             .collect();
-        ContentTypeLayer::new()
+        let content_type_layer = ContentTypeLayer::new()
             .ext(["https://a"])
             .layer(ok_service!())
             .oneshot(request_to(method, "/articles/1", &headers))
             .await
             .unwrap()
-            .status()
+            .status();
+        let json_api_layer = JsonApiLayer::new()
+            .ext(["https://a"])
+            .layer(ok_service!())
+            .oneshot(request_to(method, "/articles/1", &headers))
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(
+            content_type_layer, json_api_layer,
+            "{method} {content_type:?}: ContentTypeLayer vs JsonApiLayer"
+        );
+        content_type_layer
+    }
+
+    #[test]
+    fn repeated_accept_lines_are_negotiated_together() {
+        pollster::block_on(async {
+            let headers = [
+                (header::ACCEPT, "text/html"),
+                (header::ACCEPT, JSON_API_MEDIA_TYPE),
+            ];
+            let res = AcceptLayer::new()
+                .layer(ok_service!())
+                .oneshot(request_with("GET", &headers))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let res = JsonApiLayer::new()
+                .layer(ok_service!())
+                .oneshot(request_with("GET", &headers))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        });
     }
 
     #[test]

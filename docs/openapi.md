@@ -13,6 +13,12 @@ jsonapi_core = "1.1"
 serde_json = "1"
 ```
 
+`jsonapi_openapi::utoipa` re-exports utoipa, which is enough to build an
+`OpenApi`. If you `#[derive(ToSchema)]` on your own attribute types (a nested
+struct or enum), also add `utoipa = "6"` (the same major): utoipa's derive
+expands to paths that start with `utoipa::`, which the re-export does not
+provide.
+
 ## Deriving a schema
 
 Add `#[derive(JsonApiSchema)]` next to `#[derive(JsonApi)]`. The derive only
@@ -49,16 +55,17 @@ without `to_one` / `to_many`, the attribute on a non-relationship field, both
 
 ### Attribute types
 
-An attribute's schema comes from its type's `utoipa::PartialSchema`. The derive
-unwraps `Option<T>`, `Field<T>` and `Option<Field<T>>` to `T` first and marks
+An attribute's type must implement `utoipa::ToSchema`: its `PartialSchema`
+gives the schema, and `ToSchema::schemas` adds the components it references.
+The derive unwraps `Option<T>`, `Field<T>` and `Option<Field<T>>` to `T` first and marks
 the attribute as accepting `null`, so `Option<serde_json::Value>` works even
 though utoipa has no schema for `Option<Value>`. `Vec<T>` is left as is and
 becomes an array.
 
-A type with no `PartialSchema` of its own, such as `uuid::Uuid` or a chrono
+A type with no `ToSchema` of its own, such as `uuid::Uuid` or a chrono
 type, does not compile. Name a type with the same JSON shape instead with
 `#[jsonapi_schema(value_type = ..)]`. The orphan rule stops you from
-implementing `PartialSchema` for a foreign type, and this needs no impl:
+implementing `ToSchema` for a foreign type, and this needs no impl:
 
 ```rust
 # use jsonapi_core::JsonApi;
@@ -79,12 +86,11 @@ struct Order {
 ```
 
 `value_type` is valid on attribute fields only; the type must implement
-`utoipa::PartialSchema` and `utoipa::ToSchema`. Relationships keep `to_one` /
-`to_many`.
+`utoipa::ToSchema`. Relationships keep `to_one` / `to_many`.
 
 ### Component name
 
-The component name is the Rust ident. Two resources with the same ident in
+The component name is the Rust ident (a raw ident without `r#`). Two resources with the same ident in
 different modules (`admin::User`, `public::User`) would collide, and
 `register` overwrites an existing component of the same name without warning.
 Give one of them another name:
@@ -106,6 +112,10 @@ The name must be non-empty and use only ASCII letters, digits, `.`, `-` and
 compile error. The document schemas follow the name: `AdminUserDocument`,
 `AdminUserCollectionDocument`, and so on.
 
+`JsonApiResource`, `JsonApiError` and `JsonApiErrorDocument` are the names of
+the built-in components. A resource with one of these names collides with the
+built-in, and `register` keeps only one of the two, so rename it.
+
 ### Strict keys and generics
 
 The derive reads the field `#[jsonapi(...)]` keys it knows: `id`, `lid`,
@@ -114,6 +124,11 @@ a compile error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`;
 upgrade jsonapi_openapi``), so a field kind added to a newer `jsonapi_core` is
 not silently treated as an attribute. Generic structs are rejected
 (`#[derive(JsonApiSchema)] does not support generic structs`).
+
+The derive reads wire names from the `ResourceObject::wire_member` that
+`#[derive(JsonApi)]` generates. On a type whose `ResourceObject` impl is
+written by hand and returns `None` for an attribute or relationship field, the
+generated `schema()` panics with a message naming the type and the field.
 
 ## Building an OpenApi document
 
@@ -256,11 +271,18 @@ families:
 | `params::page_offset(default, max)` | `page[offset]`, `page[limit]` |
 | `params::page_cursor(default, max)` | `page[after]`, `page[before]`, `page[size]` |
 
+Page sizes (`page[size]`, `page[limit]`) carry `default` but no `maximum`. The
+server clamps them to `1..=max` rather than rejecting them, so a client that
+validates requests against the spec must be allowed to send any non-negative
+value; the parameter description states the clamp. `page[number]` likewise
+accepts `0`, which the server treats as page 1.
+
 ## Atomic Operations
 
 With the `atomic-ops` feature, `AtomicRequestDocument` and
 `AtomicResponseDocument` describe `atomic:operations` and `atomic:results`
-(both required),
+(both required; each result has optional `data`, `meta` and `links`, and the
+response has optional top-level `jsonapi`, `meta` and `links`),
 `ATOMIC_MEDIA_TYPE` is the media type with the extension,
 `atomic_request_body()` is a ready-made request body, and
 `atomic_response(description)` is a ready-made response keyed by the same media
@@ -289,10 +311,16 @@ Mount `/openapi.json` outside `JsonApiLayer`. The layer answers `406` to
 `Accept: application/json`, which Swagger UI and code generators send, so a spec
 route behind it is unreachable for them.
 
-```rust,ignore
+```rust
+# use axum::{Router, routing::get};
+# use jsonapi_axum::JsonApiLayer;
+# async fn openapi_json() -> &'static str { "{}" }
+# let api_routes_with_json_api_layer: Router = Router::new().layer(JsonApiLayer::new());
+# let _app: Router =
 Router::new()
     .route("/openapi.json", get(openapi_json))
     .merge(api_routes_with_json_api_layer)
+# ;
 ```
 
 `examples/backend/src/openapi.rs` in the repository describes the whole showcase

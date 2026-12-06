@@ -17,8 +17,9 @@
 //!
 //! When the layer rewrites a response it keeps the inner response's headers
 //! (for example `Retry-After`, `Allow`, `WWW-Authenticate`, `X-RateLimit-*`,
-//! `Content-Security-Policy` and `Content-Security-Policy-Report-Only`), so a
-//! client can still act on them. It drops the headers that describe the old
+//! `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, and the
+//! `Content-Range: bytes */<length>` a `416` carries), so a client can still
+//! act on them. It drops the headers that describe the old
 //! body: every other `Content-*` header, `Transfer-Encoding`, `ETag` and
 //! `Last-Modified`. The synthesized `Content-Type` wins.
 //!
@@ -183,11 +184,14 @@ where
 /// replaces: `Content-*`, `Transfer-Encoding`, `ETag` and `Last-Modified`.
 /// `Content-Security-Policy` and `Content-Security-Policy-Report-Only` describe
 /// the response's security policy, not its body, so they are kept.
+/// `Content-Range` is kept too: on a `416` it gives the length of the selected
+/// resource (RFC 9110 section 15.5.17), not of the error body.
 fn is_representation_header(name: &HeaderName) -> bool {
     let name = name.as_str();
     (name.starts_with("content-")
         && name != "content-security-policy"
-        && name != "content-security-policy-report-only")
+        && name != "content-security-policy-report-only"
+        && name != "content-range")
         || name == "transfer-encoding"
         || name == "etag"
         || name == "last-modified"
@@ -495,6 +499,30 @@ mod tests {
             if let Some(len) = headers.get("content-length") {
                 assert_eq!(len.to_str().unwrap(), bytes.len().to_string());
             }
+        });
+    }
+
+    #[test]
+    fn normalize_keeps_content_range_on_416() {
+        pollster::block_on(async {
+            let inner = Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header("content-type", "text/plain")
+                .header("content-range", "bytes */1234")
+                .header("content-length", "5")
+                .body(AxumBody::from("range"))
+                .unwrap();
+            let response = through_layer(inner).await;
+            assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+            assert_eq!(response.headers()["content-range"], "bytes */1234");
+            assert!(
+                response.headers()["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(JSON_API_MEDIA_TYPE)
+            );
+            let json = body_json(response).await;
+            assert_eq!(json["errors"][0]["status"], "416");
         });
     }
 

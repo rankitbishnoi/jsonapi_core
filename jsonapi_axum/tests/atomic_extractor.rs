@@ -255,3 +255,36 @@ async fn malformed_content_type_matches_json_api_extractor() {
         assert_eq!(atomic_status, plain_status, "{value:?}");
     }
 }
+
+/// Create a resource by `lid`, then link it to an existing resource through a
+/// relationship `add` whose linkage names that `lid`. The linkage `lid` is a
+/// reference to the earlier `add`, not a second introduction.
+#[tokio::test]
+async fn relationship_add_referencing_earlier_lid_reaches_handler() {
+    let body = json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {"name": "A"}}},
+        {"op": "add",
+         "ref": {"type": "articles", "id": "1", "relationship": "authors"},
+         "data": [{"type": "people", "lid": "p1"}]}
+    ]})
+    .to_string();
+    let (status, _, text) = send(router(), "/ops", ATOMIC, body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(text, "2");
+}
+
+/// A relationship `add` whose linkage names a `lid` no earlier operation
+/// introduced is rejected at that operation's index.
+#[tokio::test]
+async fn relationship_add_referencing_unknown_lid_is_400_at_index() {
+    let body = json!({"atomic:operations": [
+        {"op": "add", "data": {"type": "people", "lid": "p1", "attributes": {"name": "A"}}},
+        {"op": "add",
+         "ref": {"type": "articles", "id": "1", "relationship": "authors"},
+         "data": [{"type": "people", "lid": "nope"}]}
+    ]})
+    .to_string();
+    let (status, doc, text) = send(router(), "/ops", ATOMIC, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    assert_eq!(pointer(&doc), "/atomic:operations/1", "{text}");
+}

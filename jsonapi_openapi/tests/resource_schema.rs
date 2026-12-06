@@ -327,20 +327,90 @@ fn meta_present_skip_absent() {
 struct Raw {
     #[jsonapi(id)]
     id: String,
-    r#type: String,
+    // Not `r#type`: the derive warns for a field that lands on the wire as the
+    // reserved member name `type`.
+    r#match: String,
 }
 
 #[test]
 fn raw_identifier_attribute_uses_unraw_wire_name() {
     use jsonapi_core::{FieldKind, ResourceObject};
-    // jsonapi_core serializes `r#type` as `type`; the schema must use the same
-    // key and must not mention the raw `r#type` spelling.
+    // jsonapi_core serializes `r#match` as `match`; the schema must use the
+    // same key and must not mention the raw `r#match` spelling.
     assert_eq!(
-        Raw::wire_member("type"),
-        Some((FieldKind::Attribute, "type"))
+        Raw::wire_member("match"),
+        Some((FieldKind::Attribute, "match"))
     );
     let s = schema_of::<Raw>();
     let attrs = &s["properties"]["attributes"];
-    assert!(attrs["properties"]["type"].is_object(), "{s}");
-    assert!(attrs["properties"].get("r#type").is_none(), "{s}");
+    assert!(attrs["properties"]["match"].is_object(), "{s}");
+    assert!(attrs["properties"].get("r#match").is_none(), "{s}");
+}
+
+#[allow(non_camel_case_types)]
+#[derive(Debug, Clone, jsonapi_core::JsonApi, jsonapi_openapi::JsonApiSchema)]
+#[jsonapi(type = "matches")]
+struct r#match {
+    #[jsonapi(id)]
+    id: String,
+}
+
+#[test]
+fn raw_identifier_struct_name_is_unraw() {
+    assert_eq!(<r#match as ToSchema>::name(), "match");
+}
+
+/// A user `concat!` in scope must not change what the derive generates.
+mod shadowed_concat {
+    #[allow(unused_macros)]
+    macro_rules! concat {
+        ($($t:tt)*) => {
+            compile_error!("the derive used an unqualified concat!")
+        };
+    }
+
+    #[derive(Debug, Clone, jsonapi_core::JsonApi, jsonapi_openapi::JsonApiSchema)]
+    #[jsonapi(type = "shadows")]
+    pub struct Shadow {
+        #[jsonapi(id)]
+        pub id: String,
+        pub name: String,
+    }
+}
+
+/// `ResourceObject` written by hand, keeping the default `wire_member` (`None`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, jsonapi_openapi::JsonApiSchema)]
+struct Manual {
+    title: String,
+}
+
+impl jsonapi_core::ResourceType for Manual {
+    const TYPE: &'static str = "manuals";
+}
+
+impl jsonapi_core::ResourceObject for Manual {
+    fn resource_type(&self) -> &str {
+        "manuals"
+    }
+    fn resource_id(&self) -> Option<&str> {
+        None
+    }
+    fn field_names() -> &'static [&'static str] {
+        &["title"]
+    }
+    fn type_info() -> jsonapi_core::TypeInfo {
+        jsonapi_core::TypeInfo::new("manuals", &["title"], &[])
+    }
+}
+
+#[test]
+#[should_panic(expected = "`Manual::wire_member(\"title\")` returned None")]
+fn manual_resource_object_without_wire_member_panics_naming_type_and_field() {
+    let _ = schema_of::<Manual>();
+}
+
+#[test]
+fn derive_ignores_a_user_concat_macro() {
+    let s = schema_of::<shadowed_concat::Shadow>();
+    assert!(s["properties"]["attributes"]["properties"]["name"].is_object());
 }

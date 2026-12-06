@@ -1317,15 +1317,24 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
     }
 }
 
-// Raw-identifier fields stay out of `required_attribute_names`, so a body
-// that omits one stays a deserialization error (400), as in core 1.0. A
-// missing key is still caught by the field's own deserializer.
+// Raw-identifier fields are required attributes under their unraw wire name,
+// and their alias list includes the core 1.0 spellings, so the `Document`
+// pre-pass accepts both.
 #[test]
-fn raw_identifier_fields_are_not_in_required_attribute_names() {
-    assert_eq!(Game::type_info().required_attribute_names, &[] as &[&str]);
-    assert_eq!(
-        Fixture::type_info().required_attribute_names,
-        &[] as &[&str]
+fn raw_identifier_fields_are_in_required_attribute_names() {
+    let game = Game::type_info();
+    assert_eq!(game.required_attribute_names, &["match"]);
+    assert!(
+        game.required_attribute_aliases[0].contains(&"r#match"),
+        "{:?}",
+        game.required_attribute_aliases
+    );
+    let fixture = Fixture::type_info();
+    assert_eq!(fixture.required_attribute_names, &["matchDay"]);
+    assert!(
+        fixture.required_attribute_aliases[0].contains(&"rMatchDay"),
+        "{:?}",
+        fixture.required_attribute_aliases
     );
 }
 
@@ -1360,14 +1369,61 @@ fn raw_identifier_old_spelling_deserializes_through_document() {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, jsonapi_core::JsonApi)]
+#[jsonapi(type = "tournaments")]
+struct Tournament {
+    #[jsonapi(id)]
+    id: String,
+    #[jsonapi(relationship)]
+    r#match: Relationship<Game>,
+}
+
 #[test]
-fn raw_identifier_missing_through_document_still_errors() {
-    let err =
-        Document::<Game>::from_slice(br#"{"data":{"type":"games","id":"1","attributes":{}}}"#)
-            .unwrap_err();
-    // serde's `missing_field`, not the 422 `MissingAttribute` pre-pass.
-    assert!(matches!(err, jsonapi_core::Error::Json(_)), "{err:?}");
-    assert!(err.to_string().contains("missing field `match`"), "{err}");
+fn raw_identifier_relationship_serializes_unraw_and_reads_both_spellings() {
+    let tournament = Tournament {
+        id: "t1".into(),
+        r#match: Relationship::new(RelationshipData::ToOne(Some(ResourceIdentifier::new(
+            "games", "1",
+        )))),
+    };
+    let v = serde_json::to_value(&tournament).unwrap();
+    assert_eq!(
+        v["relationships"]["match"]["data"],
+        serde_json::json!({"type": "games", "id": "1"})
+    );
+    assert!(v["relationships"].get("r#match").is_none(), "{v}");
+    assert_eq!(Tournament::field_names(), &["match"]);
+    assert_eq!(
+        Tournament::wire_member("match"),
+        Some((jsonapi_core::FieldKind::Relationship, "match"))
+    );
+    assert_eq!(Tournament::type_info().relationships, &[("match", "games")]);
+
+    for key in ["match", "r#match"] {
+        let body = serde_json::json!({
+            "type": "tournaments",
+            "id": "t1",
+            "relationships": {key: {"data": {"type": "games", "id": "1"}}}
+        });
+        let parsed: Tournament = serde_json::from_value(body).unwrap();
+        assert_eq!(parsed, tournament, "key {key}");
+    }
+}
+
+#[test]
+fn raw_identifier_missing_through_document_is_missing_attribute() {
+    // The 422 `MissingAttribute` pre-pass, as in core 1.0 (which named the
+    // attribute `r#match`).
+    assert_missing(
+        Document::<Game>::from_slice(br#"{"data":{"type":"games","id":"1","attributes":{}}}"#),
+        "match",
+    );
+    assert_missing(
+        Document::<Fixture>::from_slice(
+            br#"{"data":{"type":"fixtures","id":"1","attributes":{}}}"#,
+        ),
+        "matchDay",
+    );
 }
 
 // The `Document` required-attribute pre-pass accepts the same fuzzy aliases
@@ -1464,6 +1520,22 @@ fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
     let body =
         r#"{"data":{"type":"events","id":"1","attributes":{"event-name":"x","startDate":"d"}}}"#;
     Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
+}
+
+// `TypeInfo` equality ignores the hidden alias lists, so a derived value
+// equals a hand-built one with the same public fields (as in core 1.0).
+#[test]
+fn derived_type_info_equals_hand_built_type_info() {
+    let derived = CamelUser::type_info();
+    assert!(!derived.required_attribute_aliases.is_empty());
+    let hand_built = jsonapi_core::TypeInfo::new("users", &["firstName", "lastName"], &[])
+        .with_required_attributes(&["firstName", "lastName"]);
+    assert_eq!(derived, hand_built);
+    assert_ne!(
+        derived,
+        hand_built.with_required_attributes(&["firstName"]),
+        "public fields still take part"
+    );
 }
 
 #[test]

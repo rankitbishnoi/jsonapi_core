@@ -38,6 +38,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 cargo test --workspace --all-features
+# Each library on its own default features (the workspace run unifies features)
+for c in jsonapi_core jsonapi_http jsonapi_axum jsonapi_openapi; do cargo test -p $c; done
 cargo test -p jsonapi_axum --features sqlx,anyhow,validator,atomic-ops,testing,uuid
 cargo test -p jsonapi_core --no-default-features
 cargo test -p jsonapi_openapi --no-default-features

@@ -184,6 +184,69 @@ fn atomic_documents() {
     );
 }
 
+/// Every member `jsonapi_core` serializes on an `AtomicResponse` and on each
+/// `AtomicResult` is a declared property of the response schema.
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_response_schema_declares_every_core_member() {
+    use jsonapi_openapi::AtomicResponseDocument;
+    let wire = atomic_response_fixture();
+    let wire = wire.as_object().unwrap();
+    assert_eq!(wire.len(), 4, "fixture must fill every top-level member");
+    let item = wire["atomic:results"][0].as_object().unwrap();
+    assert_eq!(item.len(), 3, "fixture must fill every result member");
+
+    let res = schema_of::<AtomicResponseDocument>();
+    let props = res["properties"].as_object().unwrap();
+    for k in wire.keys() {
+        assert!(props.contains_key(k), "unknown top-level member {k}");
+    }
+    let item_props = props["atomic:results"]["items"]["properties"]
+        .as_object()
+        .unwrap();
+    for k in item.keys() {
+        assert!(item_props.contains_key(k), "unknown result member {k}");
+    }
+}
+
+/// A core `AtomicResponse` with every optional member set, serialized.
+#[cfg(feature = "atomic-ops")]
+fn atomic_response_fixture() -> Value {
+    use jsonapi_core::atomic::{AtomicResponse, AtomicResult};
+    use jsonapi_core::{JsonApiObject, Links, Meta, PrimaryData, Resource};
+
+    let mut meta = Meta::new();
+    meta.insert("k".into(), json!(1));
+    let mut links = Links::new();
+    links.insert("self", Some(Link::String("https://e.x/ops".into())));
+    let mut jsonapi = JsonApiObject::default();
+    jsonapi.version = Some("1.1".into());
+    let result = AtomicResult::default()
+        .with_data(PrimaryData::Single(Box::new(
+            Resource::new("people").with_id("1"),
+        )))
+        .with_meta(meta.clone())
+        .with_links(links.clone());
+    let response = AtomicResponse::new(vec![result])
+        .with_jsonapi(jsonapi)
+        .with_meta(meta)
+        .with_links(links);
+    serde_json::to_value(&response).unwrap()
+}
+
+/// `ATOMIC_MEDIA_TYPE` is the Content-Type core builds for the atomic
+/// extension, which `jsonapi_axum`'s atomic response sends.
+#[cfg(feature = "atomic-ops")]
+#[test]
+fn atomic_media_type_matches_core_header_value() {
+    use jsonapi_core::JsonApiMediaType;
+    use jsonapi_core::atomic::ATOMIC_EXT_URI;
+    assert_eq!(
+        jsonapi_openapi::ATOMIC_MEDIA_TYPE,
+        JsonApiMediaType::with_ext([ATOMIC_EXT_URI]).to_header_value()
+    );
+}
+
 #[test]
 fn media_helpers() {
     let resp = serde_json::to_value(json_api_response(

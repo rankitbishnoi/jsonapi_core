@@ -72,6 +72,10 @@ where
 
 /// Extractor for a **to-one** relationship endpoint payload: `null` (clear) or a
 /// single [`ResourceIdentifier`]. An array payload is rejected with `400`.
+///
+/// Its `Content-Type` check accepts any `ext`: the 415 for an extension the
+/// server does not support comes only from [`JsonApiLayer`](crate::JsonApiLayer)
+/// or [`ContentTypeLayer`](crate::ContentTypeLayer).
 #[derive(Debug, Clone)]
 pub struct JsonApiToOne(pub Option<ResourceIdentifier>);
 
@@ -112,6 +116,10 @@ impl JsonApiToOne {
 /// Extractor for a **to-many** relationship endpoint payload: an array of
 /// [`ResourceIdentifier`]s (possibly empty). A `null`/object payload is rejected
 /// with `400`.
+///
+/// Its `Content-Type` check accepts any `ext`: the 415 for an extension the
+/// server does not support comes only from [`JsonApiLayer`](crate::JsonApiLayer)
+/// or [`ContentTypeLayer`](crate::ContentTypeLayer).
 #[derive(Debug, Clone)]
 pub struct JsonApiToMany(pub Vec<ResourceIdentifier>);
 

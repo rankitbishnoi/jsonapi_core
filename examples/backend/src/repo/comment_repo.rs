@@ -25,7 +25,8 @@ pub async fn ids_for_articles(
     if article_ids.is_empty() {
         return Ok(BTreeMap::new());
     }
-    // Bounded: page[size] <= 100 times 20 include paths stays under SQLite's 32766 variables.
+    // Bounded: `article_ids` is one page of articles (`page[size]` <= 50), far
+    // under SQLite's 32766 variables.
     let placeholders = std::iter::repeat_n("?", article_ids.len())
         .collect::<Vec<_>>()
         .join(", ");
@@ -46,20 +47,20 @@ pub async fn ids_for_articles(
 }
 
 pub async fn by_ids(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Comment>, sqlx::Error> {
-    if ids.is_empty() {
-        return Ok(vec![]);
+    // `ids` holds every comment of every article on the page, so it is not
+    // bounded by `page[size]`: query in chunks.
+    let mut comments = Vec::new();
+    for chunk in ids.chunks(super::MAX_BIND_VARS) {
+        let placeholders = super::placeholders(chunk.len());
+        let sql = format!(
+            "SELECT id, article_id, author_id, body, created_at FROM comments WHERE id IN ({placeholders})"
+        );
+        // Only `?` placeholders are interpolated; every id is bound.
+        let mut query = sqlx::query_as::<_, Comment>(sqlx::AssertSqlSafe(sql));
+        for id in chunk {
+            query = query.bind(id);
+        }
+        comments.extend(query.fetch_all(pool).await?);
     }
-    // Bounded: page[size] <= 100 times 20 include paths stays under SQLite's 32766 variables.
-    let placeholders = std::iter::repeat_n("?", ids.len())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!(
-        "SELECT id, article_id, author_id, body, created_at FROM comments WHERE id IN ({placeholders})"
-    );
-    // Only `?` placeholders are interpolated; every id is bound.
-    let mut query = sqlx::query_as::<_, Comment>(sqlx::AssertSqlSafe(sql));
-    for id in ids {
-        query = query.bind(id);
-    }
-    query.fetch_all(pool).await
+    Ok(comments)
 }

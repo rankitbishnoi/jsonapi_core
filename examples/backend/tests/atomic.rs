@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::http::header;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
 use serde_json::json;
+use support::ErrorAssertExt;
 
 const ATOMIC_CT: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
 
@@ -106,7 +107,7 @@ async fn atomic_rolls_back_on_failure() {
                 .build(),
         )
         .await;
-    get.assert_error(StatusCode::NOT_FOUND);
+    get.assert_api_error(StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -353,7 +354,7 @@ async fn atomic_add_article_with_unknown_author_is_404() {
     )
     .await
     .assert_status(StatusCode::NOT_FOUND)
-    .assert_error(404);
+    .assert_api_error(404);
 }
 
 #[tokio::test]
@@ -587,4 +588,29 @@ async fn atomic_update_422_carries_a_code() {
 
     assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(res.errors()[0]["code"], "length");
+}
+
+// As `POST /articles`: an `author` linkage of the wrong type is a 409, not an
+// article whose author is whatever the id happens to name.
+#[tokio::test]
+async fn atomic_add_article_with_wrong_author_type_is_409() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "add", "data": { "type": "articles",
+                        "attributes": { "title": "Typed", "body": "wrong linkage type" },
+                        "relationships": { "author": { "data": { "type": "tags", "id": "a1" } } } } }
+                ] }))
+                .build(),
+        )
+        .await
+        .assert_api_error(StatusCode::CONFLICT);
+    assert_eq!(
+        res.errors()[0]["source"]["pointer"],
+        "/atomic:operations/0/data/relationships/author/data/type"
+    );
 }

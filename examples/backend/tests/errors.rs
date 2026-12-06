@@ -1,5 +1,6 @@
 #[path = "support.rs"]
 mod support;
+use support::ErrorAssertExt;
 
 use axum::http::StatusCode;
 use axum::http::header;
@@ -17,7 +18,7 @@ async fn wrong_content_type_on_post_is_415() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    res.assert_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
 #[tokio::test]
@@ -30,7 +31,7 @@ async fn unacceptable_accept_is_406() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::NOT_ACCEPTABLE);
+    res.assert_api_error(StatusCode::NOT_ACCEPTABLE);
 }
 
 #[tokio::test]
@@ -66,7 +67,7 @@ async fn unknown_route_is_normalized_json_api_404() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::NOT_FOUND)
+    res.assert_api_error(StatusCode::NOT_FOUND)
         .assert_json_api_content_type();
 }
 
@@ -101,5 +102,5 @@ async fn create_article_with_existing_id_is_409() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::CONFLICT);
+    res.assert_api_error(StatusCode::CONFLICT);
 }

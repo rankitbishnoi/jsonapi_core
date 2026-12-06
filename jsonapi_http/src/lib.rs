@@ -20,6 +20,8 @@
 //!   `included` array; `IncludeLoaders` builds a resolver from per-type closures.
 //! - [`include_limit`] — `tower` layer bounding `include` depth and path count.
 //! - [`layer`] — `tower` layers that reject non-conforming requests early.
+//! - [`query_names`] — reject unknown or invalid query parameter names (`400`),
+//!   with a per-request allowlist.
 //! - `atomic` (feature `atomic-ops`) — parse an Atomic Operations request body
 //!   and scope error pointers to an operation.
 #![cfg_attr(docsrs, feature(doc_cfg))]

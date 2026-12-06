@@ -7,7 +7,7 @@ use jsonapi_axum::{
     ApiErrorExt, BaseUrl, ClientIdPolicy, DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery,
     JsonApiQueryValidated, JsonApiResponse, PageNumberParams, Query, TypeRegistry, with_status,
 };
-use jsonapi_core::resource_self_links;
+use jsonapi_core::{SortDir, SortKey, resource_self_links};
 use laravel::container::Inject;
 use laravel::model::{create, update};
 use laravel::routing::Params;
@@ -25,8 +25,17 @@ struct ArticleAttributes {
     title: String,
 }
 
-/// `GET /api/articles`: one page of articles, filtered by `filter[title]`, with
-/// the authors in `included` when `include=author`.
+/// The fields `GET /api/articles` sorts by (`sort=title`, `sort=-id`). Any
+/// other `sort` field is a `400`.
+#[derive(SortKey)]
+enum ArticleSort {
+    Id,
+    Title,
+}
+
+/// `GET /api/articles`: one page of articles, filtered by `filter[title]` and
+/// ordered by `sort`, with the authors in `included` when `include=author`.
+/// `fields[articles]` and `fields[people]` trim the resources.
 pub async fn index(
     page: PageNumberParams<10, 50>,
     JsonApiQuery(query): JsonApiQuery,
@@ -39,9 +48,22 @@ pub async fn index(
     query
         .check_filter_keys(&["title"])
         .map_err(|error| json_api_error(error.into()))?;
+    let sort = query
+        .sort_keys::<ArticleSort>()
+        .map_err(|error| json_api_error(error.into()))?;
     let window = page.window();
 
-    let mut articles = Article::query().order_by(Article::id);
+    let mut articles = Article::query();
+    for (field, dir) in sort {
+        articles = articles.order_by(match (field, dir) {
+            (ArticleSort::Id, SortDir::Asc) => Article::id.asc(),
+            (ArticleSort::Id, SortDir::Desc) => Article::id.desc(),
+            (ArticleSort::Title, SortDir::Asc) => Article::title.asc(),
+            (ArticleSort::Title, SortDir::Desc) => Article::title.desc(),
+        });
+    }
+    // Break ties, and order an unsorted request, by id so pages are stable.
+    articles = articles.order_by(Article::id);
     if let Some(title) = query.filter_one("title") {
         articles = articles.filter(Article::title.eq(title.to_owned()));
     }
@@ -65,7 +87,9 @@ pub async fn index(
         .links(page.links_with_base(&base, Some(page_of_articles.total())))
         .build();
 
-    Ok(json_api(JsonApiResponse::new(document)))
+    Ok(json_api(
+        JsonApiResponse::new(document).fields(query.fields),
+    ))
 }
 
 /// `GET /api/articles/{article}`. A missing article is a `JsonApiError` lifted
@@ -97,7 +121,9 @@ pub async fn show(
         .include_many(authors)
         .build();
 
-    Ok(json_api(JsonApiResponse::new(document)))
+    Ok(json_api(
+        JsonApiResponse::new(document).fields(query.fields),
+    ))
 }
 
 /// `POST /api/articles`. Responds `201` with a `Location` header.

@@ -3,6 +3,7 @@ mod support;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn cors_exposes_inspector_headers() {
@@ -35,7 +36,7 @@ async fn put_is_json_api_405_with_allow() {
         .body(Body::from("{}"))
         .unwrap();
     let res = app.send(req).await;
-    let res = res.assert_error(405).assert_json_api_content_type();
+    let res = res.assert_api_error(405).assert_json_api_content_type();
     assert!(res.header("allow").is_some());
 }
 

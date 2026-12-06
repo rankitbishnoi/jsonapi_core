@@ -16,6 +16,7 @@ pub fn generate(
     let serialize_impl = gen_serialize(name, struct_attrs, fields);
     let deserialize_impl = gen_deserialize(name, struct_attrs, fields);
     let accessor_impls = gen_accessor_traits(name, fields);
+    let reserved_name_warnings = gen_reserved_name_warnings(fields);
 
     quote! {
         #resource_object_impl
@@ -23,7 +24,38 @@ pub fn generate(
         #serialize_impl
         #deserialize_impl
         #accessor_impls
+        #reserved_name_warnings
     }
+}
+
+/// For each field that lands on the wire as `type` or `id` (an `r#type` /
+/// `r#id` field without `rename`), emit a use of a `#[deprecated]` constant
+/// spanned at the field, so rustc prints a warning there. A warning, not an
+/// error: such structs compiled on core 1.0 (which wrote `r#type`).
+fn gen_reserved_name_warnings(fields: &[ParsedField]) -> TokenStream {
+    let warnings = fields.iter().filter(|f| f.reserved_wire_name).map(|f| {
+        let span = f.ident.span();
+        let wire = f.wire_name.as_deref().unwrap_or_default();
+        let marker = format_ident!(
+            "{}_is_serialized_as_reserved_member_name",
+            f.ident.unraw(),
+            span = span
+        );
+        let note = format!(
+            "this field is serialized as the member name `{wire}`, which JSON:API \
+             forbids for attributes and relationships; add \
+             `#[jsonapi(rename = \"...\")]` to choose a legal name"
+        );
+        quote::quote_spanned! {span=>
+            const _: () = {
+                #[deprecated(note = #note)]
+                #[allow(non_upper_case_globals)]
+                const #marker: () = ();
+                #marker
+            };
+        }
+    });
+    quote! { #(#warnings)* }
 }
 
 /// Emit `impl ResourceType for #name { const TYPE = "<type>"; }` so the resource's
@@ -167,17 +199,13 @@ fn gen_resource_object(
     // attribute fields that are neither Option, Vec, nor a `Field<T>` tri-state.
     // A `Field<T>` carries presence (absent/null/set), so a PATCH may legitimately
     // omit it — it must never trigger the `MissingAttribute` (422) pre-pass.
-    // A raw-identifier field is left out too, so core 1.0's `Error::Json`
-    // (400) for a missing raw field is kept. Its own deserializer still
-    // reports a missing key.
+    // A raw-identifier field stays required, as in core 1.0: its alias list
+    // below includes the 1.0 spelling (`r#match`), so the pre-pass accepts a
+    // body written either way and a missing one is still a 422.
     let required_fields: Vec<&ParsedField> = fields
         .iter()
         .filter(|f| {
-            matches!(f.kind, FieldKind::Attribute)
-                && !f.is_option
-                && !f.is_vec
-                && !f.is_field
-                && !f.has_legacy_raw_name
+            matches!(f.kind, FieldKind::Attribute) && !f.is_option && !f.is_vec && !f.is_field
         })
         .collect();
     let required_attr_strs: Vec<&str> = required_fields

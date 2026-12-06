@@ -239,7 +239,19 @@ pub(super) fn resolve_author_id(
         }
     };
 
-    // The pointer is relative to the operation; the dispatcher scopes it.
+    // As `POST /articles`: `LidMap::resolve` returns an `id` whatever its
+    // type, so check the linkage names an author first. The pointers are
+    // relative to the operation; the dispatcher scopes them.
+    if identifier.r#type != "authors" {
+        return Err(JsonApiError::from_api_error(
+            with_status(StatusCode::CONFLICT)
+                .pointer("/data/relationships/author/data/type")
+                .detail(format!(
+                    "relationship linkage type \"{}\" does not match the expected type \"authors\"",
+                    identifier.r#type
+                )),
+        ));
+    }
     lid_map
         .resolve(identifier)
         .map_err(|e| JsonApiError::from(Box::new(e.pointer("/data/relationships/author/data/lid"))))

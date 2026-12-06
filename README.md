@@ -1,4 +1,4 @@
-# <h1><img src="assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
+# <h1><img src="https://raw.githubusercontent.com/rankitbishnoi/jsonapi_core/main/assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
 
 [![Crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core)
 [![Documentation](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core)
@@ -150,7 +150,7 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 | `jsonapi_openapi/` | OpenAPI 3.1 schemas for JSON:API resources and documents, on utoipa. |
 | `jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
 | `acceptance/` | Spec-conformance integration tests. |
-| `docs/` | The guide book (this is what you're reading). |
+| `docs/` | The guide book (mdBook sources; its Rust examples are compiled as doctests by `acceptance`). |
 
 ## Versioning policy
 

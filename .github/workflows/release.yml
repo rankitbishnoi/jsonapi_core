@@ -11,9 +11,16 @@ on:
       - 'http-v*'
       - 'openapi-v*'
 
+# One group per tag: a run queued behind another in the same group would cancel
+# any run already pending there, so a shared group could drop a tag pushed while
+# another line is still releasing.
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
+
+# Least privilege by default; the publish and GitHub-release jobs widen it.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -80,8 +87,9 @@ jobs:
       # The first release of each line is skipped on purpose:
       #   v1.0.0      - intentionally removes CursorLinks::build and the public
       #                 From<jsonapi_core_validation::MemberNameKind> impl vs 1.0.0-rc.2.
-      #   http-v0.4.0 - the crates.io baseline (1.0.0-rc.2) is *higher* than 0.4.0,
-      #                 so there is nothing meaningful to diff against.
+      #   http-v0.4.0 - when it was tagged, the crates.io baseline (1.0.0-rc.2,
+      #                 since yanked) was *higher* than 0.4.0, so there was
+      #                 nothing meaningful to diff against.
       #   openapi-v0.1.0 - the crates are new, so there is no published baseline.
       # Every later tag on any line is checked normally.
       - name: SemVer compliance (core line)
@@ -101,17 +109,20 @@ jobs:
         if: steps.line.outputs.line == 'openapi' && github.ref_name != 'openapi-v0.1.0'
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
         with:
-          package: jsonapi_openapi, jsonapi_openapi_derive
+          # jsonapi_openapi only. jsonapi_openapi_derive is a proc-macro crate;
+          # cargo-semver-checks cannot check it.
+          package: jsonapi_openapi
       - name: Build docs (deny warnings)
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps --all-features
       # All publishable crates package cleanly. `--no-verify` (tarball only, no
-      # isolated verify build) is required because this release first-publishes
-      # workspace members (jsonapi_core_validation, jsonapi_http, jsonapi_axum)
-      # that other members depend on — a per-crate `cargo package` would try to
-      # resolve those siblings from the registry, where they don't exist yet.
-      # `--workspace` packages them together and resolves siblings locally; the
+      # isolated verify build) is required because a release can need sibling
+      # versions that are not on crates.io yet: the HTTP and OpenAPI lines
+      # depend on the new core version, and a new crate (such as
+      # jsonapi_openapi_derive) is first published by its line's tag. A
+      # per-crate `cargo package` would try to resolve those siblings from the
+      # registry. `--workspace` packages them together and resolves siblings locally; the
       # ordered `cargo publish` below does the real build-verify at publish time,
       # once each crate's dependencies are on the index. `acceptance` is
       # `publish = false` and is skipped automatically.
@@ -126,7 +137,7 @@ jobs:
       SKIP_TRYBUILD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # master
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
           toolchain: "1.94.1"
       - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2

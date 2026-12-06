@@ -17,10 +17,16 @@
 //! 2. a [`RequestId`] request extension (e.g. set by an outer copy of this
 //!    layer);
 //! 3. a freshly generated UUID — **only** when the `uuid` feature is enabled and
-//!    [`RequestIdLayer::generate`] was called.
+//!    `RequestIdLayer::generate` was called.
 //!
 //! If none of these yield an id, the layer is a graceful no-op: it never
 //! fabricates a non-unique id, sets no header, and leaves the body untouched.
+//!
+//! A header id is trimmed and then used only if it is 1 to 128 characters of
+//! visible ASCII (`!` to `~`, so no spaces or control characters). Any other
+//! value is ignored, as if the header were absent, so the layer falls through
+//! to the extension or a generated id. This keeps a client from echoing an
+//! oversized or odd value into every response and `errors[].id`.
 //!
 //! # Layer order
 //!
@@ -111,6 +117,11 @@ where
 
 /// Tower layer that resolves a correlation id, echoes it as a response header,
 /// and stamps it onto JSON:API error documents. See the [module docs](self).
+///
+/// A client-supplied id is used only if, once trimmed, it is 1 to 128
+/// characters of visible ASCII (no spaces or control characters); otherwise it
+/// is ignored and the layer falls back to a [`RequestId`] extension, a
+/// generated id (`generate()`, feature `uuid`), or no id.
 #[derive(Clone, Debug)]
 pub struct RequestIdLayer {
     header_name: HeaderName,
@@ -228,13 +239,19 @@ fn resolve_id<B>(req: &Request<B>, header_name: &HeaderName, generate: bool) -> 
     generate.then(generated_id).flatten()
 }
 
-/// Read a non-empty, UTF-8 header value as a trimmed id.
+/// The longest client-supplied id accepted, in bytes (all ASCII).
+const MAX_ID_LEN: usize = 128;
+
+/// Read a header value as a trimmed id: accepted only when it is 1 to
+/// [`MAX_ID_LEN`] bytes of visible ASCII (`!` to `~`), otherwise `None`.
 fn header_id(headers: &HeaderMap, header_name: &HeaderName) -> Option<String> {
     headers
         .get(header_name)
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .filter(|value| {
+            (1..=MAX_ID_LEN).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+        })
         .map(str::to_string)
 }
 
@@ -653,6 +670,72 @@ mod tests {
                 )))))
             }
         }
+    }
+
+    #[test]
+    fn header_id_accepts_only_bounded_visible_ascii() {
+        let id = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(DEFAULT_HEADER, HeaderValue::from_str(value).unwrap());
+            header_id(&headers, &DEFAULT_HEADER)
+        };
+        assert_eq!(id("  req-1:a.b_c/~  ").as_deref(), Some("req-1:a.b_c/~"));
+        let max = "a".repeat(MAX_ID_LEN);
+        assert_eq!(id(&max), Some(max.clone()));
+        assert_eq!(id(&format!("{max}a")), None);
+        assert_eq!(id(""), None);
+        assert_eq!(id("   "), None);
+        assert_eq!(id("two words"), None);
+        assert_eq!(id("tab\there"), None);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            DEFAULT_HEADER,
+            HeaderValue::from_bytes(b"caf\xc3\xa9").unwrap(),
+        );
+        assert_eq!(header_id(&headers, &DEFAULT_HEADER), None);
+    }
+
+    #[test]
+    fn invalid_header_id_is_ignored() {
+        pollster::block_on(async {
+            for bad in ["x".repeat(129), "has space".to_string()] {
+                let request = Request::builder()
+                    .uri("/boom")
+                    .header("x-request-id", bad.as_str())
+                    .body(AxumBody::empty())
+                    .unwrap();
+                let response = app().oneshot(request).await.unwrap();
+                assert!(response.headers().get("x-request-id").is_none(), "{bad}");
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                let json: Value = serde_json::from_slice(&bytes).unwrap();
+                assert!(json["errors"][0].get("id").is_none(), "{bad}");
+            }
+        });
+    }
+
+    #[cfg(feature = "uuid")]
+    #[test]
+    fn invalid_header_id_falls_back_to_generated() {
+        pollster::block_on(async {
+            let router = Router::new()
+                .route(
+                    "/boom",
+                    get(|| async { JsonApiError::not_found("missing") }),
+                )
+                .layer(RequestIdLayer::new().generate());
+            let bad = "x".repeat(129);
+            let request = Request::builder()
+                .uri("/boom")
+                .header("x-request-id", bad.as_str())
+                .body(AxumBody::empty())
+                .unwrap();
+            let response = router.oneshot(request).await.unwrap();
+            let echoed = response.headers()["x-request-id"].to_str().unwrap();
+            assert_ne!(echoed, bad);
+            assert!(uuid::Uuid::parse_str(echoed).is_ok(), "{echoed}");
+        });
     }
 
     #[cfg(feature = "uuid")]

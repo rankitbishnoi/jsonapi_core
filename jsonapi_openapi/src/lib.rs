@@ -7,15 +7,32 @@
 //! # Attribute types
 //!
 //! `Option<T>`, `Field<T>` and `Option<Field<T>>` attributes are unwrapped to
-//! `T`, whose `utoipa::PartialSchema` gives the schema, and accept `null`. For
-//! a type with no schema (`Uuid`, chrono types), name a stand-in with the same
-//! JSON shape on the attribute field: `#[jsonapi_schema(value_type = String)]`.
+//! `T` and accept `null`. `T` must implement `utoipa::ToSchema`; its
+//! `PartialSchema::schema` gives the schema and its `ToSchema::schemas` adds
+//! the components it references. For a type with no schema (`Uuid`, chrono
+//! types), name a stand-in with the same JSON shape on the attribute field:
+//! `#[jsonapi_schema(value_type = String)]`.
+//!
+//! To `#[derive(ToSchema)]` on your own attribute types, add `utoipa = "6"`
+//! as a direct dependency: utoipa's derive expands to paths that start with
+//! `utoipa::`, so the re-export [`utoipa`] is not enough for it.
+//! Building an `OpenApi` needs only the re-export.
 //!
 //! # Component name
 //!
-//! The component name is the Rust ident unless the struct carries
-//! `#[jsonapi_schema(name = "AdminUser")]`. [`register`] overwrites a component
-//! of the same name, so rename one of two resources that share an ident.
+//! The component name is the Rust ident (without `r#`) unless the struct
+//! carries `#[jsonapi_schema(name = "AdminUser")]`. [`register`] overwrites a
+//! component of the same name, so rename one of two resources that share an
+//! ident. The names `JsonApiResource`, `JsonApiError` and
+//! `JsonApiErrorDocument` are taken by this crate's own components; a resource
+//! with one of those names collides with the built-in and `register` keeps
+//! only one of the two.
+//!
+//! # Panics
+//!
+//! A derived `schema()` panics if the type's `ResourceObject` impl is written
+//! by hand and its `wire_member` returns `None` for an attribute or
+//! relationship field. Derive `jsonapi_core::JsonApi` on the same struct.
 //!
 //! # Compile errors
 //!
@@ -129,6 +146,11 @@ pub use utoipa;
 
 #[doc(hidden)]
 pub use jsonapi_core;
+
+/// Compiles and runs the README's Rust blocks as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[doc(hidden)]
 pub mod __private {

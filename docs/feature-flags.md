@@ -61,7 +61,7 @@ This is off by default because most JSON:API consumers don't need batching.
 |---------|--------------|
 | `validator` | Maps `validator::ValidationErrors` into aggregated JSON:API 422 errors, and adds `JsonApiValidated`. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` passes through unchanged, anything else is 500. |
-| `sqlx` | `From<sqlx::Error> for JsonApiError` (sqlx 0.9): unique/FK violation 409, not-null/check violation 422, `RowNotFound` 404, pool timeout/closed 503, else 500. `SqlxResultExt::fk_as_not_found` maps an FK violation to 404 for create/update handlers. |
+| `sqlx` | `From<sqlx::Error> for JsonApiError` (sqlx 0.9): unique/exclusion/FK violation 409, not-null/check violation 422, `RowNotFound` 404, pool timeout/closed 503, else 500. `SqlxResultExt::fk_as_not_found` maps an FK violation to 404 for create/update handlers. |
 | `uuid` | Lets `RequestIdLayer::generate` mint a UUID when no upstream request id exists. |
 | `debug-errors` | Includes the raw error text in an `internal` 500's `detail`, and lets `NormalizeErrorsLayer` fold a 5xx body into `detail`. Off by default so internal messages never leak to clients; enable only for local debugging. |
 | `atomic-ops` | The `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`; forwards to `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |

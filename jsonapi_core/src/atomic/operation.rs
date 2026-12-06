@@ -1,6 +1,6 @@
 //! Atomic operations request types.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -211,24 +211,42 @@ impl<'de> Deserialize<'de> for OperationRef {
 }
 
 impl AtomicRequest {
-    /// Check that every `lid` referenced by an operation is introduced by a
-    /// strictly earlier `add` operation of the same `type`, that no `lid` is
-    /// introduced twice, and that no operation targets both `ref` and `href`.
+    /// Check that every `lid` an operation refers to was introduced by a
+    /// strictly earlier `add` of the same `type`, that no `(type, lid)` pair
+    /// is introduced twice, and that no operation targets both `ref` and
+    /// `href`.
     ///
-    /// A `ref` matches on the `(type, lid)` pair: `{"type": "people", "lid":
-    /// "a"}` does not resolve to an earlier `add` of `articles`/`a`. Duplicate
-    /// detection is keyed by `lid` alone, so the same `lid` cannot be
-    /// introduced for two different types in one request.
+    /// A `lid` is scoped by type: everything matches on the `(type, lid)`
+    /// pair, so `{"type": "people", "lid": "a"}` does not resolve to an
+    /// earlier `add` of `articles`/`a`, and `articles`/`a` and `people`/`a`
+    /// may both be introduced in one request.
+    ///
+    /// Which `lid`s introduce a resource and which refer to one:
+    ///
+    /// - An `add` whose `ref` names no `relationship` creates a resource. Each
+    ///   `lid` in its `data` is an introduction.
+    /// - An `add` or `update` whose `ref` names a `relationship` carries
+    ///   linkage in `data`. Each `lid` there is a reference.
+    /// - Any other `update` carries the resource being updated. A `lid` in its
+    ///   `data` identifies that resource and is a reference.
+    /// - A `ref` with a `lid` is always a reference.
+    ///
+    /// An `add` targeted only by `href` is treated as resource creation,
+    /// since the URL alone does not say whether it names a relationship.
+    /// `lid`s inside a created resource's own `relationships` are not
+    /// checked.
     ///
     /// Returns `Error::InvalidAtomicOperation` at the first offending index.
     ///
     /// Serialization and deserialization of `AtomicRequest` remain infallible
     /// with respect to `lid` semantics; pre-flight validation is opt-in.
     pub fn validate_lid_refs(&self) -> crate::Result<()> {
-        // `(type, lid)` pairs that a `ref` may name.
-        let mut introduced: HashSet<(String, String)> = HashSet::new();
-        // Every `lid` introduced so far, whatever its type, for duplicates.
-        let mut introduced_lids: HashSet<String> = HashSet::new();
+        // Introduced `lid`s grouped by type. The keys borrow from the request,
+        // so a lookup allocates nothing.
+        let mut introduced: HashMap<&str, HashSet<&str>> = HashMap::new();
+        let is_introduced = |introduced: &HashMap<&str, HashSet<&str>>, type_: &str, lid: &str| {
+            introduced.get(type_).is_some_and(|lids| lids.contains(lid))
+        };
 
         for (index, op) in self.operations.iter().enumerate() {
             let target = op.target();
@@ -242,7 +260,7 @@ impl AtomicRequest {
 
             if let Some(r) = &target.r#ref
                 && let Identity::Lid(lid) = &r.identity
-                && !introduced.contains(&(r.r#type.clone(), lid.clone()))
+                && !is_introduced(&introduced, &r.r#type, lid)
             {
                 return Err(crate::Error::InvalidAtomicOperation {
                     index,
@@ -253,18 +271,46 @@ impl AtomicRequest {
                 });
             }
 
-            if let AtomicOperation::Add { data, .. } = op {
-                for resource in primary_data_resources(data) {
-                    if let Some(lid) = &resource.lid {
-                        if !introduced_lids.insert(lid.clone()) {
+            let targets_relationship = target
+                .r#ref
+                .as_ref()
+                .is_some_and(|r| r.relationship.is_some());
+
+            match op {
+                AtomicOperation::Add { data, .. } if !targets_relationship => {
+                    for resource in primary_data_resources(data) {
+                        if let Some(lid) = &resource.lid
+                            && !introduced
+                                .entry(resource.r#type.as_str())
+                                .or_default()
+                                .insert(lid.as_str())
+                        {
                             return Err(crate::Error::InvalidAtomicOperation {
                                 index,
-                                reason: format!("duplicate `lid` introduction: `{lid}`"),
+                                reason: format!(
+                                    "duplicate `lid` introduction: `{}`/`{lid}`",
+                                    resource.r#type
+                                ),
                             });
                         }
-                        introduced.insert((resource.r#type.clone(), lid.clone()));
                     }
                 }
+                AtomicOperation::Add { data, .. } | AtomicOperation::Update { data, .. } => {
+                    for resource in primary_data_resources(data) {
+                        if let Some(lid) = &resource.lid
+                            && !is_introduced(&introduced, &resource.r#type, lid)
+                        {
+                            return Err(crate::Error::InvalidAtomicOperation {
+                                index,
+                                reason: format!(
+                                    "`data` `{}`/`{lid}` not introduced by an earlier `add`",
+                                    resource.r#type
+                                ),
+                            });
+                        }
+                    }
+                }
+                AtomicOperation::Remove { .. } => {}
             }
         }
 

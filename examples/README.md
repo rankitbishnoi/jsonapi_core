@@ -10,6 +10,8 @@ A full-stack feature tour of `jsonapi_core` / `jsonapi_axum`:
     than 20 paths;
   - `SortKey`, deriving the allowed `sort` fields for `/articles`;
   - `JsonApiValidated`, which turns `validator` failures into 422 errors with pointers;
+  - `JsonApiLayer::reject_unknown_query_params`, so routes with no query extractor (DELETE, the
+    relationship GETs, `/health`) answer 400 for an unknown parameter too;
   - `NormalizeErrorsLayer`, which rewrites non-JSON:API errors (unknown routes, framework
     rejections) into JSON:API error documents;
   - a conformance test (`backend/tests/conformance.rs`) that checks responses against the

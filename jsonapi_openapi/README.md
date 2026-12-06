@@ -18,8 +18,12 @@ jsonapi_core = "1.1"
 serde_json = "1"
 ```
 
-The crate re-exports `utoipa` as `jsonapi_openapi::utoipa`, so you do not need
-a separate `utoipa` dependency to build an `OpenApi`. You still need
+The crate re-exports `utoipa` as `jsonapi_openapi::utoipa`, so building an
+`OpenApi` from resources whose attributes are standard types (strings, numbers,
+`Vec`, `serde_json::Value`, ...) needs no separate `utoipa` dependency. If you
+`#[derive(ToSchema)]` on your own attribute types (a nested struct or enum),
+also add `utoipa = "6"` (the same major): utoipa's derive expands to paths that
+start with `utoipa::`, which the re-export does not provide. You still need
 `jsonapi_core` (with the `derive` feature) for `#[derive(JsonApi)]` and
 `Relationship`, and `serde_json` for the serialization step in the example.
 Enable the `atomic-ops` feature for the Atomic Operations documents and media
@@ -105,6 +109,7 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 ## Attribute types and names
 
+- An attribute type must implement `utoipa::ToSchema`.
 - `Option<T>`, `Field<T>` and `Option<Field<T>>` attributes are unwrapped to
   `T` and accept `null`, so `Option<serde_json::Value>` works.
 - For a type with no utoipa schema (`Uuid`, chrono types), name a stand-in with
@@ -114,6 +119,9 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
   component of the same name.
 - An unknown `#[jsonapi(...)]` field key and a generic struct are compile
   errors.
+- The derive needs `#[derive(JsonApi)]` on the same struct. With a
+  hand-written `ResourceObject` impl whose `wire_member` returns `None` for an
+  attribute or relationship field, the generated `schema()` panics.
 
 ## What is provided
 
@@ -136,7 +144,9 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
   is keyed by the atomic media type, which is what `AtomicJsonApiResponse`
   sends).
 - Query parameters in `params`: `include`, `fields`, `sort`, `filter`,
-  `page_number`, `page_offset`, `page_cursor`.
+  `page_number`, `page_offset`, `page_cursor`. Page sizes have a `default` but
+  no `maximum`: the server clamps them to `1..=max` instead of rejecting them,
+  and the parameter description says so.
 
 Responses and request bodies are declared as `application/vnd.api+json`.
 
@@ -154,6 +164,13 @@ Responses and request bodies are declared as `application/vnd.api+json`.
 | `ErrorDocument` | `JsonApiErrorDocument` (references `JsonApiError`) |
 | `AtomicRequestDocument` (`atomic-ops`) | `JsonApiAtomicRequest` |
 | `AtomicResponseDocument` (`atomic-ops`) | `JsonApiAtomicResponse` |
+
+`JsonApiResource`, `JsonApiError` and `JsonApiErrorDocument` are reserved for
+the built-in components. `register` replaces a component of the same name
+without a warning, so a resource with one of these names collides with the
+built-in and only one of the two is kept; rename it with
+`#[jsonapi_schema(name = "..")]`. A raw ident is used without `r#`
+(`struct r#match` is `match`).
 
 ## Decisions
 

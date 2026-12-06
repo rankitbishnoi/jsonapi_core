@@ -84,7 +84,7 @@ pub trait IncludeResolver {
 /// than once is walked once, keeping first-occurrence order.
 ///
 /// Mount [`IncludeLimitLayer`](crate::IncludeLimitLayer) to bound include
-/// fan-out; duplicate paths are walked once.
+/// fan-out.
 ///
 /// The caller attaches the result while keeping the primary typed:
 /// `DocumentBuilder::collection(primary).include_many(included).build()`.

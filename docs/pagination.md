@@ -53,8 +53,9 @@ let links = CursorLinks::new("/articles")
 assert!(links.contains("next"));
 ```
 
-Each of `first`/`prev`/`next`/`last` is opt-in — cursor pagination often cannot compute a
-`last` link, so pass `None` when you can't.
+Each of `first`/`prev`/`next`/`last` is opt-in: only the links you call are emitted.
+Cursor pagination often cannot compute a `last` link, so just don't call `last`
+when you can't.
 
 ## Advertising the profile
 

@@ -34,7 +34,8 @@ pub fn json_api_error(error: JsonApiError) -> laravel::Error {
 /// pointer uses the member name that goes over the wire. A relationship gives
 /// `/data/relationships/<wire>`. An attribute gives `/data/attributes/<wire>`,
 /// and Laravel's dot notation for the rest (`address.city`) becomes further
-/// pointer segments. A key `T` doesn't know keeps its own spelling as an
+/// pointer segments, each escaped as RFC 6901 requires (`~` to `~0`, `/` to
+/// `~1`). A key `T` doesn't know keeps its own spelling as an
 /// attribute path.
 ///
 /// This is a prototype of a function a `jsonapi_laravel` adapter would own.
@@ -43,17 +44,17 @@ pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApi
         let (first, rest) = field.split_once('.').unwrap_or((field.as_str(), ""));
         let pointer = match T::wire_member(first) {
             Some((FieldKind::Relationship, wire)) => {
-                format!("/data/relationships/{wire}")
+                format!("/data/relationships/{}", escape_token(wire))
             }
             Some((FieldKind::Attribute, wire)) => {
-                let mut pointer = format!("/data/attributes/{wire}");
+                let mut pointer = format!("/data/attributes/{}", escape_token(wire));
                 if !rest.is_empty() {
                     pointer.push('/');
-                    pointer.push_str(&rest.replace('.', "/"));
+                    pointer.push_str(&dotted_to_tokens(rest));
                 }
                 pointer
             }
-            _ => format!("/data/attributes/{}", field.replace('.', "/")),
+            _ => format!("/data/attributes/{}", dotted_to_tokens(field)),
         };
         messages.iter().map(move |message| {
             with_status(http::StatusCode::UNPROCESSABLE_ENTITY)
@@ -62,6 +63,21 @@ pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApi
         })
     });
     JsonApiError::from_api_errors(errors)
+}
+
+/// Escape one JSON Pointer reference token (RFC 6901): `~` becomes `~0`, then
+/// `/` becomes `~1`.
+fn escape_token(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+/// Laravel's dot notation (`address.city`) as escaped pointer tokens joined
+/// with `/`.
+fn dotted_to_tokens(key: &str) -> String {
+    key.split('.')
+        .map(escape_token)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]
@@ -134,6 +150,19 @@ mod tests {
         assert_eq!(
             pointers_for::<Fixture>(&input).await,
             ["/data/attributes/publishedAt", "/data/relationships/author"]
+        );
+    }
+
+    #[tokio::test]
+    async fn pointer_tokens_are_escaped() {
+        // RFC 6901: `~` becomes `~0` and `/` becomes `~1` in each token, so a
+        // `/` inside a key does not split it into two tokens.
+        let input = InvalidInput::new().with("address.a/b~c", "bad");
+        assert_eq!(pointers(&input).await, ["/data/attributes/address/a~1b~0c"]);
+        let input = InvalidInput::new().with("published_at.x/y", "bad");
+        assert_eq!(
+            pointers_for::<Fixture>(&input).await,
+            ["/data/attributes/publishedAt/x~1y"]
         );
     }
 

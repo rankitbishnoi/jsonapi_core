@@ -2,6 +2,7 @@
 mod support;
 use axum::http::StatusCode;
 use jsonapi_axum::testing::{RouterTestExt, TestRequest};
+use support::ErrorAssertExt;
 
 #[tokio::test]
 async fn sparse_fieldset_limits_attributes() {
@@ -43,7 +44,7 @@ async fn unknown_sort_field_is_rejected_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error_at(StatusCode::BAD_REQUEST, "sort");
 }
 
 #[tokio::test]
@@ -70,5 +71,5 @@ async fn unknown_filter_is_400() {
                 .build(),
         )
         .await;
-    res.assert_error(StatusCode::BAD_REQUEST);
+    res.assert_api_error_at(StatusCode::BAD_REQUEST, "filter[bogus]");
 }

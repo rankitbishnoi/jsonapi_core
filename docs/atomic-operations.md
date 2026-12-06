@@ -26,7 +26,7 @@ Content-Type: application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"
 `jsonapi_core` provides a constant and a constructor:
 
 ```rust
-use jsonapi_core::{JsonApiMediaType, atomic::ATOMIC_EXT_URI};
+use jsonapi_core::{ATOMIC_EXT_URI, JsonApiMediaType};
 
 let mt = JsonApiMediaType::with_ext([ATOMIC_EXT_URI]);
 let header_value = mt.to_header_value();
@@ -95,8 +95,8 @@ it along with `lid` errors.
 ```rust
 use std::collections::BTreeMap;
 use jsonapi_core::{
-    Identity, PrimaryData, RelationshipData, Resource, ResourceIdentifier, ResourceRelationship,
-    atomic::{AtomicOperation, AtomicRequest, OperationRef, OperationTarget},
+    AtomicOperation, AtomicRequest, Identity, OperationRef, OperationTarget, PrimaryData,
+    RelationshipData, Resource, ResourceIdentifier, ResourceRelationship,
 };
 
 // 1. Add a person with lid "p1".
@@ -246,11 +246,15 @@ cargo run --example atomic_operations --features atomic-ops
 With `jsonapi_http`'s `atomic-ops` feature, `jsonapi_http::atomic::LidMap`
 tracks the server id assigned to each client `lid`, keyed by type and `lid`,
 while you execute the operations in order. Core's `validate_lid_refs` also
-requires a `ref` to match the `add`'s type (and rejects reusing a `lid` for
-any type).
+requires a `ref` (and any relationship linkage) to match the `add`'s type, and
+rejects introducing the same `(type, lid)` twice.
 
-```rust,ignore
+```rust
 use jsonapi_http::LidMap;
+# use jsonapi_core::{Identity, OperationRef, ResourceIdentifier};
+# fn main() -> Result<(), Box<jsonapi_core::ApiError>> {
+# let identifier = ResourceIdentifier::with_lid("articles", "a");
+# let op_ref = OperationRef::new("articles", Identity::Lid("a".into()));
 
 let mut lids = LidMap::new();
 // after an `add` that carried `"lid": "a"` created row 42:
@@ -259,6 +263,9 @@ lids.insert("articles", "a", "42");
 // a later operation referencing the resource by id or lid:
 let id = lids.resolve(&identifier)?;      // `Id` passes through, `Lid` is looked up
 let id = lids.resolve_ref(&op_ref)?;      // same, for an operation `ref`
+# assert_eq!(id, "42");
+# Ok(())
+# }
 ```
 
 An unknown `lid`, or one recorded under a different type, is a `400` whose
@@ -272,7 +279,7 @@ error alone when its `source` already has `parameter` or `header`. A later
 
 With `jsonapi_axum`'s `atomic-ops` feature, `JsonApiAtomic` extracts the request:
 
-```rust,ignore
+```rust
 use jsonapi_axum::{JsonApiAtomic, JsonApiError, LidMap};
 
 async fn operations(JsonApiAtomic(request): JsonApiAtomic) -> Result<(), JsonApiError> {
@@ -308,10 +315,13 @@ array is a `413` with `source.pointer` `/atomic:operations` and detail
 deserialized, so the client can split the batch. Set the cap per route with the
 extractor's const parameter:
 
-```rust,ignore
+```rust
+# use jsonapi_axum::{AtomicJsonApiResponse, JsonApiAtomic};
+# use jsonapi_core::AtomicResponse;
 // Up to 500 operations on this route.
 async fn bulk(JsonApiAtomic(request): JsonApiAtomic<500>) -> AtomicJsonApiResponse {
     // ...
+#     AtomicJsonApiResponse(AtomicResponse::new(request.operations.iter().map(|_| Default::default()).collect()))
 }
 ```
 

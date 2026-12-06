@@ -121,6 +121,29 @@ where
 /// the body, and deserializes a [`Document<T>`], rejecting with a JSON:API error
 /// document (415 / 400 / 409 / 422) on failure.
 ///
+/// An unknown or misused query parameter name is a **400** with
+/// `source.parameter` (see [`check_query_param_names`]); allow custom names
+/// with `allow_query_params` on a guard layer.
+///
+/// # Content-Type and `ext`
+///
+/// The extractor's own `Content-Type` check accepts any `ext` parameter: it
+/// does not know which extensions the server supports. The JSON:API 1.1
+/// **415** for an `ext` the server did not advertise comes only from
+/// [`JsonApiLayer`](crate::JsonApiLayer) or
+/// [`ContentTypeLayer`](crate::ContentTypeLayer) (`.ext([..])`), so mount one
+/// of them for a conforming server. The same applies to
+/// `JsonApiValidated` (feature `validator`),
+/// [`JsonApiToOne`](crate::JsonApiToOne) and
+/// [`JsonApiToMany`](crate::JsonApiToMany).
+///
+/// The extractor checks `Content-Type` before query parameter names, so a
+/// wrong media type is a 415 even with an unknown query parameter, but only
+/// when it runs alone. axum runs every `FromRequestParts` extractor first, so
+/// a [`JsonApiQuery`], [`JsonApiQueryValidated`] or pagination extractor in
+/// the same handler answers the 400 for the query before this one runs. Mount
+/// `JsonApiLayer` for a 415 that does not depend on the handler's extractors.
+///
 /// # PATCH
 ///
 /// This is also the PATCH extractor: define a companion resource whose patchable
@@ -156,7 +179,11 @@ where
     S: Send + Sync,
 {
     // Content-Type first, so a wrong media type is 415 even with an
-    // unknown query parameter (the guard layers use the same order).
+    // unknown query parameter (the guard layers use the same order). This
+    // only holds when no query or pagination extractor ran earlier in the
+    // handler: those are `FromRequestParts` and answer 400 first.
+    // This check accepts any `ext`; the 415 for an unadvertised one is the
+    // guard layers' job (see the `JsonApi` docs).
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
     check_names(req.uri(), req.extensions())?;
 
@@ -282,6 +309,10 @@ where
 /// JSON:API query-parameter extractor (`sort`/`page`/`filter`/`fields`/
 /// `include`). Does **not** validate include paths — use
 /// [`JsonApiQueryValidated`] for that. Requires no application state.
+///
+/// An unknown or misused query parameter name is a **400** with
+/// `source.parameter` (see [`check_query_param_names`]); allow custom names
+/// with `allow_query_params` on a guard layer.
 #[derive(Debug, Clone)]
 pub struct JsonApiQuery(pub Query);
 
