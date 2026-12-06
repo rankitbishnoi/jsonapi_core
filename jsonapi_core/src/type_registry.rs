@@ -11,11 +11,6 @@
 ///
 /// Marked `#[non_exhaustive]`: construct via [`TypeInfo::new`] so that
 /// additional metadata fields can be added without a breaking change.
-///
-/// `PartialEq` and `Eq` are derived, so a `const TypeInfo` works as a `match`
-/// pattern. They compare every field, the hidden alias lists included, so a
-/// derived `TypeInfo` can be unequal to one built by hand from the same
-/// public values.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypeInfo {
@@ -33,12 +28,6 @@ pub struct TypeInfo {
     /// manual `TypeInfo::new(...)` caller that does not opt in via
     /// [`with_required_attributes`](Self::with_required_attributes).
     pub required_attribute_names: &'static [&'static str],
-    /// For each entry of `required_attribute_names`, at the same index, every
-    /// key the derived deserializer accepts for it (its fuzzy aliases). An
-    /// entry that is missing or empty means the exact wire name only, which
-    /// is what manual impls get. Set by `#[derive(JsonApi)]`; not public API.
-    #[doc(hidden)]
-    pub required_attribute_aliases: &'static [&'static [&'static str]],
 }
 
 impl TypeInfo {
@@ -60,7 +49,6 @@ impl TypeInfo {
             field_names,
             relationships,
             required_attribute_names: &[],
-            required_attribute_aliases: &[],
         }
     }
 
@@ -68,26 +56,9 @@ impl TypeInfo {
     /// as required (attributes that are not `Option`, `Vec` or `Field<T>`).
     /// Returns the same [`TypeInfo`]
     /// with the field set; intended to be chained on top of [`new`](Self::new).
-    ///
-    /// It replaces any earlier list, so the `Document` pre-pass then checks
-    /// each new name by its exact wire key.
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
         self.required_attribute_names = names;
-        // An alias list matches the old names by index; drop it.
-        self.required_attribute_aliases = &[];
-        self
-    }
-
-    /// Attach, per required attribute, the keys the derived deserializer
-    /// accepts. Used by `#[derive(JsonApi)]`-generated code; not public API.
-    #[doc(hidden)]
-    #[must_use]
-    pub const fn with_required_attribute_aliases(
-        mut self,
-        aliases: &'static [&'static [&'static str]],
-    ) -> Self {
-        self.required_attribute_aliases = aliases;
         self
     }
 }

@@ -49,6 +49,22 @@ pub trait ResourceObject: Serialize + for<'de> Deserialize<'de> {
         let _ = rust_field;
         None
     }
+
+    /// For each entry of [`TypeInfo::required_attribute_names`](crate::TypeInfo::required_attribute_names),
+    /// in the same order, every key the derived deserializer accepts for it
+    /// (its fuzzy aliases). The `Document` required-attribute check uses it
+    /// to accept exactly what deserialization does.
+    ///
+    /// A missing or empty entry, or an entry that does not contain the
+    /// required name, means the exact wire name only; the default (manual
+    /// impls) is empty. Implemented by `#[derive(JsonApi)]`; not public API.
+    #[doc(hidden)]
+    fn required_attribute_aliases() -> &'static [&'static [&'static str]]
+    where
+        Self: Sized,
+    {
+        &[]
+    }
 }
 
 /// Which section of a resource object a member lives in.
