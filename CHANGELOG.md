@@ -1,20 +1,24 @@
 # Changelog
 
 All notable changes to the workspace crates (`jsonapi_core`,
-`jsonapi_core_derive`, `jsonapi_core_validation`, `jsonapi_http`, and
-`jsonapi_axum`) are documented in this file.
+`jsonapi_core_derive`, `jsonapi_core_validation`, `jsonapi_http`,
+`jsonapi_axum`, `jsonapi_openapi`, and `jsonapi_openapi_derive`) are documented
+in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 within the bounds described in the [versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#versioning-policy).
 
-From `1.0.0` the workspace has two release lines (see the
+From `1.0.0` the workspace has three release lines (see the
 [versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#release-lines)):
 
 - **Core** — `jsonapi_core`, `jsonapi_core_derive`, `jsonapi_core_validation`.
   Headings like `[1.0.0]`; unreleased changes go under `[Unreleased]`.
 - **HTTP** — `jsonapi_http`, `jsonapi_axum`. Headings like `[http-0.4.0]`;
   unreleased changes go under `[http-Unreleased]`.
+- **OpenAPI** — `jsonapi_openapi`, `jsonapi_openapi_derive` (from `0.1.0`).
+  Headings like `[openapi-0.1.0]`; unreleased changes go under
+  `[openapi-Unreleased]`.
 
 Up to and including `1.0.0-rc.2`, all five crates shared one lockstep workspace
 version, and older headings refer to that shared version.
@@ -229,6 +233,37 @@ Changes for http `0.5.0`.
 - With feature `testing`, `assert_json_api_content_type` no longer accepts a
   `Content-Type` that merely starts with `application/vnd.api+json` (such as
   `application/vnd.api+jsonx`).
+
+## [openapi-Unreleased]
+
+Changes for openapi `0.1.0`, the first release of the OpenAPI line. It is
+released under an `openapi-v<version>` tag; rename this heading to
+`[openapi-0.1.0] — <date>` before tagging. It depends on `jsonapi_core = "1.1"`,
+so core `1.1.0` must be on crates.io first.
+
+### Added
+
+- New crates `jsonapi_openapi` and `jsonapi_openapi_derive` (OpenAPI release
+  line, `0.1.0`): OpenAPI 3.1 generation on utoipa 6. `jsonapi_core` gains no
+  utoipa dependency.
+- `jsonapi_openapi`: `#[derive(JsonApiSchema)]` (implemented in
+  `jsonapi_openapi_derive`, re-exported by `jsonapi_openapi`), with the required
+  `#[jsonapi_schema(to_one | to_many)]` attribute on relationship fields.
+- `jsonapi_openapi`: document schemas `SingleDocument<T>`,
+  `CollectionDocument<T>`, `ToOneDocument<T>`, `ToManyDocument<T>` and
+  `ErrorDocument`, plus `AtomicRequestDocument` and `AtomicResponseDocument`
+  behind `atomic-ops`; `schema_ref` and `register` (use `register`, not
+  utoipa's `schema_from`, which does not pull in referenced schemas).
+- `jsonapi_openapi`: query parameter helpers `params::{include, fields, sort,
+  filter, page_number, page_offset, page_cursor}`.
+- `jsonapi_openapi`: media helpers `JSON_API_MEDIA_TYPE`, `json_api_content`,
+  `json_api_response`, `json_api_request_body` and `error_response`, plus
+  `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` behind
+  `atomic-ops`. The atomic response is keyed by `ATOMIC_MEDIA_TYPE`, which is
+  what `jsonapi_axum`'s `AtomicJsonApiResponse` sends.
+- Showcase example (not a published crate): the backend serves its OpenAPI
+  document, built with `jsonapi_openapi`, at `GET /openapi.json`, outside
+  `JsonApiLayer`.
 
 ## [http-0.4.0] — 2026-11-13
 
@@ -780,6 +815,7 @@ Initial release.
 
 [Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
 [http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...HEAD
+[openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...HEAD
 [http-0.4.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...http-v0.4.0
 [1.0.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.2...v1.0.0
 [1.0.0-rc.2]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0-rc.1...v1.0.0-rc.2
