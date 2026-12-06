@@ -94,7 +94,7 @@ assert_eq!(author.name, "Dan Gebhardt");
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `derive` | yes | Re-exports `#[derive(JsonApi)]` from `jsonapi_core_derive` |
+| `derive` | yes | Re-exports `#[derive(JsonApi)]` and `#[derive(SortKey)]` from `jsonapi_core_derive` |
 | `atomic-ops` | off | Atomic Operations extension types (`atomic` module) |
 
 See [`docs/feature-flags.md`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/feature-flags.md) for details.
@@ -171,14 +171,14 @@ internal detail.
 The following are **public API** and changes to them are governed by SemVer:
 
 - All items re-exported at the `jsonapi_core` crate root (`Document`,
-  `PrimaryData`, `Resource`, `ResourceObject`, `ResourceIdentifier`,
+  `PrimaryData`, `Resource`, `ResourceObject`, `FieldKind`, `ResourceIdentifier`,
   `ResourceRelationship`, `ResourceType`, `Identity`, `Relationship`,
   `RelationshipData`, `Links`, `Link`, `LinkObject`, `Hreflang`, `Meta`,
   `HasLinks`, `HasMeta`, `Field`, `JsonApiObject`, `ApiError`, `ErrorLinks`,
   `ErrorSource`, `Registry`, `ResolveConfig`, `TypeRegistry`, `TypeInfo`,
-  `QueryBuilder`, `Query`, `SortField`, `FieldsetConfig`, `SparseSerializer`,
-  `sparse_filter`, `DocumentBuilder`, `CursorPage`, `CursorLinks`,
-  `CURSOR_PAGINATION_PROFILE`, `OffsetPage`, `PageNumberPage`, `PageStrategy`,
+  `QueryBuilder`, `Query`, `SortField`, `SortKey`, `SortDir`, `FieldsetConfig`,
+  `SparseSerializer`, `sparse_filter`, `DocumentBuilder`, `CursorPage`,
+  `CursorLinks`, `CURSOR_PAGINATION_PROFILE`, `OffsetPage`, `PageNumberPage`, `PageStrategy`,
   `PageWindow`, `PaginationLinks`,
   `collection_self`, `collection_self_links`, `resource_self`,
   `resource_self_links`, `relationship_self`, `relationship_related`,
@@ -192,6 +192,8 @@ The following are **public API** and changes to them are governed by SemVer:
 - The `#[derive(JsonApi)]` attribute set: `type`, `case` on the struct;
   `id`, `lid`, `relationship`, `meta`, `links`, `rename`, `skip`, and
   relationship `type` on fields.
+- The `#[derive(SortKey)]` attribute set: `#[sort(case)]` on the enum;
+  `#[sort(rename)]` and `#[sort(alias)]` on variants.
 - Default behaviours documented in the crate-level rustdoc and the
   [guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md): the fuzzy-deserialization alias set, the
   `Option::None` → omitted-on-serialize rule, the `null` → `None` deserialize
@@ -226,9 +228,10 @@ The following are **public API** and changes to them are governed by SemVer:
 All public enums (`PrimaryData`, `Document`, `RelationshipData`, `Identity`,
 `Hreflang`, `Link`, `CaseConvention`, `MemberNameKind`, `Error`, …) carry
 `#[non_exhaustive]`. New variants may be added in **minor** releases. Match
-arms in consumer code must include a `_ =>` fall-through. The one exception is
+arms in consumer code must include a `_ =>` fall-through. The exceptions are
 `Field` (`Absent` / `Null` / `Set`), which is deliberately exhaustive, like
-`Option`.
+`Option`, and `SortDir` (`Asc` / `Desc`), which is deliberately exhaustive
+because a sort has only two directions.
 
 Public data structs that track the JSON:API spec are sealed the same way
 (`Resource`, `ResourceIdentifier`, `ApiError`, `ErrorSource`, `ErrorLinks`,
