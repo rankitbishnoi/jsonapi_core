@@ -253,6 +253,10 @@ The following are **public API** and changes to them are governed by SemVer:
 - The exact alias ordering inside the fuzzy-deserialization fall-through chain
   (the *set* of accepted aliases is public; ties resolve in implementation
   order).
+- Items marked `#[doc(hidden)]`, such as `jsonapi_core::__private`,
+  `TypeInfo::required_attribute_aliases` and
+  `TypeInfo::with_required_attribute_aliases`. They exist for
+  derive-generated code and may change in any release.
 - Internals of the `jsonapi_core_derive` proc-macro crate. Use the derive only
   through `jsonapi_core`'s `derive` feature; do not depend on
   `jsonapi_core_derive` directly.
@@ -271,12 +275,12 @@ because a sort has only two directions.
 
 Public data structs that track the JSON:API spec are sealed the same way
 (`Resource`, `ResourceIdentifier`, `ApiError`, `ErrorSource`, `ErrorLinks`,
-`LinkObject`, `Query`, `SortField`, `CaseConfig`, the pagination types including
-`PageWindow`, and the atomic types `AtomicRequest`, `AtomicResponse`,
-`AtomicResult`, `OperationTarget`, `OperationRef`). New fields may be added in
-**minor** releases, so build them with their constructors and `with_*` setters
-(or `Default` plus field assignment) rather than struct literals. `Relationship<T>`
-is deliberately not sealed.
+`LinkObject`, `Query`, `SortField`, `CaseConfig`, `TypeInfo`, the pagination
+types including `PageWindow`, and the atomic types `AtomicRequest`,
+`AtomicResponse`, `AtomicResult`, `OperationTarget`, `OperationRef`). New
+fields may be added in **minor** releases, so build them with their
+constructors and `with_*` setters (or `Default` plus field assignment) rather
+than struct literals. `Relationship<T>` is deliberately not sealed.
 
 ### MSRV policy
 

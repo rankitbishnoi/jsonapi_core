@@ -1097,6 +1097,33 @@ mod tests {
     use super::*;
     use crate::model::Resource;
 
+    /// `with_required_attributes` replaces the required names, so an alias
+    /// list left from the derive must not line up with the new names by index.
+    #[test]
+    fn with_required_attributes_drops_stale_alias_lists() {
+        // What `#[derive(JsonApi)]` emits for a camelCase `first_name`.
+        let derived = crate::TypeInfo::new("users", &["firstName", "lastName"], &[])
+            .with_required_attributes(&["firstName"])
+            .with_required_attribute_aliases(&[&["firstName", "first_name", "first-name"]]);
+        let info = derived.with_required_attributes(&["lastName"]);
+        assert!(info.required_attribute_aliases.is_empty());
+
+        let check = |attributes: serde_json::Value| {
+            let item = serde_json::json!({"type": "users", "id": "1", "attributes": attributes});
+            check_resource_full(&item, &|| "data".to_string(), &info)
+        };
+        // The exact new name passes ...
+        check(serde_json::json!({"lastName": "B"})).unwrap();
+        // ... and an alias of the old name does not stand in for it.
+        assert!(matches!(
+            check(serde_json::json!({"first_name": "A"})),
+            Err(crate::Error::MissingAttribute {
+                attribute: "lastName",
+                ..
+            })
+        ));
+    }
+
     #[test]
     fn test_primary_data_null() {
         let json = "null";

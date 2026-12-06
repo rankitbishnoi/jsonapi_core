@@ -62,9 +62,14 @@ impl TypeInfo {
     /// Attach the set of attribute wire names the consumer's struct declared
     /// as required (non-`Option`, non-`Vec`). Returns the same [`TypeInfo`]
     /// with the field set; intended to be chained on top of [`new`](Self::new).
+    ///
+    /// It replaces any earlier list, so the `Document` pre-pass then checks
+    /// each new name by its exact wire key.
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
         self.required_attribute_names = names;
+        // An alias list matches the old names by index; drop it.
+        self.required_attribute_aliases = &[];
         self
     }
 

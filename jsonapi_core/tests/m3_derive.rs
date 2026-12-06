@@ -1318,7 +1318,8 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
 }
 
 // Raw-identifier fields stay out of `required_attribute_names`, so a body
-// that omits one stays a deserialization error (400), as in core 1.0. A missing key is still caught by the field's own deserializer.
+// that omits one stays a deserialization error (400), as in core 1.0. A
+// missing key is still caught by the field's own deserializer.
 #[test]
 fn raw_identifier_fields_are_not_in_required_attribute_names() {
     assert_eq!(Game::type_info().required_attribute_names, &[] as &[&str]);
@@ -1463,4 +1464,12 @@ fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
     let body =
         r#"{"data":{"type":"events","id":"1","attributes":{"event-name":"x","startDate":"d"}}}"#;
     Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
+}
+
+#[test]
+fn replacing_required_attributes_drops_the_derived_alias_lists() {
+    let derived = CamelUser::type_info();
+    assert!(!derived.required_attribute_aliases.is_empty());
+    let replaced = derived.with_required_attributes(&["lastName"]);
+    assert!(replaced.required_attribute_aliases.is_empty());
 }
