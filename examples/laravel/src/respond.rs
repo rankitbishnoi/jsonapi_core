@@ -118,6 +118,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unknown_dotted_key_falls_back_to_a_nested_attribute_path() {
+        let input = InvalidInput::new().with("nope.x", "bad");
+        assert_eq!(
+            pointers_for::<Fixture>(&input).await,
+            ["/data/attributes/nope/x"]
+        );
+    }
+
+    #[tokio::test]
     async fn invalid_input_uses_wire_names() {
         let input = InvalidInput::new()
             .with("published_at", "bad")

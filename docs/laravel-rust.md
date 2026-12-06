@@ -349,7 +349,8 @@ with the rest of Laravel's dot notation turned into slashes. A key the resource
 does not know keeps its own spelling as an attribute path.
 `validation_failure_points_at_attribute` posts an empty title and checks the
 `422` and the `/data/attributes/title` pointer. Unit tests in `respond.rs`
-cover a relationship key, a dotted attribute key, and a camelCase resource where
+cover a relationship key, a dotted attribute key, an unknown dotted key
+(`nope.x` gives `/data/attributes/nope/x`), and a camelCase resource where
 `published_at` gives `/data/attributes/publishedAt`. The code comment calls this a
 prototype of something a `jsonapi_laravel` adapter would own.
 
@@ -396,5 +397,5 @@ These match the Known gaps in the example's README.
 |-----|--------|
 | 405 and 413 are not JSON:API | Laravel renders them outside the `api` group, and their error type is private. [laravel/rust-framework#476](https://github.com/laravel/rust-framework/pull/476), an open PR adding `Errors::render_json` for custom global JSON error envelopes (it closes #465) |
 | 429 from `Throttle` is not observed | `NormalizeErrorsLayer` keeps `Retry-After` and `X-RateLimit-*` and uses Laravel's `message` as `detail` (covered by its unit tests), but this was not observed with Laravel's `Throttle`, which is not in the `api` group. |
-| Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690 (PR)](https://github.com/laravel/rust-framework/pull/690) |
-| No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369 (PR)](https://github.com/laravel/rust-framework/pull/369) |
+| Resources are written by hand | Model metadata is not public yet, so they can't be generated from the models. [laravel/rust-framework#690](https://github.com/laravel/rust-framework/pull/690) (PR) |
+| No OpenAPI from Laravel's routes | Packages cannot read the route table or validation rules yet. [laravel/rust-framework#369](https://github.com/laravel/rust-framework/pull/369) (PR) |
