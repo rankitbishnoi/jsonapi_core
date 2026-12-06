@@ -3,8 +3,9 @@ use laravel::model::create;
 
 use crate::models::{Article, Person};
 
-/// Two people and three articles. The tests use the same rows: titles `"a b"`
-/// and `"ab"` tell an exact filter match from a trimmed one.
+/// Two people and three articles. The tests use the same rows: the titles
+/// `"a b"` and `"ab"` differ, so an exact `filter[title]` match picks one and
+/// an ignored filter returns the other first.
 ///
 /// | article | title     | author      |
 /// |---------|-----------|-------------|

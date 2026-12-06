@@ -33,7 +33,7 @@ impl From<&Person> for PersonResource {
 
 /// An article. `id` is optional because a create request leaves it out and
 /// the database assigns it. `author` is optional because a `PATCH` may leave
-/// it out; a create must send it.
+/// it out; a create must send it, and a `PATCH` that carries it gets a `403`.
 #[derive(Debug, Clone, JsonApi)]
 #[jsonapi(type = "articles")]
 pub struct ArticleResource {

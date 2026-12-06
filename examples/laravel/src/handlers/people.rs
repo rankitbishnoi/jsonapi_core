@@ -25,7 +25,11 @@ pub async fn show(
     let person = Person::find(key).await?.ok_or_else(not_found)?;
 
     let mut resource = PersonResource::from(&person);
-    resource.links = Some(resource_self_links(&api_base(&base), "people", &id));
+    resource.links = Some(resource_self_links(
+        &api_base(&base),
+        "people",
+        &resource.id,
+    ));
     Ok(json_api(JsonApiResponse::new(
         DocumentBuilder::single(resource).build(),
     )))

@@ -127,6 +127,8 @@ pub async fn store(
 }
 
 /// `PATCH /api/articles/{article}`. Updates the title and responds `204`.
+/// Changing the author isn't supported, so a document that carries `author`
+/// gets a `403`.
 pub async fn update(
     Params(id): Params<String>,
     document: JsonApi<ArticleResource>,
@@ -137,6 +139,13 @@ pub async fn update(
         .into_single()
         .map_err(|error| json_api_error(error.into()))?;
 
+    if resource.author.is_some() {
+        return Err(json_api_error(JsonApiError::from_api_error(
+            with_status(StatusCode::FORBIDDEN)
+                .pointer("/data/relationships/author")
+                .detail("an article's author can't be changed".to_owned()),
+        )));
+    }
     validate_attributes(&resource).await?;
     let mut article = Article::find(parse_id(&id).map_err(json_api_error)?)
         .await?

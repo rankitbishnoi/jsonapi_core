@@ -60,3 +60,42 @@ pub fn invalid_input_to_json_api<T: ResourceObject>(e: &InvalidInput) -> JsonApi
     });
     JsonApiError::from_api_errors(errors)
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse;
+
+    use super::*;
+    use crate::resources::ArticleResource;
+
+    async fn pointers(input: &InvalidInput) -> Vec<String> {
+        let response = invalid_input_to_json_api::<ArticleResource>(input).into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("the body is readable");
+        let body: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+        body["errors"]
+            .as_array()
+            .expect("errors is an array")
+            .iter()
+            .map(|e| {
+                e["source"]["pointer"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn relationship_key_points_at_the_relationship() {
+        let input = InvalidInput::new().with("author", "bad author");
+        assert_eq!(pointers(&input).await, ["/data/relationships/author"]);
+    }
+
+    #[tokio::test]
+    async fn dotted_attribute_key_becomes_a_nested_pointer() {
+        let input = InvalidInput::new().with("address.city", "bad city");
+        assert_eq!(pointers(&input).await, ["/data/attributes/address/city"]);
+    }
+}

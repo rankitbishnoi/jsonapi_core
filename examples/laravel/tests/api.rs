@@ -136,7 +136,7 @@ async fn bracket_query_reaches_extractor(app: Application) {
         .assert_json_count_at("data", 1)
         .assert_json_path("data.0.attributes.title", "ab");
 
-    // A percent-encoded space must arrive decoded and untrimmed.
+    // A percent-encoded space must arrive decoded.
     app.get("/api/articles?filter[title]=a%20b")
         .header("accept", JSON_API)
         .await
@@ -168,6 +168,14 @@ async fn body_strings_are_not_trimmed(app: Application) {
         .await
         .assert_ok()
         .assert_json_path("data.attributes.title", "  padded  ");
+
+    // The query is not trimmed either: the padded value matches the stored
+    // title only if its spaces arrive. A trimmed `padded` would match nothing.
+    app.get("/api/articles?filter[title]=%20%20padded%20%20")
+        .header("accept", JSON_API)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1);
 }
 
 #[laravel::test(app = common::create)]
@@ -215,7 +223,10 @@ async fn pagination_links_use_app_url(app: Application) {
     response.assert_ok().assert_json_count_at("data", 1);
     let body = response.json();
     let next = body["links"]["next"].as_str().unwrap_or_default();
-    assert!(next.starts_with(APP_URL), "{body}");
+    assert!(
+        next.starts_with(&format!("{APP_URL}/api/articles?")),
+        "{body}"
+    );
 }
 
 #[laravel::test(app = common::create)]
@@ -240,4 +251,79 @@ async fn create_returns_201_with_location(app: Application) {
     let self_link = body["data"]["links"]["self"].as_str().unwrap_or_default();
     assert_eq!(self_link, format!("{APP_URL}/api/articles/{id}"), "{body}");
     assert_eq!(response.header("location"), Some(self_link), "{body}");
+}
+
+#[laravel::test(app = common::create)]
+async fn create_without_author_is_422(app: Application) {
+    let body = serde_json::json!({
+        "data": { "type": "articles", "attributes": { "title": "Notes" } }
+    });
+    let response = json_api_body(app.post("/api/articles"), &body).await;
+
+    response
+        .assert_status(422)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path("errors.0.source.pointer", "/data/relationships/author/data");
+}
+
+#[laravel::test(app = common::create)]
+async fn update_returns_204_and_persists(app: Application) {
+    let body = serde_json::json!({
+        "data": { "type": "articles", "id": "1", "attributes": { "title": "Renamed" } }
+    });
+    json_api_body(app.patch("/api/articles/1"), &body)
+        .await
+        .assert_status(204);
+
+    app.get("/api/articles/1")
+        .header("accept", JSON_API)
+        .await
+        .assert_ok()
+        .assert_json_path("data.attributes.title", "Renamed");
+}
+
+#[laravel::test(app = common::create)]
+async fn update_with_author_is_403(app: Application) {
+    let body = serde_json::json!({
+        "data": {
+            "type": "articles",
+            "id": "1",
+            "attributes": { "title": "Renamed" },
+            "relationships": { "author": { "data": { "type": "people", "id": "2" } } }
+        }
+    });
+    json_api_body(app.patch("/api/articles/1"), &body)
+        .await
+        .assert_status(403)
+        .assert_header("content-type", JSON_API)
+        .assert_json_path("errors.0.source.pointer", "/data/relationships/author");
+
+    // Nothing was applied.
+    app.get("/api/articles/1")
+        .header("accept", JSON_API)
+        .await
+        .assert_json_path("data.attributes.title", "a b");
+}
+
+#[laravel::test(app = common::create)]
+async fn delete_returns_204(app: Application) {
+    app.delete("/api/articles/3")
+        .header("accept", JSON_API)
+        .await
+        .assert_status(204);
+
+    app.get("/api/articles/3")
+        .header("accept", JSON_API)
+        .await
+        .assert_status(404);
+}
+
+#[laravel::test(app = common::create)]
+async fn person_self_link_uses_canonical_id(app: Application) {
+    let response = app.get("/api/people/01").header("accept", JSON_API).await;
+
+    response.assert_ok().assert_json_path("data.id", "1");
+    let body = response.json();
+    let self_link = body["data"]["links"]["self"].as_str().unwrap_or_default();
+    assert!(self_link.ends_with("/people/1"), "{body}");
 }
