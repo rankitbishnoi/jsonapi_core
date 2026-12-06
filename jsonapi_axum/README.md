@@ -301,6 +301,7 @@ A handler can read the resolved id with the `RequestId` extractor.
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500` (for local debugging only). |
 | `uuid` | Enable `RequestIdLayer::generate()` to mint a UUID when no upstream request id is present. |
+| `atomic-ops` | Atomic Operations: the `AtomicJsonApiResponse` responder, the `JsonApiAtomic` extractor and `JsonApiError::at_operation`, plus re-exports of `LidMap`, `deserialize_atomic_body` and `operation_pointer`. Enables `jsonapi_core/atomic-ops` and `jsonapi_http/atomic-ops`. |
 | `testing` | In-process test utilities (`jsonapi_axum::testing`) — request builder, `Router::send`, fluent response assertions. |
 
 ```toml
