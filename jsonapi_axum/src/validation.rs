@@ -204,8 +204,13 @@ pub fn from_validation_errors_for<T: ResourceObject>(errors: &ValidationErrors) 
 /// that equals the Rust field name; else the one key whose ASCII letters and
 /// digits, lowercased, equal the Rust name's (so `zip_code` finds `zipCode` or
 /// `zip-code`); else the Rust field name itself (for a member the client did
-/// not send, or when two keys match). A raw identifier (`r#type`) is matched
-/// as `type`. Keys are escaped per RFC 6901 in the pointer.
+/// not send, or when two keys match). So a nested member that serde renames
+/// to an unrelated name falls back to the Rust name. A raw identifier
+/// (`r#type`) is matched as `type`. Keys are escaped per RFC 6901 in the
+/// pointer.
+///
+/// It handles a single-resource `data` object; for a collection, call it per
+/// item or use [`JsonApiValidated`].
 ///
 /// [`JsonApiValidated`] uses this for every primary it rejects.
 #[must_use]
@@ -597,6 +602,20 @@ mod tests {
         let response = JsonApiError::from_validation_errors_for_body::<Article>(&errors, &body)
             .into_response();
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn for_body_resolves_two_nested_levels_and_escapes_tilde_and_slash() {
+        let mut leaf = ValidationErrors::new();
+        leaf.add("zip_code", field_error("length", None));
+        let errors = nested("created_at", nested("home_address", leaf));
+        let body = serde_json::json!({"data": {"type": "articles", "attributes": {
+            "createdAt": {"homeAddress": {"zip~/Code": "1"}},
+        }}});
+        assert_eq!(
+            pointers_of(&from_validation_errors_for_body::<Article>(&errors, &body)),
+            ["/data/attributes/createdAt/homeAddress/zip~0~1Code"]
+        );
     }
 
     #[test]

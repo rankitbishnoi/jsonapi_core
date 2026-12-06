@@ -162,7 +162,7 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `#[validate(nested)]` errors to `/data/attributes/<field>/<nested>` (list
   items add `/<index>`) instead of dropping them, and point a schema-level
   (`__all__`) error at `/data` instead of `/data/attributes/__all__`. A
-  raw-identifier field (`r#type`) now points at `type`, its name on the wire.
+  raw-identifier field (`r#match`) now points at `match`, its name on the wire.
 - **`jsonapi_http`: `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`.**
   They now append `Vary: Accept` to every response, including their own `406`
   and `415` rejections. An existing `Vary` is kept, and `Accept` is not added
@@ -307,8 +307,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   Rust field name for a member the client left out; outside the extractor,
   `from_validation_errors_for_body::<T>(&errors, &body)` and
   `JsonApiError::from_validation_errors_for_body::<T>` do the same. A raw
-  identifier (`r#type`) points at `type`. A schema-level (`__all__`) error points at the resource (`/data` or
-  `/data/<i>`), and the extractor never returns `Ok` when `validate()` failed.
+  identifier (`r#match`) points at `match`. A schema-level (`__all__`) error
+  points at the resource (`/data` or `/data/<i>`), and the extractor never
+  returns `Ok` when `validate()` failed.
 - `jsonapi_axum`: `SqlxResultExt::fk_as_not_found` (feature `sqlx`). On a
   `Result<T, sqlx::Error>`, it maps a foreign-key violation to `404` ("related
   resource not found") and every other error through the default
@@ -319,7 +320,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   accessors. Links use the original request URI (`axum::extract::OriginalUri`)
   when present, so under `Router::nest` they keep the mount prefix; pass
   `links_with_base` the same base as `resource_self` (see Fixed).
-  `jsonapi_axum` now enables axum's `original-uri` feature.
+  `page[offset]` / `page[number]` of `u64::MAX` saturate, and
+  `page().size == Some(size())`. `jsonapi_axum` now enables axum's
+  `original-uri` feature.
 - `jsonapi_axum`: `JsonApiTestResponse` assertions (feature `testing`):
   `assert_resource`, `assert_collection_len`, `assert_contains_resource`,
   `assert_included`, `assert_link`, `assert_link_eq`, `assert_header`.
@@ -329,6 +332,8 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   compares the media-type essence exactly (so `application/vnd.api+jsonx`
   fails), and a `resource` path without `{id}` skips the resource-based
   checks with a reason instead of failing them.
+  `ConformanceCheck::unknown_route(path)` sets the path the unknown-route
+  check probes, for apps that serve JSON:API under a prefix.
 - `jsonapi_http`: `IncludeLimitLayer` (re-exported by `jsonapi_axum`), a
   tower layer that answers `400` (`source.parameter` `include`) when `include`
   has more than `max_paths` paths (default 20) or a path deeper than
@@ -341,18 +346,11 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `Resource::from_typed` (failure becomes `E` through
   `From<jsonapi_core::Error>`), a type with no loader yields no resources, and
   the value is `Send + Sync` so it can sit in axum state behind an `Arc`.
-- `jsonapi_axum` (feature `testing`): `ConformanceCheck::unknown_route(path)`
-  sets the path the unknown-route check probes, for apps that serve JSON:API
-  under a prefix.
 - `jsonapi_http`: `check_content_type_with_ext(headers, server_ext)` and
   `ContentTypeLayer::ext(..)` (see Changed).
 
 ### Fixed
 
-- `jsonapi_axum`: `OffsetParams` and `PageNumberParams` no longer panic (debug)
-  or wrap (release) on `page[offset]` / `page[number]` of `u64::MAX`, and
-  `CursorParams::page()` now carries the clamped size
-  (`page().size == Some(size())`).
 - `jsonapi_axum`: `JsonApiTestResponse::assert_json_api_content_type` (feature
   `testing`) compares the media-type essence exactly (case-insensitively,
   parameters ignored) instead of a prefix match, so `application/vnd.api+jsonx`
@@ -391,7 +389,8 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `ContentTypeLayer::default()`).
 - With feature `sqlx`, bump your own `sqlx` requirement to `0.9`. A `0.8`
   `sqlx::Error` no longer converts into `JsonApiError`. sqlx 0.9 also wants
-  `sqlx::AssertSqlSafe(..)` around a query string built at runtime.
+  `sqlx::AssertSqlSafe(..)` around a query string built at runtime (see the
+  [sqlx changelog](https://github.com/launchbadge/sqlx/blob/main/CHANGELOG.md)).
 - Requests with an unknown all-lowercase query parameter (for example
   `?q=` or `?foo=1`) now get `400` from every JSON:API extractor, including
   on `POST` and `PATCH`. List the names your API accepts with
@@ -417,7 +416,8 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   `500` for pool exhaustion.
 - With feature `validator`, `from_validation_errors` now returns errors for
   nested `#[validate(nested)]` fields that it used to drop, and a schema-level
-  error's `source.pointer` is `/data`, not `/data/attributes/__all__`. Update
+  error's `source.pointer` is `/data`, not `/data/attributes/__all__`, and a
+  raw-identifier field's pointer drops `r#` (`/data/attributes/match`). Update
   clients and tests that match on those pointers.
 - Responses through `AcceptLayer` and `JsonApiLayer` now carry
   `Vary: Accept`. Tests that compare the full header set need updating; an
@@ -501,10 +501,9 @@ so core `1.1.0` must be on crates.io first.
   overrides the component name (and the document names built from it).
   `register` overwrites a component of the same name, so use it when two
   resources share a Rust ident.
-- `jsonapi_openapi_derive`: an unknown field `#[jsonapi(...)]` key is a compile
-  error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`; upgrade
-  jsonapi_openapi``) instead of a runtime panic when the spec is built, and a
-  generic struct is a compile error.
+- `jsonapi_openapi_derive`: unknown field `#[jsonapi(..)]` keys and generic
+  structs are compile errors (``jsonapi_openapi does not recognise
+  `#[jsonapi(<key>)]`; upgrade jsonapi_openapi``).
 - `jsonapi_openapi`: `NullableDocument<T>` (component `<T>NullableDocument`),
   a resource document whose `data` is the resource or `null`.
 - `jsonapi_openapi`: `SingleDocument<T>`, `CollectionDocument<T>` and
@@ -512,14 +511,12 @@ so core `1.1.0` must be on crates.io first.
   a type that is not a JSON:API resource is a compile error.
 - `jsonapi_openapi`: every nullable value (an `Option` or `Field` attribute,
   to-one linkage, to-one relationship document data) is
-  `anyOf: [<schema>, {"type": "null"}]`, so a `null` validates for
-  `Option<serde_json::Value>` and `Field<serde_json::Value>`, whose `{}` schema
-  made `oneOf` reject it.
+  `anyOf: [<schema>, {"type": "null"}]`, so `null` validates for
+  `Option<serde_json::Value>` and `Field<serde_json::Value>`.
 - `jsonapi_openapi`: `identifier_schema(target_type: Option<&str>)` and
   `relationship_schema(target_type: Option<&str>, cardinality)`; `None` accepts
-  any `type`. The identifier's "`id` or `lid`" rule is a real
-  `allOf`/`anyOf` schema, so it survives a serde round-trip through utoipa's
-  `Schema`.
+  any `type`. The identifier's "`id` or `lid`" rule is an `allOf`/`anyOf`
+  schema.
 - `jsonapi_openapi`: `AtomicResponseDocument` requires `atomic:results`.
 - `jsonapi_openapi`: tests validate documents that `jsonapi_core` serializes
   against the generated schemas with a JSON Schema validator.
