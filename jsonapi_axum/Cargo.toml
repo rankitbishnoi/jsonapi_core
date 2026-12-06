@@ -10,6 +10,7 @@ documentation = "https://docs.rs/jsonapi_axum"
 keywords = ["jsonapi", "json-api", "axum", "web", "rest"]
 categories = ["web-programming"]
 readme = "README.md"
+exclude = ["tests/**"]
 
 # Thin binding: nearly all logic lives in jsonapi_http. axum uses
 # default-features = false — only the extractor/responder traits are needed here;
@@ -90,6 +91,7 @@ required-features = ["validator"]
 workspace = true
 
 [package.metadata.docs.rs]
+all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [[test]]
