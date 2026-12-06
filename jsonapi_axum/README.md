@@ -321,7 +321,7 @@ A handler can read the resolved id with the `RequestId` extractor.
 
 | Feature | Effect |
 |---|---|
-| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>`; also `JsonApiValidated<T>`. |
+| `validator` | `from_validation_errors(&ValidationErrors) -> Vec<ApiError>` — one `422` per field, `source.pointer` = `/data/attributes/<field>` (`from_validation_errors_for::<T>` uses wire names and relationship pointers; `JsonApiValidated` also maps nested members to the keys the client sent); also `JsonApiValidated<T>`. |
 | `anyhow` | `From<anyhow::Error> for JsonApiError`: a wrapped `JsonApiError` comes back unchanged, anything else is `500`. |
 | `sqlx` | `From<sqlx::Error> for JsonApiError`: `RowNotFound` -> `404`, unique -> `409`, foreign-key -> `409` (call `.fk_as_not_found()` from `SqlxResultExt` on create/update queries to answer `404` for a missing related resource), not-null / check -> `422` (generic details), else `500`. |
 | `debug-errors` | Include the raw `detail` in an `internal` `500`, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (for local debugging only). |

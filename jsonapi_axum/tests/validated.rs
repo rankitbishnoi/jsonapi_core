@@ -298,3 +298,127 @@ async fn failed_validate_with_no_mapped_errors_is_never_ok() {
     let json: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(pointers(&json), ["/data"]);
 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+struct PersonAddress {
+    #[validate(length(min = 5))]
+    zip_code: String,
+    #[validate(required)]
+    street_name: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Validate)]
+struct Contact {
+    #[validate(length(min = 3))]
+    r#type: String,
+}
+
+#[derive(Debug, Clone, jsonapi_core::JsonApi, Validate)]
+#[jsonapi(type = "people", case = "camelCase")]
+struct Person {
+    #[jsonapi(id)]
+    id: String,
+    #[validate(nested)]
+    home_address: PersonAddress,
+    #[validate(nested)]
+    contacts: Vec<Contact>,
+}
+
+async fn person_handler(_doc: JsonApiValidated<Person>) -> StatusCode {
+    StatusCode::OK
+}
+
+async fn post_person(mut attributes: Value) -> (StatusCode, Value) {
+    if attributes.get("contacts").is_none() {
+        attributes["contacts"] = serde_json::json!([]);
+    }
+    let body = serde_json::json!({
+        "data": {"type": "people", "id": "1", "attributes": attributes}
+    });
+    let request = Request::builder()
+        .method("POST")
+        .uri("/people")
+        .header(header::CONTENT_TYPE, JSON_API)
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = Router::new()
+        .route("/people", post(person_handler))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn nested_pointer_uses_wire_name() {
+    let (status, json) = post_person(serde_json::json!({
+        "homeAddress": {"zipCode": "1", "streetName": "x"}
+    }))
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data/attributes/homeAddress/zipCode"]);
+}
+
+#[tokio::test]
+async fn nested_pointer_falls_back_and_prefers_exact_key() {
+    // `street_name` is absent from the body: fall back to the Rust name.
+    let (status, json) = post_person(serde_json::json!({
+        "homeAddress": {"zipCode": "12345"}
+    }))
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        pointers(&json),
+        ["/data/attributes/homeAddress/street_name"]
+    );
+
+    // Both spellings present: the exact Rust name wins.
+    let (_, json) = post_person(serde_json::json!({
+        "homeAddress": {"zip_code": "1", "zipCode": "1"}
+    }))
+    .await;
+    assert!(
+        pointers(&json).contains(&"/data/attributes/homeAddress/zip_code"),
+        "{:?}",
+        pointers(&json)
+    );
+}
+
+#[tokio::test]
+async fn nested_list_pointer_uses_unraw_wire_name() {
+    let (status, json) = post_person(serde_json::json!({
+        "homeAddress": {"zipCode": "12345", "streetName": "x"},
+        "contacts": [{"type": "email"}, {"type": "x"}]
+    }))
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(pointers(&json), ["/data/attributes/contacts/1/type"]);
+}
+
+#[tokio::test]
+async fn collection_nested_pointer_uses_wire_name_per_item() {
+    let body = r#"{"data":[
+        {"type":"people","id":"1","attributes":{"homeAddress":{"zipCode":"12345","streetName":"x"},"contacts":[]}},
+        {"type":"people","id":"2","attributes":{"homeAddress":{"zipCode":"1","streetName":"x"},"contacts":[]}}]}"#;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/people")
+        .header(header::CONTENT_TYPE, JSON_API)
+        .body(Body::from(body))
+        .unwrap();
+    let response = Router::new()
+        .route("/people", post(person_handler))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(pointers(&json), ["/data/1/attributes/homeAddress/zipCode"]);
+}

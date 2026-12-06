@@ -139,22 +139,37 @@ where
     type Rejection = JsonApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        // Content-Type first, so a wrong media type is 415 even with an
-        // unknown query parameter (the guard layers use the same order).
-        check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
-        check_names(req.uri(), req.extensions())?;
-
-        let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
-            // Mirror axum's own status for the rejection rather than hardcoding
-            // 400: a `DefaultBodyLimit` length-limit rejection reports 413
-            // (Payload Too Large), while other read failures stay 400. Reading
-            // `.status()` keeps future rejection variants correctly mapped.
-            JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
-        })?;
-
-        let document = deserialize_body::<T>(&bytes).map_err(JsonApiError::from)?;
+        let (document, _) = read_document::<T, S>(req, state).await?;
         Ok(JsonApi(document))
     }
+}
+
+/// The body pipeline of [`JsonApi<T>`]: check the `Content-Type` and query
+/// parameter names, buffer the body and deserialize it. Returns the buffered
+/// bytes too, so a caller can re-read the body the client sent.
+pub(crate) async fn read_document<T, S>(
+    req: Request,
+    state: &S,
+) -> Result<(Document<T>, Bytes), JsonApiError>
+where
+    T: ResourceObject + DeserializeOwned + 'static,
+    S: Send + Sync,
+{
+    // Content-Type first, so a wrong media type is 415 even with an
+    // unknown query parameter (the guard layers use the same order).
+    check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
+    check_names(req.uri(), req.extensions())?;
+
+    let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
+        // Mirror axum's own status for the rejection rather than hardcoding
+        // 400: a `DefaultBodyLimit` length-limit rejection reports 413
+        // (Payload Too Large), while other read failures stay 400. Reading
+        // `.status()` keeps future rejection variants correctly mapped.
+        JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
+    })?;
+
+    let document = deserialize_body::<T>(&bytes).map_err(JsonApiError::from)?;
+    Ok((document, bytes))
 }
 
 impl<T: ResourceObject> JsonApi<T> {

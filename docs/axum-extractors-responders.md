@@ -224,10 +224,19 @@ let app = router
 With the `validator` feature, `JsonApiValidated<T>` is a drop-in for `JsonApi<T>`
 that also runs `validator::Validate` on every primary resource. All violations
 are aggregated into one `422` document with `source.pointer`
-`/data/attributes/<wire>` (`/data/<index>/attributes/<wire>` for a
-collection), where `<wire>` is the member name after `rename` / `case`; a
-validated relationship field points at `/data/relationships/<wire>`. It derefs to `JsonApi<T>`, so `require_id` and `check_client_id`
-work unchanged:
+`/data/attributes/<wire>` (`/data/<index>/attributes/<wire>` for a collection),
+where `<wire>` is the member name after `rename` / `case`; a validated
+relationship field points at `/data/relationships/<wire>`.
+
+A `#[validate(nested)]` violation extends the pointer with the nested members
+as the client sent them: `/data/attributes/homeAddress/zipCode` for a
+`zip_code` field sent as `zipCode`. Each nested segment is the key in the body
+that equals the Rust field name, else the one key that matches it ignoring case
+and non-alphanumeric characters, else the Rust field name (for a member the
+client left out). The body is parsed a second time only when validation fails.
+
+It derefs to `JsonApi<T>`, so `require_id` and `check_client_id` work
+unchanged:
 
 ```rust,ignore
 use jsonapi_axum::JsonApiValidated;

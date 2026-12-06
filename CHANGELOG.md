@@ -144,7 +144,8 @@ Changes for http `0.5.0`.
   `JsonApiError::from_validation_errors` now expand nested
   `#[validate(nested)]` errors to `/data/attributes/<field>/<nested>` (list
   items add `/<index>`) instead of dropping them, and point a schema-level
-  (`__all__`) error at `/data` instead of `/data/attributes/__all__`.
+  (`__all__`) error at `/data` instead of `/data/attributes/__all__`. A
+  raw-identifier field (`r#type`) now points at `type`, its name on the wire.
 - **`jsonapi_http`: `AcceptLayer` and `JsonApiLayer` add `Vary: Accept`.**
   They now append `Vary: Accept` to every response, including their own `406`
   and `415` rejections. An existing `Vary` is kept, and `Accept` is not added
@@ -274,8 +275,13 @@ Changes for http `0.5.0`.
   variants `from_validation_errors_for::<T>` and
   `JsonApiError::from_validation_errors_for::<T>` do the same outside the
   extractor. Nested `#[validate(nested)]` errors map to
-  `/data/attributes/<field>/<nested>` (list items add `/<index>`), a
-  schema-level (`__all__`) error points at the resource (`/data` or
+  `/data/attributes/<field>/<nested>` (list items add `/<index>`). The
+  extractor resolves each nested segment against the submitted body, so it
+  is the key the client sent (`homeAddress/zipCode`), falling back to the
+  Rust field name for a member the client left out; outside the extractor,
+  `from_validation_errors_for_body::<T>(&errors, &body)` and
+  `JsonApiError::from_validation_errors_for_body::<T>` do the same. A raw
+  identifier (`r#type`) points at `type`. A schema-level (`__all__`) error points at the resource (`/data` or
   `/data/<i>`), and the extractor never returns `Ok` when `validate()` failed.
 - `jsonapi_axum`: `SqlxResultExt::fk_as_not_found` (feature `sqlx`). On a
   `Result<T, sqlx::Error>`, it maps a foreign-key violation to `404` ("related
