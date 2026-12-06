@@ -1,15 +1,15 @@
 //! Handlers for the `/articles` resource.
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, Uri};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use jsonapi_axum::{
-    ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorLinks, CursorPage,
-    DocumentBuilder, JsonApi, JsonApiError, JsonApiQuery, JsonApiQueryValidated, JsonApiResponse,
-    NegotiatedMediaType, OffsetPage, PageNumberPage, SortField, pagination_links_with_base,
-    resolve_includes, with_status,
+    ApiErrorExt, CURSOR_PAGINATION_PROFILE, ClientIdPolicy, CursorParams, DocumentBuilder, JsonApi,
+    JsonApiError, JsonApiQueryValidated, JsonApiResponse, JsonApiValidated, NegotiatedMediaType,
+    OffsetParams, PageNumberParams, SqlxResultExt, resolve_includes, with_status,
 };
-use jsonapi_core::{JsonApiMediaType, Link, PageStrategy, Resource, resource_self};
-use validator::Validate;
+use jsonapi_core::{
+    JsonApiMediaType, Link, Resource, SortDir as CoreSortDir, SortKey, resource_self,
+};
 
 use crate::domain::{ArticlePatch, NewArticle};
 use crate::include_resolver::DbIncludeResolver;
@@ -20,49 +20,44 @@ use crate::resource::{ArticlePatchResource, ArticleResource, NewArticleResource}
 use crate::state::AppState;
 use crate::util::{mint_id, now};
 
-/// Map `query.sort` fields to the whitelisted [`ArticleSort`] enum, or return a
-/// 400 error for any unrecognised field name.
-fn sorts_from_query(sort: &[SortField]) -> Result<Vec<ArticleSort>, JsonApiError> {
-    if sort.is_empty() {
-        return Ok(vec![ArticleSort::CreatedAt(SortDir::Asc)]);
+/// Sortable fields for `GET /articles`.
+#[derive(SortKey)]
+enum ArticleSortField {
+    #[sort(alias = "created_at")]
+    CreatedAt,
+    Title,
+}
+
+/// Map the typed sort keys onto the repo's whitelisted [`ArticleSort`],
+/// defaulting to `createdAt` ascending when none were requested.
+fn article_sorts(keys: Vec<(ArticleSortField, CoreSortDir)>) -> Vec<ArticleSort> {
+    if keys.is_empty() {
+        return vec![ArticleSort::CreatedAt(SortDir::Asc)];
     }
-    sort.iter()
-        .map(|s| {
-            let dir = if s.descending {
-                SortDir::Desc
-            } else {
-                SortDir::Asc
+    keys.into_iter()
+        .map(|(field, dir)| {
+            let dir = match dir {
+                CoreSortDir::Asc => SortDir::Asc,
+                CoreSortDir::Desc => SortDir::Desc,
             };
-            match s.field.as_str() {
-                "createdAt" | "created_at" => Ok(ArticleSort::CreatedAt(dir)),
-                "title" => Ok(ArticleSort::Title(dir)),
-                other => Err(JsonApiError::from_api_error(
-                    with_status(StatusCode::BAD_REQUEST)
-                        .detail(format!("cannot sort by `{other}`"))
-                        .parameter("sort"),
-                )),
+            match field {
+                ArticleSortField::CreatedAt => ArticleSort::CreatedAt(dir),
+                ArticleSortField::Title => ArticleSort::Title(dir),
             }
         })
         .collect()
 }
 
-/// Extract the first value of `filter[author]` from the query, if present.
-///
-/// The `filter` map accumulates repeated values into a `Vec`; we take just the
-/// first one since `author` is a single-value filter.
-fn author_filter(query: &jsonapi_core::Query) -> Option<String> {
-    query.filter.get("author").and_then(|v| v.first()).cloned()
-}
-
 pub async fn list(
     State(state): State<AppState>,
-    uri: Uri,
     JsonApiQueryValidated { query, .. }: JsonApiQueryValidated<ArticleResource>,
+    page: PageNumberParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let w = PageNumberPage::from_query(&query)?.resolve(5, 50);
+    let w = page.window();
 
-    let sort = sorts_from_query(&query.sort)?;
-    let author_id = author_filter(&query);
+    query.check_filter_keys(&["author"])?;
+    let sort = article_sorts(query.sort_keys::<ArticleSortField>()?);
+    let author_id = query.filter_one("author").map(str::to_owned);
 
     let opts = ArticleQuery {
         limit: w.limit as i64,
@@ -79,15 +74,7 @@ pub async fn list(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let l = pagination_links_with_base(
-        &state.base_url.0,
-        &uri,
-        PageStrategy::PageNumber {
-            number: w.number,
-            size: w.limit,
-        },
-        Some(total as u64),
-    );
+    let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
     Ok(
         JsonApiResponse::new(DocumentBuilder::collection(resources).links(l).build())
@@ -97,10 +84,9 @@ pub async fn list(
 
 pub async fn list_offset(
     State(state): State<AppState>,
-    uri: Uri,
-    JsonApiQuery(query): JsonApiQuery,
+    page: OffsetParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let w = OffsetPage::from_query(&query)?.resolve(5, 50);
+    let w = page.window();
 
     let opts = ArticleQuery {
         limit: w.limit as i64,
@@ -117,15 +103,7 @@ pub async fn list_offset(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let l = pagination_links_with_base(
-        &state.base_url.0,
-        &uri,
-        PageStrategy::Offset {
-            offset: w.offset,
-            limit: w.limit,
-        },
-        Some(total as u64),
-    );
+    let l = page.links_with_base(&state.base_url.0, Some(total as u64));
 
     Ok(JsonApiResponse::new(
         DocumentBuilder::collection(resources).links(l).build(),
@@ -134,13 +112,12 @@ pub async fn list_offset(
 
 pub async fn list_cursor(
     State(state): State<AppState>,
-    JsonApiQuery(query): JsonApiQuery,
+    cursor: CursorParams<5, 50>,
 ) -> Result<impl IntoResponse, JsonApiError> {
-    let page = CursorPage::from_query(&query)?;
+    let size = cursor.size();
 
-    let size = page.size.unwrap_or(5).clamp(1, 50);
-
-    let rows = article_repo::list_after(&state.pool, page.after.as_deref(), size as i64).await?;
+    let rows =
+        article_repo::list_after(&state.pool, cursor.page().after.as_deref(), size as i64).await?;
 
     // Only advertise a `next` link when a full page came back; a short page is
     // the end of the dataset.
@@ -155,11 +132,7 @@ pub async fn list_cursor(
         .map(|a| article_resource_from_parts(a, &[], &[]))
         .collect();
 
-    let mut cursor_links = CursorLinks::new("/articles/cursor").size(size).first();
-    if let Some(cursor) = next_cursor {
-        cursor_links = cursor_links.next(cursor);
-    }
-    let l = cursor_links.links();
+    let l = cursor.links_with_base(&state.base_url.0, next_cursor, None);
 
     let media_type = JsonApiMediaType::with_profile([CURSOR_PAGINATION_PROFILE]);
 
@@ -214,17 +187,30 @@ pub async fn get(
 
 pub async fn create(
     State(state): State<AppState>,
-    document: JsonApi<NewArticleResource>,
+    document: JsonApiValidated<NewArticleResource>,
 ) -> Result<impl IntoResponse, JsonApiError> {
     // Server assigns id when the client omits it; accept a client-supplied one.
     document.check_client_id(ClientIdPolicy::Assign)?;
 
-    let new_res = document.0.into_single()?;
+    // Field validation already ran in the extractor (aggregated 422).
+    let new_res = document.into_inner().into_single()?;
 
-    // Validate before any DB write; aggregate all field errors into one 422 response.
-    new_res
-        .validate()
-        .map_err(|e| JsonApiError::from_validation_errors(&e))?;
+    // The linkage must name an author; `first_id` alone would accept any type.
+    if let Some(rid) = new_res
+        .author
+        .identifiers()
+        .iter()
+        .find(|rid| rid.r#type != "authors")
+    {
+        return Err(JsonApiError::from_api_error(
+            with_status(StatusCode::CONFLICT)
+                .pointer("/data/relationships/author/data/type")
+                .detail(format!(
+                    "relationship linkage type \"{}\" does not match the expected type \"authors\"",
+                    rid.r#type
+                )),
+        ));
+    }
 
     let author_id = new_res
         .author
@@ -248,7 +234,10 @@ pub async fn create(
         author_id,
     };
 
-    let article = article_repo::create(&state.pool, &new_article, &id, &ts).await?;
+    // An unknown author fails the foreign key: answer 404, not the default 409.
+    let article = article_repo::create(&state.pool, &new_article, &id, &ts)
+        .await
+        .fk_as_not_found()?;
     let resource = article_resource_from_parts(article, &[], &[]);
     let self_link = resource_self(&state.base_url.0, "articles", &id);
 

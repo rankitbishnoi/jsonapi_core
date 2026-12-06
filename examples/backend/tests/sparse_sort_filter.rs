@@ -59,3 +59,16 @@ async fn filter_by_author_narrows_the_collection() {
     let res = res.assert_status(StatusCode::OK);
     assert_eq!(res.json()["data"].as_array().unwrap().len(), 6);
 }
+
+#[tokio::test]
+async fn unknown_filter_is_400() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?filter[bogus]=x")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    res.assert_error(StatusCode::BAD_REQUEST);
+}

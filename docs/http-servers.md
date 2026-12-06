@@ -18,10 +18,10 @@ building blocks can back an adapter for any `tower`-based framework.
 
 ```toml
 [dependencies]
-jsonapi_axum = "0.4"
+jsonapi_axum = "0.5"
 # Deriving JsonApi on your resource types needs a direct jsonapi_core dependency:
 # the derive macro expands to `::jsonapi_core` paths.
-jsonapi_core = "1"
+jsonapi_core = "1.1"
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 ```
@@ -77,8 +77,12 @@ cargo run -p jsonapi_axum --example compound_document  # ?include= resolution
 One layer enforces the JSON:API media-type rules for an entire router:
 
 - **`JsonApiLayer`** — the combined guard (content type **and** `Accept`).
-- **`ContentTypeLayer`** — content type only.
-- **`AcceptLayer`** — `Accept` negotiation only.
+- **`ContentTypeLayer`** — content type (415).
+- **`AcceptLayer`** — `Accept` negotiation (406).
+
+The JSON:API extractors answer 400 for unknown query parameters; a guard layer
+does so for every route under it only with `.reject_unknown_query_params()`. See
+[Unknown query parameters](axum-extractors-responders.md#unknown-query-parameters).
 
 ```rust,ignore
 use jsonapi_axum::JsonApiLayer;

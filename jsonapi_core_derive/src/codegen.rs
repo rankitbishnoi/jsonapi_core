@@ -1,5 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 
 use crate::parse::{FieldKind, ParsedField, StructAttrs};
 
@@ -174,6 +175,23 @@ fn gen_resource_object(
         .filter_map(|f| f.wire_name.as_deref())
         .collect();
 
+    // (rust field, kind, wire name) for `wire_member()`.
+    let wire_arms: Vec<TokenStream> = fields
+        .iter()
+        .filter_map(|f| {
+            let wire = f.wire_name.as_deref()?;
+            let kind = match f.kind {
+                FieldKind::Attribute => quote! { ::jsonapi_core::FieldKind::Attribute },
+                FieldKind::Relationship => quote! { ::jsonapi_core::FieldKind::Relationship },
+                _ => return None,
+            };
+            let rust = f.ident.unraw().to_string();
+            Some(quote! {
+                #rust => ::core::option::Option::Some((#kind, #wire)),
+            })
+        })
+        .collect();
+
     quote! {
         impl ::jsonapi_core::ResourceObject for #name {
             fn resource_type(&self) -> &str {
@@ -199,6 +217,18 @@ fn gen_resource_object(
                     &[#((#rel_name_tokens, #rel_target_tokens)),*],
                 )
                 .with_required_attributes(&[#(#required_attr_strs),*])
+            }
+
+            fn wire_member(
+                rust_field: &str,
+            ) -> ::core::option::Option<(::jsonapi_core::FieldKind, &'static str)>
+            where
+                Self: Sized,
+            {
+                match rust_field {
+                    #(#wire_arms)*
+                    _ => ::core::option::Option::None,
+                }
             }
         }
     }

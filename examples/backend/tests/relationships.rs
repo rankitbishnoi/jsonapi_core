@@ -146,3 +146,51 @@ async fn tag_relationship_rejects_lid_with_actionable_detail() {
         "lid-rejection detail should name the offending lid, got: {detail}"
     );
 }
+
+#[tokio::test]
+async fn replace_tags_rejects_wrong_type() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::patch("/articles/art-01/relationships/tags")
+                .content_type_json_api()
+                .body_json(&json!({ "data": [{ "type": "authors", "id": "t-web" }] }))
+                .build(),
+        )
+        .await;
+    res.assert_status(StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn set_author_to_unknown_author_is_404() {
+    let app = support::seeded_app().await;
+    app.send(
+        TestRequest::patch("/articles/art-01/relationships/author")
+            .content_type_json_api()
+            .body_json(&json!({ "data": { "type": "authors", "id": "no-such-author" } }))
+            .build(),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .assert_error(404);
+}
+
+#[tokio::test]
+async fn replace_and_add_tags_with_unknown_tag_are_404() {
+    let app = support::seeded_app().await;
+    for request in [
+        TestRequest::patch("/articles/art-01/relationships/tags"),
+        TestRequest::post("/articles/art-01/relationships/tags"),
+    ] {
+        app.clone()
+            .send(
+                request
+                    .content_type_json_api()
+                    .body_json(&json!({ "data": [{ "type": "tags", "id": "no-such-tag" }] }))
+                    .build(),
+            )
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .assert_error(404);
+    }
+}

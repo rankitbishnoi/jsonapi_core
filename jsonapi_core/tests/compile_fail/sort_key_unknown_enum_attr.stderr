@@ -1,0 +1,5 @@
+error: expected `case`
+ --> tests/compile_fail/sort_key_unknown_enum_attr.rs:4:8
+  |
+4 | #[sort(rename = "x")]
+  |        ^^^^^^

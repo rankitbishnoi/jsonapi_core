@@ -102,6 +102,80 @@ async fn list(q: JsonApiQueryValidated<Article>) -> JsonApiResponse<Article> {
 Use `JsonApiQuery` when you don't need include validation. See
 [Include Path Validation](./include-validation.md) for how the registry works.
 
+### Unknown query parameters
+
+JSON:API reserves every query parameter name made only of `a`-`z`; a server must
+answer `400` to one it does not support. Every JSON:API extractor therefore
+rejects an unknown all-lowercase parameter (for example `?foo=1`) with a `400`
+whose `source.parameter` names it; body and relationship extractors check
+`Content-Type` (`415`) first. Names with any other character
+(`camelCase`, `foo_bar`, `foo-bar`) are implementation-specific and pass through.
+A misused family is a `400` too: a bare `filter`, `page` or `fields` without a
+`[...]` suffix, or a `sort` or `include` with one (`sort[x]=title`).
+
+To accept custom lowercase names, list them on a guard layer (all three layers
+have `allow_query_params`):
+
+```rust,ignore
+let app = router.layer(JsonApiLayer::new().allow_query_params(["q", "debug"]));
+```
+
+A layer merges its list into any allowlist already on the request (from an outer
+layer or an `Extension`), and the extractors check against the merged list, so a
+route-level layer can allow a name for just its routes.
+
+By default the layers do not reject unknown parameters themselves, so routes
+without a JSON:API extractor (health checks, static files) are unaffected. To
+reject them for every route under a layer, opt in; the check runs after the
+`Content-Type` (`415`) and `Accept` (`406`) checks:
+
+```rust,ignore
+let app = router.layer(JsonApiLayer::new().reject_unknown_query_params());
+```
+
+A layer cannot see the layers nested inside it, so with
+`reject_unknown_query_params()` a name allowed only by an inner layer is
+rejected by the enclosing enforcing layer; list it on the enforcing layer too.
+
+A handler that uses no JSON:API extractor can run the same check itself:
+
+```rust,ignore
+use jsonapi_axum::check_query_param_names;
+
+check_query_param_names(&uri, &["q"]).map_err(|e| JsonApiError::from_core(&e))?;
+```
+
+You can also supply the allowlist as an extension added outside the layers; every
+layer merges it with its own list, and the extractors see it even with no layer:
+
+```rust,ignore
+use axum::Extension;
+use jsonapi_axum::AllowedQueryParams;
+
+let app = router
+    .layer(ContentTypeLayer::new())
+    .layer(Extension(AllowedQueryParams(vec!["q".into()])));
+```
+
+### Validating the body — `JsonApiValidated<T>`
+
+With the `validator` feature, `JsonApiValidated<T>` is a drop-in for `JsonApi<T>`
+that also runs `validator::Validate` on every primary resource. All violations
+are aggregated into one `422` document with `source.pointer`
+`/data/attributes/<wire>` (`/data/<index>/attributes/<wire>` for a
+collection), where `<wire>` is the member name after `rename` / `case`; a
+validated relationship field points at `/data/relationships/<wire>`. It derefs to `JsonApi<T>`, so `require_id` and `check_client_id`
+work unchanged:
+
+```rust,ignore
+use jsonapi_axum::JsonApiValidated;
+
+async fn create(document: JsonApiValidated<NewArticle>) -> JsonApiResponse<Article> {
+    let new = document.into_inner().into_single().expect("single resource");
+    # unimplemented!()
+}
+```
+
 ## Two infallible helper extractors
 
 - **`NegotiatedMediaType`** reads the [`JsonApiMediaType`] that
@@ -172,6 +246,26 @@ async fn replace_author(JsonApiToOne(identifier): JsonApiToOne)
 {
     // persist the new linkage, then echo it back
     RelationshipResponse::new(RelationshipData::ToOne(identifier))
+}
+```
+
+Both extractors can check the linkage `type` for you. `ids_of` / `id_of` return
+the server-assigned ids and answer `409` (with `source.pointer`
+`/data/<index>/type` or `/data/type`) when a member's `type` differs from the
+one the endpoint expects; a `lid`-only identifier is `400`:
+
+```rust,ignore
+async fn add_tags(links: JsonApiToMany)
+    -> Result<RelationshipResponse, JsonApiError>
+{
+    let tag_ids: Vec<String> = links.ids_of("tags")?;
+    // persist, then echo the linkage back
+    # unimplemented!()
+}
+
+async fn set_author(author: JsonApiToOne) -> Result<RelationshipResponse, JsonApiError> {
+    let author_id: Option<String> = author.id_of("people")?; // None clears it
+    # unimplemented!()
 }
 ```
 

@@ -16,21 +16,38 @@
 //! All three public layers ([`ContentTypeLayer`], [`AcceptLayer`],
 //! [`JsonApiLayer`]) are backed by one [`GuardService`] configured differently,
 //! so there is a single guard implementation to reason about.
+//!
+//! # Query parameter names
+//!
+//! Every layer merges its `allow_query_params` list into any
+//! [`AllowedQueryParams`] already on the request (union), so the JSON:API
+//! extractors under it, which reject unknown all-lowercase query parameters,
+//! accept those names. By default a layer does not reject unknown parameters
+//! itself, so routes without a JSON:API extractor are unaffected.
+//!
+//! With `reject_unknown_query_params()`, the layer also rejects them with a
+//! `400` (via [`check_query_param_names`]) for every request under it, after
+//! the `Content-Type` (`415`) and `Accept` (`406`) checks, and records a
+//! [`QueryNamesChecked`] marker so extractors can skip their own check.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use http::{Request, Response};
+use http::{HeaderValue, Request, Response, header};
 use http_body::Body;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use tower::{Layer, Service};
 
-use jsonapi_core::Error;
+use jsonapi_core::{Error, JsonApiMediaType};
 
 use crate::error::error_response_for;
+use crate::marker::ExplicitMediaType;
+use crate::query_names::{AllowedQueryParams, QueryNamesChecked, check_query_param_names};
 use crate::request::{check_content_type, negotiate};
+use crate::response::content_type_value;
 
 /// Boxed error type shared by every response body a guard produces.
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -42,14 +59,53 @@ type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
 
 /// Rejects requests whose `Content-Type` is not `application/vnd.api+json` with
 /// a `415` JSON:API error document (via [`crate::request::check_content_type`]).
+/// Unknown query parameters are rejected only when opted in (see the
+/// [module docs](crate::layer#query-parameter-names)).
 #[derive(Clone, Debug, Default)]
-pub struct ContentTypeLayer;
+pub struct ContentTypeLayer {
+    query_params: Vec<String>,
+    reject_unknown: bool,
+}
 
 impl ContentTypeLayer {
     /// Create a new content-type guard layer.
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Allow custom all-lowercase query parameter names that would otherwise
+    /// be rejected as unknown (see [`check_query_param_names`]).
+    ///
+    /// The list is merged (union) into any [`AllowedQueryParams`] already on
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
+    #[must_use]
+    pub fn allow_query_params(
+        mut self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
+        self
     }
 }
 
@@ -62,25 +118,33 @@ impl<S> Layer<S> for ContentTypeLayer {
             guard: Guard {
                 check_content_type: true,
                 accept: None,
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
 }
 
 /// Rejects requests with no acceptable `Accept` media type with a `406` JSON:API
-/// error document (via [`crate::request::negotiate`]).
+/// error document (via [`crate::request::negotiate`]). Unknown query parameters
+/// are rejected only when opted in (see the
+/// [module docs](crate::layer#query-parameter-names)).
 ///
-/// On success the negotiated [`JsonApiMediaType`](jsonapi_core::JsonApiMediaType)
+/// On success the negotiated [`JsonApiMediaType`]
 /// is inserted into the request's extensions. A handler that wants the response
 /// `Content-Type` to reflect negotiated `ext`/`profile` must read it from there
 /// (e.g. `axum::Extension<JsonApiMediaType>`) and pass it on — a responder's
-/// `IntoResponse` cannot see the request, so it cannot apply it automatically.
+/// `IntoResponse` cannot see the request, so it cannot apply it automatically
+/// (opt in to profile stamping with [`AcceptLayer::stamp_negotiated_profiles`]).
 /// The layer is configured with the server's advertised extensions/profiles via
 /// [`AcceptLayer::ext`] / [`AcceptLayer::profile`].
 #[derive(Clone, Debug, Default)]
 pub struct AcceptLayer {
     ext: Vec<String>,
     profile: Vec<String>,
+    query_params: Vec<String>,
+    reject_unknown: bool,
+    stamp: bool,
 }
 
 impl AcceptLayer {
@@ -104,6 +168,59 @@ impl AcceptLayer {
         self.profile.extend(uris.into_iter().map(Into::into));
         self
     }
+
+    /// Stamp the negotiated profiles onto JSON:API responses.
+    ///
+    /// When enabled, a response whose `Content-Type` is
+    /// `application/vnd.api+json` and whose responder did not choose a media
+    /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
+    /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
+    /// Off by default.
+    ///
+    /// Enable this only when every route under the layer actually applies the
+    /// profiles it advertises: stamping asserts the response conforms to them.
+    /// Non-explicit JSON:API error responses are stamped too. Only a
+    /// `Content-Type` that is exactly the bare media type (no parameters) is
+    /// rewritten.
+    #[must_use]
+    pub fn stamp_negotiated_profiles(mut self) -> Self {
+        self.stamp = true;
+        self
+    }
+
+    /// Allow custom all-lowercase query parameter names that would otherwise
+    /// be rejected as unknown (see [`check_query_param_names`]).
+    ///
+    /// The list is merged (union) into any [`AllowedQueryParams`] already on
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
+    #[must_use]
+    pub fn allow_query_params(
+        mut self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
+        self
+    }
 }
 
 impl<S> Layer<S> for AcceptLayer {
@@ -115,20 +232,28 @@ impl<S> Layer<S> for AcceptLayer {
             guard: Guard {
                 check_content_type: false,
                 accept: Some(AcceptConfig {
-                    ext: self.ext.clone(),
-                    profile: self.profile.clone(),
+                    ext: self.ext.as_slice().into(),
+                    profile: self.profile.as_slice().into(),
+                    stamp: self.stamp,
                 }),
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
 }
 
 /// Combined guard applying both [`ContentTypeLayer`] and [`AcceptLayer`] in one
-/// pass: content type is checked first, then `Accept` is negotiated.
+/// pass: content type is checked first, then `Accept` is negotiated, then (when
+/// opted in) query parameter names (see the
+/// [module docs](crate::layer#query-parameter-names)).
 #[derive(Clone, Debug, Default)]
 pub struct JsonApiLayer {
     ext: Vec<String>,
     profile: Vec<String>,
+    query_params: Vec<String>,
+    reject_unknown: bool,
+    stamp: bool,
 }
 
 impl JsonApiLayer {
@@ -151,6 +276,59 @@ impl JsonApiLayer {
         self.profile.extend(uris.into_iter().map(Into::into));
         self
     }
+
+    /// Stamp the negotiated profiles onto JSON:API responses.
+    ///
+    /// When enabled, a response whose `Content-Type` is
+    /// `application/vnd.api+json` and whose responder did not choose a media
+    /// type explicitly (see [`ExplicitMediaType`]) is rewritten to carry the
+    /// negotiated `profile` parameter. Only profiles are stamped, never `ext`.
+    /// Off by default.
+    ///
+    /// Enable this only when every route under the layer actually applies the
+    /// profiles it advertises: stamping asserts the response conforms to them.
+    /// Non-explicit JSON:API error responses are stamped too. Only a
+    /// `Content-Type` that is exactly the bare media type (no parameters) is
+    /// rewritten.
+    #[must_use]
+    pub fn stamp_negotiated_profiles(mut self) -> Self {
+        self.stamp = true;
+        self
+    }
+
+    /// Allow custom all-lowercase query parameter names that would otherwise
+    /// be rejected as unknown (see [`check_query_param_names`]).
+    ///
+    /// The list is merged (union) into any [`AllowedQueryParams`] already on
+    /// the request, so the JSON:API extractors of every route under the layer
+    /// accept these names too.
+    #[must_use]
+    pub fn allow_query_params(
+        mut self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.query_params.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Reject unknown query parameters in the layer itself, for every request
+    /// under it, including routes with no JSON:API extractor. Off by default:
+    /// without it only the JSON:API extractors reject them.
+    ///
+    /// The check runs after the `Content-Type` (`415`) and `Accept` (`406`)
+    /// checks, against the merged allowlist (see
+    /// [`allow_query_params`](Self::allow_query_params)). Applied with
+    /// `Router::layer` (which also wraps the fallback), an unknown route that
+    /// also carries an unknown parameter answers `400`, not `404`.
+    ///
+    /// A layer cannot see layers nested inside it: with this enabled, a name
+    /// allowed only by an inner layer is rejected by this (enclosing) layer.
+    /// List such names on the enforcing layer too.
+    #[must_use]
+    pub fn reject_unknown_query_params(mut self) -> Self {
+        self.reject_unknown = true;
+        self
+    }
 }
 
 impl<S> Layer<S> for JsonApiLayer {
@@ -162,9 +340,12 @@ impl<S> Layer<S> for JsonApiLayer {
             guard: Guard {
                 check_content_type: true,
                 accept: Some(AcceptConfig {
-                    ext: self.ext.clone(),
-                    profile: self.profile.clone(),
+                    ext: self.ext.as_slice().into(),
+                    profile: self.profile.as_slice().into(),
+                    stamp: self.stamp,
                 }),
+                allowed_query: self.query_params.as_slice().into(),
+                reject_unknown: self.reject_unknown,
             },
         }
     }
@@ -174,14 +355,20 @@ impl<S> Layer<S> for JsonApiLayer {
 
 #[derive(Clone, Debug)]
 struct AcceptConfig {
-    ext: Vec<String>,
-    profile: Vec<String>,
+    ext: Arc<[String]>,
+    profile: Arc<[String]>,
+    stamp: bool,
 }
 
 #[derive(Clone, Debug)]
 struct Guard {
     check_content_type: bool,
     accept: Option<AcceptConfig>,
+    /// This layer's custom query parameter names, merged into any
+    /// [`AllowedQueryParams`] already on the request.
+    allowed_query: Arc<[String]>,
+    /// Whether the guard itself rejects unknown query parameters.
+    reject_unknown: bool,
 }
 
 /// The [`Service`] backing all three JSON:API guard layers. Constructed by the
@@ -215,6 +402,7 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
         let guard = self.guard.clone();
+        let vary_accept = guard.accept.is_some();
 
         Box::pin(async move {
             // Content-Type describes a request body, so only enforce it for
@@ -223,21 +411,61 @@ where
                 && request_carries_body(req.method())
                 && let Err(err) = check_content_type(req.headers())
             {
-                return Ok(reject(&err));
+                return Ok(reject(&err, vary_accept));
             }
 
+            let mut negotiated = None;
             if let Some(accept) = guard.accept {
                 let ext: Vec<&str> = accept.ext.iter().map(String::as_str).collect();
                 let profile: Vec<&str> = accept.profile.iter().map(String::as_str).collect();
                 match negotiate(req.headers(), &ext, &profile) {
                     Ok(media) => {
+                        if accept.stamp && !media.profile.is_empty() {
+                            negotiated = Some(media.clone());
+                        }
                         req.extensions_mut().insert(media);
                     }
-                    Err(err) => return Ok(reject(&err)),
+                    Err(err) => return Ok(reject(&err, vary_accept)),
                 }
             }
 
-            let response = inner.call(req).await?;
+            // Merge this layer's allowlist into any outer one (union). A
+            // missing extension already means "empty", so an empty layer list
+            // leaves the request untouched.
+            if !guard.allowed_query.is_empty() {
+                let extensions = req.extensions_mut();
+                let mut allowed = extensions
+                    .remove::<AllowedQueryParams>()
+                    .map(|existing| existing.0)
+                    .unwrap_or_default();
+                for name in guard.allowed_query.iter() {
+                    if !allowed.contains(name) {
+                        allowed.push(name.clone());
+                    }
+                }
+                extensions.insert(AllowedQueryParams(allowed));
+            }
+
+            if guard.reject_unknown {
+                let names: Vec<&str> = req
+                    .extensions()
+                    .get::<AllowedQueryParams>()
+                    .map(|allowed| allowed.0.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                if let Err(err) = check_query_param_names(req.uri(), &names) {
+                    return Ok(reject(&err, vary_accept));
+                }
+                let checked = QueryNamesChecked::for_uri(req.uri());
+                req.extensions_mut().insert(checked);
+            }
+
+            let mut response = inner.call(req).await?;
+            if vary_accept {
+                append_vary_accept(response.headers_mut());
+            }
+            if let Some(media) = negotiated {
+                stamp_profiles(&mut response, &media);
+            }
             Ok(response.map(box_inner))
         })
     }
@@ -255,8 +483,51 @@ fn request_carries_body(method: &http::Method) -> bool {
 }
 
 /// Build a rejection response, boxing its `Bytes` body into [`ResponseBody`].
-fn reject(err: &Error) -> Response<ResponseBody> {
-    error_response_for(err).map(box_bytes)
+fn reject(err: &Error, vary_accept: bool) -> Response<ResponseBody> {
+    let mut response = error_response_for(err).map(box_bytes);
+    if vary_accept {
+        append_vary_accept(response.headers_mut());
+    }
+    response
+}
+
+/// Append `Accept` to `Vary`, keeping existing values, unless a `Vary` value
+/// already lists `accept` (case-insensitively) or is `*`.
+fn append_vary_accept(headers: &mut http::HeaderMap) {
+    let already = headers
+        .get_all(header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|token| token == "*" || token.eq_ignore_ascii_case("accept"));
+    if !already {
+        headers.append(header::VARY, HeaderValue::from_static("Accept"));
+    }
+}
+
+/// Rewrite a JSON:API response's `Content-Type` to carry the negotiated
+/// profiles only (no `ext`), unless the responder marked its media type as
+/// explicit.
+fn stamp_profiles<B>(response: &mut Response<B>, negotiated: &JsonApiMediaType) {
+    if response.extensions().get::<ExplicitMediaType>().is_some() {
+        return;
+    }
+    let is_json_api = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .trim()
+                .eq_ignore_ascii_case(crate::JSON_API_MEDIA_TYPE)
+        });
+    if is_json_api {
+        let media = JsonApiMediaType::with_profile(negotiated.profile.iter().cloned());
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, content_type_value(&media));
+    }
 }
 
 /// Box a `Bytes` payload into the unified response body. `Full`'s error is
@@ -499,6 +770,468 @@ mod tests {
 
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(body_string(res).await, "ok");
+        });
+    }
+
+    const PROFILE: &str = "https://example.com/profile";
+    const ATOMIC: &str = "https://jsonapi.org/ext/atomic";
+
+    fn vary_values(res: &Response<ResponseBody>) -> Vec<String> {
+        res.headers()
+            .get_all(header::VARY)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn json_api_service(
+        content_type: &'static str,
+        vary: Option<&'static str>,
+        explicit: bool,
+    ) -> impl Service<
+        Request<Full<Bytes>>,
+        Response = Response<Full<Bytes>>,
+        Error = Infallible,
+        Future: Send,
+    > + Clone
+    + Send
+    + 'static {
+        tower::service_fn(move |_req: Request<Full<Bytes>>| async move {
+            let mut res = Response::new(Full::new(Bytes::from_static(b"ok")));
+            res.headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+            if let Some(vary) = vary {
+                res.headers_mut()
+                    .append(header::VARY, HeaderValue::from_static(vary));
+            }
+            if explicit {
+                res.extensions_mut().insert(ExplicitMediaType);
+            }
+            Ok::<_, Infallible>(res)
+        })
+    }
+
+    fn content_type_of(res: &Response<ResponseBody>) -> String {
+        res.headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn vary_added_on_success() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with(
+                    "GET",
+                    &[(header::ACCEPT, JSON_API_MEDIA_TYPE)],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_added_on_406() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, "text/html")]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_added_on_415() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new().layer(ok_service!());
+            let res = svc
+                .oneshot(request_with(
+                    "POST",
+                    &[(header::CONTENT_TYPE, "application/json")],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_appends_to_existing() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new().layer(json_api_service(
+                JSON_API_MEDIA_TYPE,
+                Some("Origin"),
+                false,
+            ));
+            let res = svc.oneshot(request_with("GET", &[])).await.unwrap();
+            assert_eq!(vary_values(&res), ["Origin", "Accept"]);
+        });
+    }
+
+    #[test]
+    fn vary_not_duplicated() {
+        pollster::block_on(async {
+            for existing in ["Accept", "origin, ACCEPT", "*"] {
+                let svc = AcceptLayer::new().layer(json_api_service(
+                    JSON_API_MEDIA_TYPE,
+                    Some(existing),
+                    false,
+                ));
+                let res = svc.oneshot(request_with("GET", &[])).await.unwrap();
+                assert_eq!(vary_values(&res), [existing], "existing: {existing}");
+            }
+        });
+    }
+
+    #[test]
+    fn no_vary_without_accept_negotiation() {
+        pollster::block_on(async {
+            let svc = ContentTypeLayer::new().layer(ok_service!());
+            let ok = svc.clone().oneshot(request_with("GET", &[])).await.unwrap();
+            assert!(vary_values(&ok).is_empty());
+            let bad = svc
+                .oneshot(request_with(
+                    "POST",
+                    &[(header::CONTENT_TYPE, "application/json")],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(bad.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            assert!(vary_values(&bad).is_empty());
+        });
+    }
+
+    fn profile_accept() -> String {
+        format!("{JSON_API_MEDIA_TYPE}; profile=\"{PROFILE}\"")
+    }
+
+    #[test]
+    fn stamp_off_by_default() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, false));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), JSON_API_MEDIA_TYPE);
+        });
+    }
+
+    #[test]
+    fn stamp_profiles_only() {
+        pollster::block_on(async {
+            let svc = JsonApiLayer::new()
+                .ext([ATOMIC])
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, false));
+            let accept = format!("{JSON_API_MEDIA_TYPE}; ext=\"{ATOMIC}\"; profile=\"{PROFILE}\"");
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &accept)]))
+                .await
+                .unwrap();
+            let ct = content_type_of(&res);
+            assert!(ct.contains(&format!("profile=\"{PROFILE}\"")), "{ct}");
+            assert!(!ct.contains("ext="), "{ct}");
+        });
+    }
+
+    #[test]
+    fn explicit_media_type_wins() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service(JSON_API_MEDIA_TYPE, None, true));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), JSON_API_MEDIA_TYPE);
+        });
+    }
+
+    #[test]
+    fn non_json_api_untouched() {
+        pollster::block_on(async {
+            let svc = AcceptLayer::new()
+                .profile([PROFILE])
+                .stamp_negotiated_profiles()
+                .layer(json_api_service("text/plain", None, false));
+            let res = svc
+                .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                .await
+                .unwrap();
+            assert_eq!(content_type_of(&res), "text/plain");
+        });
+    }
+
+    #[test]
+    fn stamp_leaves_parameterised_content_type_alone() {
+        pollster::block_on(async {
+            for ct in [
+                "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"",
+                "application/vnd.api+json; profile=\"https://other.example/p\"",
+                "application/vnd.api+jsonfoo",
+            ] {
+                let svc = AcceptLayer::new()
+                    .profile([PROFILE])
+                    .stamp_negotiated_profiles()
+                    .layer(json_api_service(ct, None, false));
+                let res = svc
+                    .oneshot(request_with("GET", &[(header::ACCEPT, &profile_accept())]))
+                    .await
+                    .unwrap();
+                assert_eq!(content_type_of(&res), ct);
+            }
+        });
+    }
+
+    // --- Query-parameter enforcement ---
+
+    fn request_to(
+        method: &str,
+        uri: &str,
+        headers: &[(header::HeaderName, &str)],
+    ) -> Request<Full<Bytes>> {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(name.clone(), *value);
+        }
+        builder.body(Full::new(Bytes::new())).unwrap()
+    }
+
+    /// An inner service that echoes the effective allowlist (sorted, comma
+    /// separated) and whether the checked marker is present.
+    macro_rules! echo_service {
+        () => {
+            tower::service_fn(|req: Request<Full<Bytes>>| async move {
+                let mut names = req
+                    .extensions()
+                    .get::<AllowedQueryParams>()
+                    .map(|allowed| allowed.0.clone())
+                    .unwrap_or_default();
+                names.sort();
+                let checked = req
+                    .extensions()
+                    .get::<QueryNamesChecked>()
+                    .is_some_and(|marker| marker.covers(req.uri()));
+                let body = format!("{}|{checked}", names.join(","));
+                Ok::<_, Infallible>(Response::new(Full::new(Bytes::from(body))))
+            })
+        };
+    }
+
+    #[test]
+    fn layers_pass_unknown_query_param_by_default() {
+        pollster::block_on(async {
+            for res in [
+                ContentTypeLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+                AcceptLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+                JsonApiLayer::new()
+                    .layer(echo_service!())
+                    .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                    .await
+                    .unwrap(),
+            ] {
+                assert_eq!(res.status(), StatusCode::OK);
+                // Not checked, so extractors still run the check.
+                assert_eq!(body_string(res).await, "|false");
+            }
+        });
+    }
+
+    #[test]
+    fn every_enforcing_layer_rejects_unknown_query_param_with_400() {
+        pollster::block_on(async {
+            let res = ContentTypeLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            let body = body_string(res).await;
+            assert!(body.contains("\"parameter\":\"foo\""), "body: {body}");
+
+            let res = AcceptLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(vary_values(&res), ["Accept"]);
+
+            let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(vary_values(&res), ["Accept"]);
+        });
+    }
+
+    #[test]
+    fn content_type_layer_query_rejection_has_no_vary() {
+        pollster::block_on(async {
+            let res = ContentTypeLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+            assert!(vary_values(&res).is_empty());
+        });
+    }
+
+    #[test]
+    fn query_check_runs_after_content_type_and_accept() {
+        pollster::block_on(async {
+            let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to(
+                    "POST",
+                    "/articles?foo=1",
+                    &[
+                        (header::CONTENT_TYPE, "application/json"),
+                        (header::ACCEPT, "text/html"),
+                    ],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+            let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
+                .layer(ok_service!())
+                .oneshot(request_to(
+                    "GET",
+                    "/articles?foo=1",
+                    &[(header::ACCEPT, "text/html")],
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
+        });
+    }
+
+    #[test]
+    fn allow_query_params_on_every_layer() {
+        pollster::block_on(async {
+            let res = ContentTypeLayer::new()
+                .allow_query_params(["foo"])
+                .layer(echo_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "foo|false");
+
+            let res = AcceptLayer::new()
+                .allow_query_params(["foo"])
+                .layer(echo_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "foo|false");
+
+            let res = JsonApiLayer::new()
+                .allow_query_params(["foo"])
+                .layer(echo_service!())
+                .oneshot(request_to("GET", "/articles?foo=1", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "foo|false");
+        });
+    }
+
+    #[test]
+    fn enforcing_guard_marks_request_checked_without_allowlist() {
+        pollster::block_on(async {
+            let res = JsonApiLayer::new()
+                .reject_unknown_query_params()
+                .layer(echo_service!())
+                .oneshot(request_to("GET", "/articles?sort=a", &[]))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "|true");
+        });
+    }
+
+    #[test]
+    fn guard_merges_into_existing_allowlist() {
+        pollster::block_on(async {
+            let mut req = request_to("GET", "/articles?debug=1&dryrun=1", &[]);
+            req.extensions_mut()
+                .insert(AllowedQueryParams(vec!["debug".into()]));
+            let res = JsonApiLayer::new()
+                .allow_query_params(["dryrun"])
+                .layer(echo_service!())
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "debug,dryrun|false");
+        });
+    }
+
+    #[test]
+    fn enforcing_guard_checks_against_merged_allowlist() {
+        pollster::block_on(async {
+            let mut req = request_to("GET", "/articles?debug=1&dryrun=1", &[]);
+            req.extensions_mut()
+                .insert(AllowedQueryParams(vec!["debug".into()]));
+            let res = JsonApiLayer::new()
+                .allow_query_params(["dryrun"])
+                .reject_unknown_query_params()
+                .layer(echo_service!())
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(body_string(res).await, "debug,dryrun|true");
+        });
+    }
+
+    #[test]
+    fn guard_without_allowlist_keeps_existing_one() {
+        pollster::block_on(async {
+            let mut req = request_to("GET", "/articles", &[]);
+            req.extensions_mut()
+                .insert(AllowedQueryParams(vec!["debug".into()]));
+            let res = JsonApiLayer::new()
+                .layer(echo_service!())
+                .oneshot(req)
+                .await
+                .unwrap();
+            assert_eq!(body_string(res).await, "debug|false");
         });
     }
 }

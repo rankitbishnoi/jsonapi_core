@@ -56,10 +56,12 @@ async fn cursor_pagination_advances_and_sets_profile() {
     );
     assert_eq!(first.json()["data"].as_array().unwrap().len(), 5);
 
-    // Follow the next link — cursor links are relative paths
+    // Cursor links are absolute; follow the path part.
     let next = first.json()["links"]["next"]
         .as_str()
         .expect("next link must be present")
+        .strip_prefix("http://api.test")
+        .expect("next link must be absolute")
         .to_string();
     let second = app
         .send(TestRequest::get(&next).accept_json_api().build())
@@ -85,4 +87,24 @@ async fn cursor_pagination_last_page_omits_next() {
         res.json()["links"].get("next").is_none(),
         "last page must omit next"
     );
+}
+
+#[tokio::test]
+async fn cursor_links_are_absolute_and_keep_params() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles/cursor?page[size]=5&fields[articles]=title")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    let res = res.assert_status(StatusCode::OK);
+    let next = res.json()["links"]["next"].as_str().unwrap();
+    assert!(
+        next.starts_with("http://api.test/articles/cursor?"),
+        "{next}"
+    );
+    assert!(next.contains("fields[articles]=title"), "{next}");
+    assert!(next.contains("page[after]=art-05"), "{next}");
 }

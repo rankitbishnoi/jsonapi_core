@@ -153,3 +153,47 @@ async fn delete_returns_204_then_404() {
         .await;
     res.assert_status(StatusCode::NOT_FOUND).assert_error(404);
 }
+
+/// POST /articles naming an author that does not exist is a 404 (the
+/// foreign-key violation is mapped with `fk_as_not_found`).
+#[tokio::test]
+async fn create_with_unknown_author_is_404() {
+    let app = support::seeded_app().await;
+
+    let body = json!({
+        "data": {
+            "type": "articles",
+            "attributes": { "title": "Orphan", "body": "No such author." },
+            "relationships": {
+                "author": { "data": { "type": "authors", "id": "no-such-author" } }
+            }
+        }
+    });
+
+    app.send(TestRequest::post("/articles").body_json(&body).build())
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .assert_error(404);
+}
+
+/// POST /articles whose author linkage names an existing id under the wrong
+/// type is a 409 pointing at the linkage type, not a silent author match.
+#[tokio::test]
+async fn create_with_wrong_author_type_is_409() {
+    let app = support::seeded_app().await;
+
+    let body = json!({
+        "data": {
+            "type": "articles",
+            "attributes": { "title": "Wrong", "body": "Wrong linkage type." },
+            "relationships": {
+                "author": { "data": { "type": "tags", "id": "a1" } }
+            }
+        }
+    });
+
+    app.send(TestRequest::post("/articles").body_json(&body).build())
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .assert_error_pointer("/data/relationships/author/data/type");
+}

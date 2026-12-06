@@ -1,0 +1,5 @@
+error: expected `rename` or `alias`
+ --> tests/compile_fail/sort_key_unknown_variant_attr.rs:5:12
+  |
+5 |     #[sort(case = "snake_case")]
+  |            ^^^^

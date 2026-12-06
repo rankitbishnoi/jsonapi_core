@@ -111,3 +111,17 @@ impl ResourceObject for My {
 You're then responsible for producing the correct JSON:API envelope from your
 `Serialize` / `Deserialize` impls. Look at `Resource`'s impl in
 `jsonapi_core/src/model/resource.rs` for a worked example.
+
+## `#[derive(SortKey)]`
+
+Derives `jsonapi_core::SortKey` for a fieldless enum, mapping `sort` tokens to
+variants (see [Query Parsing](./query-parsing.md#typed-sort-keys-and-filter-allowlists)).
+
+| Attribute | On | Effect |
+|---|---|---|
+| `#[sort(case = "...")]` | enum | Case convention for wire names (same values as `#[jsonapi(case = ...)]`); default `"camelCase"` |
+| `#[sort(rename = "x")]` | variant | Replace the wire name |
+| `#[sort(alias = "y")]` | variant | Extra name accepted when parsing, not listed in `fields()`; repeatable |
+
+Duplicate names (aliases included) and enums with data-carrying variants are
+compile errors.

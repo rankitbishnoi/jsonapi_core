@@ -10,10 +10,17 @@
 //! offset/limit or number/size — the library never touches the datastore) and an
 //! optional total count.
 
+use std::marker::PhantomData;
+
+use axum::extract::{FromRequestParts, OriginalUri};
 use http::Uri;
+use http::request::Parts;
 use percent_encoding::percent_decode_str;
 
-use jsonapi_core::{Links, PageStrategy, PaginationLinks};
+use jsonapi_core::{CursorLinks, CursorPage, Links, PageStrategy, PageWindow, PaginationLinks};
+
+use crate::error::JsonApiError;
+use crate::extract::parsed_query;
 
 /// Build top-level pagination [`Links`] for a list response from the request
 /// `uri`, the `strategy` the handler paginated with, and an optional `total`.
@@ -73,9 +80,13 @@ pub fn pagination_links_with_base(
     strategy: PageStrategy,
     total: Option<u64>,
 ) -> Links {
+    build_links(&base_path(base, uri), uri, strategy, total)
+}
+
+/// `{base}{path}` with a trailing slash on `base` trimmed (as `resource_self`).
+fn base_path(base: &str, uri: &Uri) -> String {
     let base = base.strip_suffix('/').unwrap_or(base);
-    let full_base = format!("{base}{}", uri.path());
-    build_links(&full_base, uri, strategy, total)
+    format!("{base}{}", uri.path())
 }
 
 /// Shared body: build the links off `base_path`, preserving `uri`'s non-`page`
@@ -118,6 +129,215 @@ fn preserved_params(query: &str) -> Vec<(String, String)> {
 
 fn decode(raw: &str) -> String {
     percent_decode_str(raw).decode_utf8_lossy().into_owned()
+}
+
+/// Private strategy plumbing for [`PageParams`]: how to parse a window out of
+/// the query and which [`PageStrategy`] it corresponds to.
+mod strategy {
+    use jsonapi_core::{OffsetPage, PageNumberPage, PageStrategy, PageWindow, Query};
+
+    pub trait Kind {
+        fn window(query: &Query, default: u64, max: u64)
+        -> Result<PageWindow, jsonapi_core::Error>;
+        fn strategy(window: PageWindow) -> PageStrategy;
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct Number;
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct Offset;
+
+    impl Kind for Number {
+        fn window(
+            query: &Query,
+            default: u64,
+            max: u64,
+        ) -> Result<PageWindow, jsonapi_core::Error> {
+            Ok(PageNumberPage::from_query(query)?.resolve(default, max))
+        }
+
+        fn strategy(window: PageWindow) -> PageStrategy {
+            PageStrategy::PageNumber {
+                number: window.number,
+                size: window.limit,
+            }
+        }
+    }
+
+    impl Kind for Offset {
+        fn window(
+            query: &Query,
+            default: u64,
+            max: u64,
+        ) -> Result<PageWindow, jsonapi_core::Error> {
+            Ok(OffsetPage::from_query(query)?.resolve(default, max))
+        }
+
+        fn strategy(window: PageWindow) -> PageStrategy {
+            PageStrategy::Offset {
+                offset: window.offset,
+                limit: window.limit,
+            }
+        }
+    }
+}
+
+/// The URI the client requested. `Router::nest` strips the mount prefix from
+/// `parts.uri`, so prefer [`OriginalUri`] (inserted by axum's `original-uri`
+/// feature) and fall back to `parts.uri`.
+fn request_uri(parts: &Parts) -> Uri {
+    parts
+        .extensions
+        .get::<OriginalUri>()
+        .map_or_else(|| parts.uri.clone(), |original| original.0.clone())
+}
+
+/// Shared implementation behind [`PageNumberParams`] and [`OffsetParams`];
+/// name those aliases, not this type.
+#[derive(Debug, Clone)]
+pub struct PageParams<K, const DEFAULT: u64, const MAX: u64> {
+    window: PageWindow,
+    uri: Uri,
+    _kind: PhantomData<K>,
+}
+
+/// Page-number pagination extractor (`page[number]` / `page[size]`) with a
+/// per-route default and maximum page size. A size of `0` clamps to `1`.
+///
+/// Rejects unknown query parameters and a non-integer `page[number]` /
+/// `page[size]` with a 400 naming the parameter.
+pub type PageNumberParams<const DEFAULT: u64 = 20, const MAX: u64 = 100> =
+    PageParams<strategy::Number, DEFAULT, MAX>;
+
+/// Offset pagination extractor (`page[offset]` / `page[limit]`) with a
+/// per-route default and maximum limit. A limit of `0` clamps to `1`.
+///
+/// Rejects unknown query parameters and a non-integer `page[offset]` /
+/// `page[limit]` with a 400 naming the parameter.
+pub type OffsetParams<const DEFAULT: u64 = 20, const MAX: u64 = 100> =
+    PageParams<strategy::Offset, DEFAULT, MAX>;
+
+impl<K: strategy::Kind, const DEFAULT: u64, const MAX: u64> PageParams<K, DEFAULT, MAX> {
+    /// The clamped, datastore-ready window.
+    #[must_use]
+    pub fn window(&self) -> PageWindow {
+        self.window
+    }
+
+    /// Pagination links based on the request path, preserving non-`page` params.
+    /// Under `Router::nest` the path is the original one, mount prefix included.
+    #[must_use]
+    pub fn links(&self, total: Option<u64>) -> Links {
+        build_links(self.uri.path(), &self.uri, K::strategy(self.window), total)
+    }
+
+    /// Like [`links`](Self::links), prefixing the app-configured `base`.
+    /// The path already carries any `Router::nest` mount prefix, so `base`
+    /// should be the origin only (e.g. `https://api.example.com`).
+    #[must_use]
+    pub fn links_with_base(&self, base: &str, total: Option<u64>) -> Links {
+        pagination_links_with_base(base, &self.uri, K::strategy(self.window), total)
+    }
+}
+
+impl<S, K, const DEFAULT: u64, const MAX: u64> FromRequestParts<S> for PageParams<K, DEFAULT, MAX>
+where
+    S: Send + Sync,
+    K: strategy::Kind + Send + Sync,
+{
+    type Rejection = JsonApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let query = parsed_query(parts)?;
+        let window =
+            K::window(&query, DEFAULT, MAX).map_err(|err| JsonApiError::from_core(&err))?;
+        Ok(Self {
+            window,
+            uri: request_uri(parts),
+            _kind: PhantomData,
+        })
+    }
+}
+
+/// Cursor pagination extractor (`page[size]` / `page[after]` / `page[before]`)
+/// with a per-route default and maximum size. The size is clamped to `1..=MAX`.
+///
+/// Stateless: it does not set the cursor-profile media type; the handler does.
+#[derive(Debug, Clone)]
+pub struct CursorParams<const DEFAULT: u64 = 20, const MAX: u64 = 100> {
+    page: CursorPage,
+    size: u64,
+    uri: Uri,
+}
+
+impl<const DEFAULT: u64, const MAX: u64> CursorParams<DEFAULT, MAX> {
+    /// The parsed page, with `size` already clamped to `1..=MAX`.
+    #[must_use]
+    pub fn page(&self) -> &CursorPage {
+        &self.page
+    }
+
+    /// The clamped page size.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Cursor links based on the request path: `first`, plus `next` / `prev`
+    /// when given. Non-`page` query params are preserved. Under `Router::nest`
+    /// the path is the original one, mount prefix included.
+    #[must_use]
+    pub fn links(&self, next: Option<String>, prev: Option<String>) -> Links {
+        self.build(self.uri.path(), next, prev)
+    }
+
+    /// Like [`links`](Self::links), prefixing the app-configured `base`.
+    /// The path already carries any `Router::nest` mount prefix, so `base`
+    /// should be the origin only (e.g. `https://api.example.com`).
+    #[must_use]
+    pub fn links_with_base(&self, base: &str, next: Option<String>, prev: Option<String>) -> Links {
+        self.build(&base_path(base, &self.uri), next, prev)
+    }
+
+    fn build(&self, base_path: &str, next: Option<String>, prev: Option<String>) -> Links {
+        let preserved = preserved_params(self.uri.query().unwrap_or(""));
+        let refs: Vec<(&str, &str)> = preserved
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let mut builder = CursorLinks::new(base_path)
+            .preserve(&refs)
+            .size(self.size())
+            .first();
+        if let Some(cursor) = next {
+            builder = builder.next(cursor);
+        }
+        if let Some(cursor) = prev {
+            builder = builder.prev(cursor);
+        }
+        builder.links()
+    }
+}
+
+impl<S, const DEFAULT: u64, const MAX: u64> FromRequestParts<S> for CursorParams<DEFAULT, MAX>
+where
+    S: Send + Sync,
+{
+    type Rejection = JsonApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let query = parsed_query(parts)?;
+        let page = CursorPage::from_query(&query)
+            .map_err(|err| JsonApiError::from_core(&err))?
+            .resolve(DEFAULT, MAX);
+        let size = page.size.unwrap_or(DEFAULT.clamp(1, MAX.max(1)));
+        Ok(Self {
+            page,
+            size,
+            uri: request_uri(parts),
+        })
+    }
 }
 
 #[cfg(test)]

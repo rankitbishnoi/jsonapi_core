@@ -37,6 +37,32 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo test -p jsonapi_core --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+
+# Every feature and pairwise combination compiles on its own
+cargo hack --workspace --feature-powerset --depth 2 --no-dev-deps check
+
+# Dependency policy and advisories
+cargo deny --all-features check bans licenses sources
+cargo audit --deny warnings
+
+# The guide under docs/ (mdbook and mdbook-linkcheck)
+mdbook-linkcheck --standalone docs && mdbook build docs
+```
+
+If you change `examples/` or a library crate, also run the examples
+workspace checks:
+
+```sh
+cd examples && cargo fmt --check && cargo test -p jsonapi-showcase-backend
+```
+
+The release workflow also runs `cargo semver-checks` against the last
+published version of the line being released. Run it when you change public
+API:
+
+```sh
+cargo semver-checks -p jsonapi_core -p jsonapi_core_derive   # core line
+cargo semver-checks -p jsonapi_http -p jsonapi_axum          # HTTP line
 ```
 
 New behaviour needs test coverage, and public items need rustdoc — the crate
@@ -53,11 +79,19 @@ builds with `#![deny(missing_docs)]`.
 
 ## Versioning
 
-`jsonapi_core` and `jsonapi_core_derive` are versioned in **lockstep** via
-`workspace.package.version` and released together. See the
-[versioning policy](README.md#versioning-policy) for what counts as public API
-and the MSRV policy. Add a `CHANGELOG.md` entry under `[Unreleased]` for any
-user-visible change, leading with what a user can now do.
+The workspace has two release lines, each released under its own tag:
+
+- **Core (1.x)** — `jsonapi_core`, `jsonapi_core_derive` and
+  `jsonapi_core_validation`, versioned together via
+  `workspace.package.version` and tagged `v<version>`.
+- **HTTP (0.x)** — `jsonapi_http` and `jsonapi_axum`, versioned in their own
+  `Cargo.toml` files and tagged `http-v<version>`.
+
+See the [versioning policy](README.md#versioning-policy) for what counts as
+public API and the MSRV policy. Add a `CHANGELOG.md` entry for any
+user-visible change, under `[Unreleased]` for the core line or
+`[http-Unreleased]` for the HTTP line. Name the crate and lead with what a
+user can now do.
 
 ## Reporting security issues
 
