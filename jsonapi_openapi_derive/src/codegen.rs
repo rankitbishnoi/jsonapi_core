@@ -1,14 +1,30 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::DeriveInput;
 use syn::ext::IdentExt;
+use syn::{DeriveInput, Type};
 
-use crate::parse::{Cardinality, Field, Kind, field_inner, is_bare_string, option_inner};
+use crate::parse::{Cardinality, Field, Kind, Parsed, field_inner, is_bare_string, option_inner};
 
-pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
+/// The type whose schema describes an attribute: `value_type` if given, else
+/// the declared type with `Option<Field<T>>`, `Option<T>` or `Field<T>`
+/// unwrapped to `T`. Nullability comes from the wrapper, not from `T`.
+fn schema_type(f: &Field) -> &Type {
+    if let Some(ty) = &f.value_type {
+        return ty;
+    }
+    match option_inner(&f.ty) {
+        Some(inner) => field_inner(inner).unwrap_or(inner),
+        None => field_inner(&f.ty).unwrap_or(&f.ty),
+    }
+}
+
+pub fn generate(input: &DeriveInput, parsed: &Parsed) -> TokenStream {
     let name = &input.ident;
-    let name_str = name.to_string();
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let name_str = parsed
+        .schema_name
+        .as_ref()
+        .map_or_else(|| name.to_string(), syn::LitStr::value);
+    let fields = &parsed.fields;
 
     let id_required = fields
         .iter()
@@ -21,7 +37,7 @@ pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
     for f in fields {
         let ident_str = f.ident.unraw().to_string();
         let wire = quote! {
-            <#name #ty_generics as ::jsonapi_openapi::jsonapi_core::ResourceObject>::wire_member(#ident_str)
+            <#name as ::jsonapi_openapi::jsonapi_core::ResourceObject>::wire_member(#ident_str)
                 .expect(concat!(
                     "JsonApiSchema: no wire member for `", #ident_str,
                     "`; derive JsonApi on the same struct"
@@ -34,9 +50,8 @@ pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
             Kind::Links => steps.push(quote! { let b = b.links(); }),
             Kind::Id | Kind::Skip => {}
             Kind::Attribute => {
-                let is_field = field_inner(&f.ty);
-                let nullable = is_field.is_some() || option_inner(&f.ty).is_some();
-                let ty = is_field.unwrap_or(&f.ty);
+                let nullable = option_inner(&f.ty).is_some() || field_inner(&f.ty).is_some();
+                let ty = schema_type(f);
                 steps.push(quote! {
                     let b = b.attribute(
                         #wire,
@@ -62,20 +77,20 @@ pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
     }
 
     quote! {
-        impl #impl_generics ::jsonapi_openapi::utoipa::PartialSchema for #name #ty_generics #where_clause {
+        impl ::jsonapi_openapi::utoipa::PartialSchema for #name {
             fn schema() -> ::jsonapi_openapi::utoipa::openapi::RefOr<
                 ::jsonapi_openapi::utoipa::openapi::schema::Schema,
             > {
                 let b = ::jsonapi_openapi::__private::ResourceSchemaBuilder::new(
-                    <#name #ty_generics as ::jsonapi_openapi::jsonapi_core::ResourceType>::TYPE,
+                    <#name as ::jsonapi_openapi::jsonapi_core::ResourceType>::TYPE,
                     #id_required,
                 );
                 #(#steps)*
-                b.build(&<#name #ty_generics as ::jsonapi_openapi::jsonapi_core::ResourceObject>::type_info())
+                b.build(&<#name as ::jsonapi_openapi::jsonapi_core::ResourceObject>::type_info())
             }
         }
 
-        impl #impl_generics ::jsonapi_openapi::utoipa::ToSchema for #name #ty_generics #where_clause {
+        impl ::jsonapi_openapi::utoipa::ToSchema for #name {
             fn name() -> ::std::borrow::Cow<'static, str> {
                 ::std::borrow::Cow::Borrowed(#name_str)
             }
@@ -91,5 +106,46 @@ pub fn generate(input: &DeriveInput, fields: &[Field]) -> TokenStream {
                 #(<#schema_tys as ::jsonapi_openapi::utoipa::ToSchema>::schemas(out);)*
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::ToTokens;
+    use syn::parse_quote;
+
+    fn field(ty: Type, value_type: Option<Type>) -> Field {
+        Field {
+            ident: parse_quote!(f),
+            ty,
+            kind: Kind::Attribute,
+            cardinality: None,
+            value_type,
+        }
+    }
+
+    fn schema_ty(ty: Type, value_type: Option<Type>) -> String {
+        schema_type(&field(ty, value_type))
+            .to_token_stream()
+            .to_string()
+    }
+
+    #[test]
+    fn schema_type_unwraps_wrappers() {
+        assert_eq!(schema_ty(parse_quote!(String), None), "String");
+        assert_eq!(schema_ty(parse_quote!(Option<u8>), None), "u8");
+        assert_eq!(schema_ty(parse_quote!(Field<u8>), None), "u8");
+        assert_eq!(schema_ty(parse_quote!(jsonapi_core::Field<u8>), None), "u8");
+        assert_eq!(schema_ty(parse_quote!(Option<Field<u8>>), None), "u8");
+        assert_eq!(schema_ty(parse_quote!(Vec<u8>), None), "Vec < u8 >");
+    }
+
+    #[test]
+    fn value_type_wins() {
+        assert_eq!(
+            schema_ty(parse_quote!(Option<Uuid>), Some(parse_quote!(String))),
+            "String"
+        );
     }
 }

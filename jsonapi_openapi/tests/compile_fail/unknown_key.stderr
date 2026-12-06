@@ -1,4 +1,4 @@
-error: expected to_one or to_many
+error: expected to_one, to_many or value_type
   --> tests/compile_fail/unknown_key.rs:10:22
    |
 10 |     #[jsonapi_schema(many)]

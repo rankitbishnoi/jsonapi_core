@@ -45,6 +45,72 @@ Each of these is a compile error with a message naming the fix: a relationship
 without `to_one` / `to_many`, the attribute on a non-relationship field, both
 `to_one` and `to_many`, and an unknown key.
 
+### Attribute types
+
+An attribute's schema comes from its type's `utoipa::PartialSchema`. The derive
+unwraps `Option<T>`, `Field<T>` and `Option<Field<T>>` to `T` first and marks
+the attribute as accepting `null`, so `Option<serde_json::Value>` works even
+though utoipa has no schema for `Option<Value>`. `Vec<T>` is left as is and
+becomes an array.
+
+A type with no `PartialSchema` of its own, such as `uuid::Uuid` or a chrono
+type, does not compile. Name a type with the same JSON shape instead with
+`#[jsonapi_schema(value_type = ..)]`. The orphan rule stops you from
+implementing `PartialSchema` for a foreign type, and this needs no impl:
+
+```rust
+# use jsonapi_core::JsonApi;
+# use jsonapi_openapi::JsonApiSchema;
+# #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+# struct Uuid(String);
+#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
+#[jsonapi(type = "orders")]
+struct Order {
+    #[jsonapi(id)]
+    id: String,
+    #[jsonapi_schema(value_type = String)]
+    tracking_id: Uuid,
+    // The wrapper still makes it nullable: the schema is `String` or `null`.
+    #[jsonapi_schema(value_type = String)]
+    refund_id: Option<Uuid>,
+}
+```
+
+`value_type` is valid on attribute fields only; the type must implement
+`utoipa::PartialSchema` and `utoipa::ToSchema`. Relationships keep `to_one` /
+`to_many`.
+
+### Component name
+
+The component name is the Rust ident. Two resources with the same ident in
+different modules (`admin::User`, `public::User`) would collide, and
+`register` overwrites an existing component of the same name without warning.
+Give one of them another name:
+
+```rust
+# use jsonapi_core::JsonApi;
+# use jsonapi_openapi::JsonApiSchema;
+#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
+#[jsonapi(type = "users")]
+#[jsonapi_schema(name = "AdminUser")]
+struct User {
+    #[jsonapi(id)]
+    id: String,
+}
+```
+
+The document schemas follow the name: `AdminUserDocument`,
+`AdminUserCollectionDocument`, and so on.
+
+### Strict keys and generics
+
+The derive reads the field `#[jsonapi(...)]` keys it knows: `id`, `lid`,
+`relationship`, `meta`, `links`, `skip`, `rename` and `type`. Any other key is
+a compile error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`;
+upgrade jsonapi_openapi``), so a field kind added to a newer `jsonapi_core` is
+not silently treated as an attribute. Generic structs are rejected
+(`#[derive(JsonApiSchema)] does not support generic structs`).
+
 ## Building an OpenApi document
 
 ```rust
@@ -126,7 +192,7 @@ schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
 | Schema | Component name |
 |--------|----------------|
-| Resource `Article` | `Article` (the Rust ident) |
+| Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
 | `SingleDocument<Article>` | `ArticleDocument` |
 | `CollectionDocument<Article>` | `ArticleCollectionDocument` |
 | `ToOneDocument<Article>` | `ArticleToOneDocument` |

@@ -440,6 +440,20 @@ so core `1.1.0` must be on crates.io first.
   `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` behind
   `atomic-ops`. The atomic response is keyed by `ATOMIC_MEDIA_TYPE`, which is
   what `jsonapi_axum`'s `AtomicJsonApiResponse` sends.
+- `jsonapi_openapi_derive`: `Option<T>`, `Field<T>` and `Option<Field<T>>`
+  attributes are unwrapped to `T` before its schema is taken, and the wrapper
+  makes the attribute nullable, so `Option<serde_json::Value>` compiles.
+- `jsonapi_openapi_derive`: `#[jsonapi_schema(value_type = Ty)]` on an
+  attribute field uses `Ty`'s schema instead of the declared type's, for
+  foreign types such as `Uuid` that have no utoipa schema.
+- `jsonapi_openapi_derive`: `#[jsonapi_schema(name = "...")]` on the struct
+  overrides the component name (and the document names built from it).
+  `register` overwrites a component of the same name, so use it when two
+  resources share a Rust ident.
+- `jsonapi_openapi_derive`: an unknown field `#[jsonapi(...)]` key is a compile
+  error (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`; upgrade
+  jsonapi_openapi``) instead of a runtime panic when the spec is built, and a
+  generic struct is a compile error.
 - Showcase example (not a published crate): the backend serves its OpenAPI
   document, built with `jsonapi_openapi`, at `GET /openapi.json`, outside
   `JsonApiLayer`.

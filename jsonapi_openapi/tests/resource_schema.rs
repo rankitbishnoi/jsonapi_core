@@ -15,8 +15,13 @@ struct Person {
     name: String,
 }
 
+/// A local newtype with serde impls but no `PartialSchema`: it needs `value_type`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct ForeignId(String);
+
 #[derive(Debug, Clone, jsonapi_core::JsonApi, jsonapi_openapi::JsonApiSchema)]
 #[jsonapi(type = "articles", case = "camelCase")]
+#[jsonapi_schema(name = "BlogArticle")]
 struct Article {
     #[jsonapi(id)]
     id: String,
@@ -28,6 +33,10 @@ struct Article {
     subtitle: Option<String>,
     summary: jsonapi_core::Field<String>,
     address: Address,
+    extra: Option<serde_json::Value>,
+    #[jsonapi_schema(value_type = String)]
+    external_id: ForeignId,
+    tags_list: Vec<String>,
     #[jsonapi(relationship)]
     #[jsonapi_schema(to_one)]
     author: jsonapi_core::Relationship<Person>,
@@ -37,8 +46,19 @@ struct Article {
     #[jsonapi(relationship)]
     #[jsonapi_schema(to_one)]
     anything: jsonapi_core::Relationship<jsonapi_core::Resource>,
+    #[jsonapi(relationship)]
+    #[jsonapi_schema(to_one)]
+    editor: Option<jsonapi_core::Relationship<Person>>,
+    #[jsonapi(relationship, type = "people")]
+    #[jsonapi_schema(to_one)]
+    reviewer: jsonapi_core::Relationship<jsonapi_core::Resource>,
+    #[jsonapi(relationship)]
+    #[jsonapi_schema(to_many)]
+    co_authors: jsonapi_core::Relationship<Person>,
     #[jsonapi(meta)]
     meta: Option<jsonapi_core::Meta>,
+    #[jsonapi(links)]
+    links: Option<jsonapi_core::Links>,
     #[jsonapi(skip)]
     #[allow(dead_code)]
     cache: Option<std::cell::Cell<u8>>,
@@ -60,21 +80,75 @@ fn contains(v: &Value, s: &str) -> bool {
     v.as_array().unwrap().iter().any(|x| x == s)
 }
 
-fn accepts_null(v: &Value) -> bool {
+/// True when `v` accepts `null`: a `null` type, or a `null` branch in `oneOf` /
+/// `anyOf`.
+fn allows_null_json(v: &Value) -> bool {
     let ty_null = match &v["type"] {
         Value::String(s) => s == "null",
         Value::Array(a) => a.iter().any(|t| t == "null"),
         _ => false,
     };
     ty_null
-        || v["oneOf"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|m| m["type"] == "null"))
+        || ["oneOf", "anyOf"].iter().any(|k| {
+            v[*k]
+                .as_array()
+                .is_some_and(|a| a.iter().any(allows_null_json))
+        })
 }
 
 #[test]
 fn component_name_is_rust_ident() {
-    assert_eq!(<Article as ToSchema>::name(), "Article");
+    assert_eq!(<Person as ToSchema>::name(), "Person");
+}
+
+#[test]
+fn name_override() {
+    assert_eq!(<Article as ToSchema>::name(), "BlogArticle");
+}
+
+#[test]
+fn option_value_compiles_and_allows_null() {
+    let s = schema_of::<Article>();
+    let extra = &s["properties"]["attributes"]["properties"]["extra"];
+    assert!(allows_null_json(extra), "{extra}");
+}
+
+#[test]
+fn value_type_override() {
+    let s = schema_of::<Article>();
+    assert_eq!(
+        s["properties"]["attributes"]["properties"]["externalId"]["type"],
+        "string"
+    );
+}
+
+#[test]
+fn vec_attribute_is_array() {
+    let s = schema_of::<Article>();
+    assert_eq!(
+        s["properties"]["attributes"]["properties"]["tagsList"]["type"],
+        "array"
+    );
+}
+
+#[test]
+fn relationship_branches() {
+    let r = schema_of::<Article>()["properties"]["relationships"]["properties"].clone();
+    assert!(r["editor"].is_object(), "{r}");
+    assert!(r["editor"].to_string().contains("\"people\""), "{r}");
+    assert!(r["reviewer"].to_string().contains("\"people\""), "{r}");
+    assert!(
+        r["coAuthors"]["properties"]["data"]["items"]
+            .to_string()
+            .contains("\"people\""),
+        "{r}"
+    );
+}
+
+#[test]
+fn links_member() {
+    assert!(schema_of::<Article>()["properties"]["links"].is_object());
+    assert!(schema_of::<Person>()["properties"]["links"].is_null());
 }
 
 #[test]
@@ -110,7 +184,16 @@ fn attribute_wire_names_follow_case_and_rename() {
     keys.sort();
     assert_eq!(
         keys,
-        ["address", "createdAt", "headline", "subtitle", "summary"]
+        [
+            "address",
+            "createdAt",
+            "externalId",
+            "extra",
+            "headline",
+            "subtitle",
+            "summary",
+            "tagsList"
+        ]
     );
 }
 
@@ -124,9 +207,13 @@ fn no_attribute_is_required() {
 fn option_and_field_attributes_allow_null() {
     let s = schema_of::<Article>();
     let attrs = &s["properties"]["attributes"]["properties"];
-    assert!(accepts_null(&attrs["subtitle"]), "{}", attrs["subtitle"]);
-    assert!(accepts_null(&attrs["summary"]), "{}", attrs["summary"]);
-    assert!(!accepts_null(&attrs["headline"]));
+    assert!(
+        allows_null_json(&attrs["subtitle"]),
+        "{}",
+        attrs["subtitle"]
+    );
+    assert!(allows_null_json(&attrs["summary"]), "{}", attrs["summary"]);
+    assert!(!allows_null_json(&attrs["headline"]));
 }
 
 #[test]

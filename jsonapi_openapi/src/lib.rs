@@ -4,6 +4,25 @@
 //! `#[jsonapi(relationship)]` field must carry `#[jsonapi_schema(to_one)]` or
 //! `#[jsonapi_schema(to_many)]`.
 //!
+//! # Attribute types
+//!
+//! `Option<T>`, `Field<T>` and `Option<Field<T>>` attributes are unwrapped to
+//! `T`, whose `utoipa::PartialSchema` gives the schema, and accept `null`. For
+//! a type with no schema (`Uuid`, chrono types), name a stand-in with the same
+//! JSON shape on the attribute field: `#[jsonapi_schema(value_type = String)]`.
+//!
+//! # Component name
+//!
+//! The component name is the Rust ident unless the struct carries
+//! `#[jsonapi_schema(name = "AdminUser")]`. [`register`] overwrites a component
+//! of the same name, so rename one of two resources that share an ident.
+//!
+//! # Compile errors
+//!
+//! An unknown field `#[jsonapi(...)]` key is a compile error
+//! (``jsonapi_openapi does not recognise `#[jsonapi(<key>)]`; upgrade
+//! jsonapi_openapi``), and so is a generic struct.
+//!
 //! # Example
 //!
 //! ```rust

@@ -1,0 +1,5 @@
+error: #[derive(JsonApiSchema)] does not support generic structs
+ --> tests/compile_fail/generic_struct.rs:4:9
+  |
+4 | struct G<T> {
+  |         ^^^

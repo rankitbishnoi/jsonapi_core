@@ -1,0 +1,11 @@
+error: expected one of: id, lid, relationship, meta, links, skip, rename, type
+ --> tests/compile_fail/unknown_bare_key.rs:9:15
+  |
+9 |     #[jsonapi(frobnicate)]
+  |               ^^^^^^^^^^
+
+error: jsonapi_openapi does not recognise `#[jsonapi(frobnicate)]`; upgrade jsonapi_openapi
+ --> tests/compile_fail/unknown_bare_key.rs:9:15
+  |
+9 |     #[jsonapi(frobnicate)]
+  |               ^^^^^^^^^^

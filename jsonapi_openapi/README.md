@@ -101,9 +101,23 @@ it references, so the `$ref` targets (`Article`, `JsonApiResource`, ...) would
 be missing from the document. `register::<S>(builder)` inserts `S` plus every
 schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
 
+## Attribute types and names
+
+- `Option<T>`, `Field<T>` and `Option<Field<T>>` attributes are unwrapped to
+  `T` and accept `null`, so `Option<serde_json::Value>` works.
+- For a type with no utoipa schema (`Uuid`, chrono types), name a stand-in with
+  `#[jsonapi_schema(value_type = String)]` on the attribute field.
+- `#[jsonapi_schema(name = "AdminUser")]` on the struct sets the component
+  name. Use it when two resources share a Rust ident: `register` overwrites a
+  component of the same name.
+- An unknown `#[jsonapi(...)]` field key and a generic struct are compile
+  errors.
+
 ## What is provided
 
-- `#[derive(JsonApiSchema)]` and the `#[jsonapi_schema(to_one | to_many)]` attribute.
+- `#[derive(JsonApiSchema)]` with `#[jsonapi_schema(to_one | to_many)]` on
+  relationships, `#[jsonapi_schema(value_type = ..)]` on attributes and
+  `#[jsonapi_schema(name = "..")]` on the struct.
 - Documents: `SingleDocument<T>`, `CollectionDocument<T>`, `ToOneDocument<T>`,
   `ToManyDocument<T>`, `ErrorDocument`, and with `atomic-ops`
   `AtomicRequestDocument` and `AtomicResponseDocument`.
@@ -123,7 +137,7 @@ Responses and request bodies are declared as `application/vnd.api+json`.
 
 | Schema | Component name |
 |--------|----------------|
-| Resource `Article` | `Article` (the Rust ident) |
+| Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
 | `SingleDocument<Article>` | `ArticleDocument` |
 | `CollectionDocument<Article>` | `ArticleCollectionDocument` |
 | `ToOneDocument<Article>` | `ArticleToOneDocument` |
