@@ -74,8 +74,8 @@ pub struct ParsedField {
     pub is_field: bool,
     /// Whether the field is a raw identifier without `rename`, so core 1.0
     /// spellings (`r#match`, `rMatchDay`) are accepted as aliases. Such fields
-    /// are left out of `required_attribute_names`, because the `Document`
-    /// pre-pass checks the exact wire key and would reject those spellings.
+    /// are left out of `required_attribute_names`, so a body that omits one
+    /// stays a deserialization error (400), as in core 1.0.
     pub has_legacy_raw_name: bool,
     pub rel_target_type: Option<String>,
 }

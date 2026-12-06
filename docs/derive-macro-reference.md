@@ -46,8 +46,9 @@ The `type_info()` impl returns a `TypeInfo` populated with:
   required (non-`Option`, non-`Vec`), which drive the `MissingAttribute` check
   in `Document::parse` (see [Error Handling](./error-handling.md)), except
   raw-identifier fields without `rename`, which are left out so their core 1.0
-  spellings still parse. The check accepts a name under any of its fuzzy
-  aliases (`created_at`, `created-at` or `CreatedAt` for `createdAt`).
+  spellings still parse. The check accepts exactly the keys the derived
+  deserializer accepts: a name's fuzzy aliases (`created_at`, `created-at` or
+  `CreatedAt` for `createdAt`), or only the wire name for a renamed field.
 
 ## Output casing rules
 

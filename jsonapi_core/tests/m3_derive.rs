@@ -1317,10 +1317,8 @@ fn raw_identifier_with_case_conversion_uses_unraw_name() {
     }
 }
 
-// Raw-identifier fields stay out of `required_attribute_names`: the
-// `Document` pre-pass checks the wire key and its fuzzy aliases, and the 1.0
-// spellings (`rMatchDay`, `r#match`) normalise differently, so it would
-// reject them. A missing key is still caught by the field's own deserializer.
+// Raw-identifier fields stay out of `required_attribute_names`, so a body
+// that omits one stays a deserialization error (400), as in core 1.0. A missing key is still caught by the field's own deserializer.
 #[test]
 fn raw_identifier_fields_are_not_in_required_attribute_names() {
     assert_eq!(Game::type_info().required_attribute_names, &[] as &[&str]);
@@ -1414,4 +1412,55 @@ fn document_still_rejects_missing_required_attribute() {
         ),
         "{err:?}"
     );
+}
+
+fn user_body(first_key: &str) -> String {
+    format!(
+        r#"{{"data":{{"type":"users","id":"1","attributes":{{"{first_key}":"A","lastName":"B"}}}}}}"#
+    )
+}
+
+fn assert_missing(result: jsonapi_core::Result<impl std::fmt::Debug>, want: &str) {
+    match result {
+        Err(jsonapi_core::Error::MissingAttribute { attribute, .. }) => {
+            assert_eq!(attribute, want);
+        }
+        other => panic!("expected MissingAttribute {want}, got {other:?}"),
+    }
+}
+
+// The pre-pass accepts exactly the keys the derived deserializer accepts:
+// every alias passes, and a spelling the deserializer would reject is a 422.
+#[test]
+fn document_pre_pass_accepts_every_derive_alias() {
+    for key in ["firstName", "first_name", "first-name", "FirstName"] {
+        Document::<CamelUser>::from_slice(user_body(key).as_bytes())
+            .unwrap_or_else(|e| panic!("{key}: {e:?}"));
+    }
+}
+
+#[test]
+fn document_pre_pass_rejects_spellings_the_derive_does_not_accept() {
+    for key in ["firstname", "FIRST_NAME", "first.name"] {
+        assert_missing(
+            Document::<CamelUser>::from_slice(user_body(key).as_bytes()),
+            "firstName",
+        );
+    }
+}
+
+#[test]
+fn document_pre_pass_has_no_aliases_for_a_renamed_field() {
+    for key in ["eventName", "event_name", "EventName"] {
+        let body = format!(
+            r#"{{"data":{{"type":"events","id":"1","attributes":{{"{key}":"x","startDate":"d"}}}}}}"#
+        );
+        assert_missing(
+            Document::<CamelEvent>::from_slice(body.as_bytes()),
+            "event-name",
+        );
+    }
+    let body =
+        r#"{"data":{"type":"events","id":"1","attributes":{"event-name":"x","startDate":"d"}}}"#;
+    Document::<CamelEvent>::from_slice(body.as_bytes()).unwrap();
 }

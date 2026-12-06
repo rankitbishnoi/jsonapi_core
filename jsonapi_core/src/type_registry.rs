@@ -28,6 +28,12 @@ pub struct TypeInfo {
     /// manual `TypeInfo::new(...)` caller that does not opt in via
     /// [`with_required_attributes`](Self::with_required_attributes).
     pub required_attribute_names: &'static [&'static str],
+    /// For each entry of `required_attribute_names`, at the same index, every
+    /// key the derived deserializer accepts for it (its fuzzy aliases). An
+    /// entry that is missing or empty means the exact wire name only, which
+    /// is what manual impls get. Set by `#[derive(JsonApi)]`; not public API.
+    #[doc(hidden)]
+    pub required_attribute_aliases: &'static [&'static [&'static str]],
 }
 
 impl TypeInfo {
@@ -49,6 +55,7 @@ impl TypeInfo {
             field_names,
             relationships,
             required_attribute_names: &[],
+            required_attribute_aliases: &[],
         }
     }
 
@@ -58,6 +65,18 @@ impl TypeInfo {
     #[must_use]
     pub const fn with_required_attributes(mut self, names: &'static [&'static str]) -> Self {
         self.required_attribute_names = names;
+        self
+    }
+
+    /// Attach, per required attribute, the keys the derived deserializer
+    /// accepts. Used by `#[derive(JsonApi)]`-generated code; not public API.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn with_required_attribute_aliases(
+        mut self,
+        aliases: &'static [&'static [&'static str]],
+    ) -> Self {
+        self.required_attribute_aliases = aliases;
         self
     }
 }

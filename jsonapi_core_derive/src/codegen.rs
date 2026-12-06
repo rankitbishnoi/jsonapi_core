@@ -167,10 +167,10 @@ fn gen_resource_object(
     // attribute fields that are neither Option, Vec, nor a `Field<T>` tri-state.
     // A `Field<T>` carries presence (absent/null/set), so a PATCH may legitimately
     // omit it — it must never trigger the `MissingAttribute` (422) pre-pass.
-    // A raw-identifier field is left out too: the pre-pass checks the exact
-    // wire key and would reject the core 1.0 spellings it still accepts. Its
-    // own deserializer still reports a missing key.
-    let required_attr_strs: Vec<&str> = fields
+    // A raw-identifier field is left out too, so core 1.0's `Error::Json`
+    // (400) for a missing raw field is kept. Its own deserializer still
+    // reports a missing key.
+    let required_fields: Vec<&ParsedField> = fields
         .iter()
         .filter(|f| {
             matches!(f.kind, FieldKind::Attribute)
@@ -179,7 +179,20 @@ fn gen_resource_object(
                 && !f.is_field
                 && !f.has_legacy_raw_name
         })
+        .collect();
+    let required_attr_strs: Vec<&str> = required_fields
+        .iter()
         .filter_map(|f| f.wire_name.as_deref())
+        .collect();
+    // Per required attribute, the keys its deserializer accepts (empty for a
+    // field with no aliases, such as a renamed one: the wire name only), so the
+    // pre-pass accepts exactly what deserialization does.
+    let required_alias_lists: Vec<TokenStream> = required_fields
+        .iter()
+        .map(|f| {
+            let aliases = &f.aliases;
+            quote! { &[#(#aliases),*] }
+        })
         .collect();
 
     // (rust field, kind, wire name) for `wire_member()`.
@@ -224,6 +237,7 @@ fn gen_resource_object(
                     &[#((#rel_name_tokens, #rel_target_tokens)),*],
                 )
                 .with_required_attributes(&[#(#required_attr_strs),*])
+                .with_required_attribute_aliases(&[#(#required_alias_lists),*])
             }
 
             fn wire_member(

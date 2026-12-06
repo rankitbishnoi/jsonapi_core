@@ -69,7 +69,9 @@ Changes for core `1.1.0`.
 - `jsonapi_core`: `Document::from_slice` / `from_value` accept a required
   attribute under any of its fuzzy aliases (`created_at` or `created-at` for a
   `createdAt` field); the required-attribute pre-pass answered
-  `MissingAttribute` (422) although the derived deserializer accepts them.
+  `MissingAttribute` (422) although the derived deserializer accepts them. The
+  pre-pass now accepts exactly the keys the deserializer does, so any other
+  spelling is still `MissingAttribute`.
 - `jsonapi_core`: `OffsetPage::resolve` and page-number `next` links saturate
   instead of overflowing on `u64::MAX` page values (debug builds panicked,
   release builds wrapped). An offset `next` link is omitted when
@@ -133,9 +135,9 @@ Requires `jsonapi_core` 1.1.0 on crates.io; release core first.
   three `jsonapi_http` guard layers (the extractors check against the merged
   list, so a route-level layer works too); listing a family name such as
   `page` accepts its bare form. In a handler with no extractor, call
-  `jsonapi_http::check_query_param_names`. The guard layers themselves reject unknown parameters only when
-  opted in with `reject_unknown_query_params()`, so routes without a JSON:API
-  extractor are unaffected by default.
+  `jsonapi_http::check_query_param_names`. The guard layers themselves reject
+  unknown parameters only when opted in with `reject_unknown_query_params()`,
+  so routes without a JSON:API extractor are unaffected by default.
 - **`jsonapi_axum` feature `sqlx` now targets sqlx 0.9.** The optional `sqlx`
   dependency moves from 0.8 to 0.9, so `From<sqlx::Error>` and
   `SqlxResultExt` take sqlx 0.9 types. sqlx 0.8's SQLite driver pulls in
