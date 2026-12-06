@@ -284,6 +284,47 @@ pub async fn create(
     .created(self_link))
 }
 
+/// Apply `POST /articles`' field rules to a partial update. `Field<T>` has no
+/// validator impl, so the rules of [`NewArticleResource`] are repeated here:
+/// a title that is sent must be 1..=200 chars, a body that is sent must not be
+/// empty, and neither may be `null` (both columns are required). Errors are
+/// aggregated and point at `/data/attributes/<field>`.
+pub(crate) fn check_patch_fields(
+    title: &Field<String>,
+    body: &Field<String>,
+) -> Result<(), JsonApiError> {
+    let mut errors = Vec::new();
+    let title_ok = match title {
+        Field::Absent => true,
+        Field::Null => false,
+        Field::Set(t) => (1..=200).contains(&t.chars().count()),
+    };
+    if !title_ok {
+        errors.push(
+            with_status(StatusCode::UNPROCESSABLE_ENTITY)
+                .pointer("/data/attributes/title")
+                .detail("title must be 1..=200 chars"),
+        );
+    }
+    let body_ok = match body {
+        Field::Absent => true,
+        Field::Null => false,
+        Field::Set(b) => !b.is_empty(),
+    };
+    if !body_ok {
+        errors.push(
+            with_status(StatusCode::UNPROCESSABLE_ENTITY)
+                .pointer("/data/attributes/body")
+                .detail("body must not be empty"),
+        );
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(JsonApiError::from_api_errors(errors))
+    }
+}
+
 pub async fn patch(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -293,19 +334,11 @@ pub async fn patch(
 
     let patch_res = document.0.into_single()?;
 
-    // `Field<T>` has no validator impl, so check by hand what POST's validator
-    // enforces: a title, when sent, must be a non-empty string.
-    if matches!(&patch_res.title, Field::Null)
-        || patch_res.title.as_set().is_some_and(String::is_empty)
-    {
-        return Err(JsonApiError::unprocessable_with_pointer(
-            "/data/attributes/title",
-            "title must be a non-empty string",
-        ));
-    }
-
-    // Verify the article exists before patching.
+    // Verify the article exists before validating, so a missing article is a
+    // 404 whatever the body holds, as on GET.
     article_repo::get(&state.pool, &id).await?;
+
+    check_patch_fields(&patch_res.title, &patch_res.body)?;
 
     let patch = ArticlePatch {
         title: patch_res.title,

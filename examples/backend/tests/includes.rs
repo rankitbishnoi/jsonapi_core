@@ -154,3 +154,50 @@ async fn offset_and_cursor_resolve_include() {
         );
     }
 }
+
+#[tokio::test]
+async fn offset_and_cursor_resolve_to_many_include() {
+    let app = support::seeded_app().await;
+    for path in [
+        "/articles/offset?include=tags",
+        "/articles/cursor?include=tags",
+    ] {
+        let res = app
+            .clone()
+            .send(TestRequest::get(path).accept_json_api().build())
+            .await;
+        let res = res.assert_status(StatusCode::OK);
+        let included = res.json()["included"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{path}: included array"))
+            .clone();
+        assert!(
+            !included.is_empty() && included.iter().all(|r| r["type"] == "tags"),
+            "{path}: {included:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn list_include_applies_fieldset_to_included() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::get("/articles?include=author&fields[authors]=name")
+                .accept_json_api()
+                .build(),
+        )
+        .await;
+    let res = res.assert_status(StatusCode::OK);
+    let included = res.json()["included"]
+        .as_array()
+        .expect("included array")
+        .clone();
+    assert!(!included.is_empty());
+    for author in &included {
+        assert_eq!(author["type"], "authors");
+        let attrs = author["attributes"].as_object().expect("attributes");
+        let keys: Vec<&str> = attrs.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["name"], "{author}");
+    }
+}

@@ -150,7 +150,7 @@ Resolved in this order (see `frontend/src/config.rs`):
 | `GET` | `/articles/cursor` | Cursor-based pagination (opaque stable cursor), includes, sparse fieldsets; fixed order, so `sort` is a 400 |
 | `POST` | `/articles` | Resource creation, client-supplied or server-generated ID |
 | `GET` | `/articles/{id}` | Single resource fetch, compound document with `?include=` |
-| `PATCH` | `/articles/{id}` | Partial update via `Field<T>` (absent fields left unchanged; an empty or `null` title is a 422) |
+| `PATCH` | `/articles/{id}` | Partial update via `Field<T>` (absent fields left unchanged); sent fields follow POST's rules (title 1..=200 chars, non-empty body, no `null`), else 422 |
 | `DELETE` | `/articles/{id}` | Resource deletion |
 | `GET` | `/articles/{id}/relationships/tags` | To-many relationship document |
 | `PATCH` | `/articles/{id}/relationships/tags` | Replace full tag set |

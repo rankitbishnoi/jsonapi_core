@@ -2,7 +2,7 @@
 mod support;
 
 use axum::http::StatusCode;
-use jsonapi_axum::testing::{RouterTestExt, TestRequest};
+use jsonapi_axum::testing::{JsonApiTestResponse, RouterTestExt, TestRequest};
 use serde_json::json;
 
 /// POST /articles returns 201 with a Location header pointing at the new resource.
@@ -198,16 +198,20 @@ async fn create_with_wrong_author_type_is_409() {
         .assert_error_pointer("/data/relationships/author/data/type");
 }
 
-async fn patch_title(title: serde_json::Value) -> jsonapi_axum::testing::JsonApiTestResponse {
+async fn patch_attrs(id: &str, attributes: serde_json::Value) -> JsonApiTestResponse {
     let app = support::seeded_app().await;
     app.send(
-        TestRequest::patch("/articles/art-01")
+        TestRequest::patch(format!("/articles/{id}"))
             .body_json(&json!({
-                "data": { "type": "articles", "id": "art-01", "attributes": { "title": title } }
+                "data": { "type": "articles", "id": id, "attributes": attributes }
             }))
             .build(),
     )
     .await
+}
+
+async fn patch_title(title: serde_json::Value) -> JsonApiTestResponse {
+    patch_attrs("art-01", json!({ "title": title })).await
 }
 
 /// PATCH with an empty `title` is rejected like POST would reject it.
@@ -226,4 +230,52 @@ async fn patch_null_title_is_422() {
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .assert_error_pointer("/data/attributes/title");
+}
+
+/// PATCH applies POST's length rule: 201 characters is too long.
+#[tokio::test]
+async fn patch_title_over_200_chars_is_422() {
+    let res = patch_title(json!("é".repeat(201)))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .assert_error_pointer("/data/attributes/title");
+    assert_eq!(res.errors()[0]["detail"], "title must be 1..=200 chars");
+}
+
+/// The limit counts characters, not bytes: 200 two-byte characters pass.
+#[tokio::test]
+async fn patch_title_of_200_chars_is_accepted() {
+    let title = "é".repeat(200);
+    let res = patch_title(json!(title))
+        .await
+        .assert_status(StatusCode::OK);
+    assert_eq!(res.json()["data"]["attributes"]["title"], title);
+}
+
+#[tokio::test]
+async fn patch_empty_body_is_422() {
+    let res = patch_attrs("art-01", json!({ "body": "" }))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .assert_error_pointer("/data/attributes/body");
+    assert_eq!(res.errors()[0]["detail"], "body must not be empty");
+}
+
+/// A `null` body cannot clear the required column; before the check the
+/// repo silently ignored it.
+#[tokio::test]
+async fn patch_null_body_is_422() {
+    patch_attrs("art-01", json!({ "body": null }))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .assert_error_pointer("/data/attributes/body");
+}
+
+/// A missing article is a 404 whatever the body holds, as on GET.
+#[tokio::test]
+async fn patch_missing_article_with_invalid_title_is_404() {
+    patch_attrs("no-such-article", json!({ "title": "" }))
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .assert_error(404);
 }

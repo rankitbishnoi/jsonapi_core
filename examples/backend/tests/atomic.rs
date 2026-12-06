@@ -526,3 +526,26 @@ async fn atomic_error_detail_does_not_repeat_the_index() {
     let detail = errors[0]["detail"].as_str().expect("detail");
     assert!(!detail.starts_with("operation "), "{detail}");
 }
+
+#[tokio::test]
+async fn atomic_update_article_empty_body_is_422_at_operation() {
+    let app = support::seeded_app().await;
+    let res = app
+        .send(
+            TestRequest::post("/operations")
+                .header(header::CONTENT_TYPE, ATOMIC_CT)
+                .header(header::ACCEPT, ATOMIC_CT)
+                .body_json(&json!({ "atomic:operations": [
+                    { "op": "update", "ref": { "type": "articles", "id": "art-01" },
+                      "data": { "type": "articles", "id": "art-01", "attributes": { "body": "" } } }
+                ] }))
+                .build(),
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        res.errors()[0]["source"]["pointer"],
+        "/atomic:operations/0/data/attributes/body"
+    );
+}

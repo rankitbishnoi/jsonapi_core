@@ -6,7 +6,7 @@
 
 use axum::http::StatusCode;
 use jsonapi_axum::{ApiErrorExt, JsonApiError, LidMap, SqlxResultExt, with_status};
-use jsonapi_core::{PrimaryData, Relationship, RelationshipData, Resource, ResourceObject};
+use jsonapi_core::{Field, PrimaryData, Relationship, RelationshipData, Resource, ResourceObject};
 use serde_json::Value;
 use validator::Validate;
 
@@ -14,6 +14,7 @@ use crate::domain::Article;
 use crate::repo::{atomic_repo, comment_repo, tag_repo};
 use crate::resource::conv::article_resource_from_parts;
 use crate::resource::{AuthorResource, NewArticleResource};
+use crate::routes::articles::check_patch_fields;
 use crate::util::{mint_id, now};
 
 use super::AtomicResult;
@@ -152,13 +153,22 @@ pub(super) async fn update_article(
     resource: &Resource,
     id: &str,
 ) -> Result<AtomicResult, JsonApiError> {
-    let ts = now();
-    let title = resource.attributes.get("title").and_then(Value::as_str);
-    let body = resource.attributes.get("body").and_then(Value::as_str);
+    let title = field_attr(&resource.attributes, "title");
+    let body = field_attr(&resource.attributes, "body");
+    // Same field rules as `PATCH /articles/{id}`; the dispatcher scopes the
+    // pointers to this operation.
+    check_patch_fields(&title, &body)?;
 
-    let article = atomic_repo::update_article(tx, id, title, body, &ts)
-        .await
-        .map_err(missing("article", id))?;
+    let ts = now();
+    let article = atomic_repo::update_article(
+        tx,
+        id,
+        title.as_set().map(String::as_str),
+        body.as_set().map(String::as_str),
+        &ts,
+    )
+    .await
+    .map_err(missing("article", id))?;
 
     article_result(tx, article).await
 }
@@ -192,6 +202,16 @@ pub(super) fn string_attr(
                     .detail(format!("`{key}` is required for {type_name}")),
             )
         })
+}
+
+/// Read an optional string attribute as a tri-state [`Field`]. A value that is
+/// not a string counts as `Null`, so the field rules reject it.
+fn field_attr(attrs: &Value, key: &str) -> Field<String> {
+    match attrs.get(key) {
+        None => Field::Absent,
+        Some(Value::String(s)) => Field::Set(s.clone()),
+        Some(_) => Field::Null,
+    }
 }
 
 /// Resolve the author id from an article's relationships, honouring lid -> id mapping.
