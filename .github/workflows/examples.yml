@@ -5,25 +5,15 @@ on:
     branches: [main]
     paths:
       - 'examples/**'
-      - 'jsonapi_core/**'
-      - 'jsonapi_core_derive/**'
-      - 'jsonapi_core_validation/**'
-      - 'jsonapi_http/**'
-      - 'jsonapi_axum/**'
-      - 'jsonapi_openapi/**'
-      - 'jsonapi_openapi_derive/**'
+      - 'crates/**'
+      - 'Cargo.toml'
       - '.github/workflows/examples.yml'
   pull_request:
     branches: [main]
     paths:
       - 'examples/**'
-      - 'jsonapi_core/**'
-      - 'jsonapi_core_derive/**'
-      - 'jsonapi_core_validation/**'
-      - 'jsonapi_http/**'
-      - 'jsonapi_axum/**'
-      - 'jsonapi_openapi/**'
-      - 'jsonapi_openapi_derive/**'
+      - 'crates/**'
+      - 'Cargo.toml'
       - '.github/workflows/examples.yml'
 
 concurrency:

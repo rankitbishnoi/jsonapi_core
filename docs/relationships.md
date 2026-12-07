@@ -197,7 +197,7 @@ Checking `is_none()` alone would treat "clear it" as "leave it", so match on
 `absent_relationship_deserializes_to_none`,
 `present_relationship_deserializes_to_some` and
 `null_linkage_is_some_with_null_data` in
-`jsonapi_core/tests/optional_relationship.rs` pin all three.
+`crates/jsonapi_core/tests/optional_relationship.rs` pin all three.
 
 Serializing `None` leaves the member out of `relationships` entirely
 (`none_is_omitted_on_serialize`). It does not write `"data": null`, so a `None`

@@ -5,7 +5,7 @@ error[E0277]: the trait bound `std::string::String: ResourceType` is not satisfi
   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ResourceType` is not implemented for `std::string::String`
   |
 help: the trait `ResourceType` is implemented for `Resource`
- --> $WORKSPACE/jsonapi_core/src/model/resource.rs
+ --> $WORKSPACE/crates/jsonapi_core/src/model/resource.rs
   |
   | impl ResourceType for Resource {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

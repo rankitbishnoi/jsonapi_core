@@ -11,10 +11,10 @@ HTTP and axum integration, and OpenAPI generation.
 
 | Crate | Release line | Version | Docs | What it is |
 |-------|--------------|---------|------|------------|
-| [`jsonapi_core`](jsonapi_core/README.md) | core | [![crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core) | [![docs.rs](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core) | The JSON:API type model, derive macro, registry, query builder and parser, content negotiation. Start here. |
-| [`jsonapi_http`](jsonapi_http/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_http.svg)](https://crates.io/crates/jsonapi_http) | [![docs.rs](https://docs.rs/jsonapi_http/badge.svg)](https://docs.rs/jsonapi_http) | Framework-agnostic HTTP layer: request parsing, response building, tower layers. |
-| [`jsonapi_axum`](jsonapi_axum/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_axum.svg)](https://crates.io/crates/jsonapi_axum) | [![docs.rs](https://docs.rs/jsonapi_axum/badge.svg)](https://docs.rs/jsonapi_axum) | [axum](https://docs.rs/axum) extractors, responders, and middleware. |
-| [`jsonapi_openapi`](jsonapi_openapi/README.md) | openapi | [![crates.io](https://img.shields.io/crates/v/jsonapi_openapi.svg)](https://crates.io/crates/jsonapi_openapi) | [![docs.rs](https://docs.rs/jsonapi_openapi/badge.svg)](https://docs.rs/jsonapi_openapi) | OpenAPI 3.1 schemas for your resources, on `utoipa`. |
+| [`jsonapi_core`](crates/jsonapi_core/README.md) | core | [![crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core) | [![docs.rs](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core) | The JSON:API type model, derive macro, registry, query builder and parser, content negotiation. Start here. |
+| [`jsonapi_http`](crates/jsonapi_http/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_http.svg)](https://crates.io/crates/jsonapi_http) | [![docs.rs](https://docs.rs/jsonapi_http/badge.svg)](https://docs.rs/jsonapi_http) | Framework-agnostic HTTP layer: request parsing, response building, tower layers. |
+| [`jsonapi_axum`](crates/jsonapi_axum/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_axum.svg)](https://crates.io/crates/jsonapi_axum) | [![docs.rs](https://docs.rs/jsonapi_axum/badge.svg)](https://docs.rs/jsonapi_axum) | [axum](https://docs.rs/axum) extractors, responders, and middleware. |
+| [`jsonapi_openapi`](crates/jsonapi_openapi/README.md) | openapi | [![crates.io](https://img.shields.io/crates/v/jsonapi_openapi.svg)](https://crates.io/crates/jsonapi_openapi) | [![docs.rs](https://docs.rs/jsonapi_openapi/badge.svg)](https://docs.rs/jsonapi_openapi) | OpenAPI 3.1 schemas for your resources, on `utoipa`. |
 
 `jsonapi_core_derive`, `jsonapi_core_validation` and `jsonapi_openapi_derive` are
 implementation crates: the derives are re-exported by `jsonapi_core` and
@@ -26,7 +26,7 @@ implementation crates: the derives are re-exported by `jsonapi_core` and
 cargo add jsonapi_core
 ```
 
-See the [`jsonapi_core` README](jsonapi_core/README.md) for a quick example and its
+See the [`jsonapi_core` README](crates/jsonapi_core/README.md) for a quick example and its
 feature flags.
 
 ## Building an HTTP server
@@ -83,16 +83,18 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 
 ## Repository layout
 
+Every crate lives in `crates/<crate name>/`; the workspace members are `crates/*`.
+
 | Path | Contents |
 |------|----------|
-| `jsonapi_core/` | The library crate (its own `README.md` is the crates.io page). |
-| `jsonapi_core_derive/` | The proc-macro crate (re-exported via the `derive` feature). |
-| `jsonapi_core_validation/` | Shared member-name validation used by both the runtime and derive crates (internal implementation detail). |
-| `jsonapi_http/` | Framework-agnostic HTTP integration (request parsing, response building, tower layers). |
-| `jsonapi_axum/` | [axum](https://docs.rs/axum) adapter: JSON:API extractors, responders, and middleware. |
-| `jsonapi_openapi/` | OpenAPI 3.1 schemas for JSON:API resources and documents, on utoipa. |
-| `jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
-| `acceptance/` | Spec-conformance integration tests. |
+| `crates/jsonapi_core/` | The library crate (its own `README.md` is the crates.io page). |
+| `crates/jsonapi_core_derive/` | The proc-macro crate (re-exported via the `derive` feature). |
+| `crates/jsonapi_core_validation/` | Shared member-name validation used by both the runtime and derive crates (internal implementation detail). |
+| `crates/jsonapi_http/` | Framework-agnostic HTTP integration (request parsing, response building, tower layers). |
+| `crates/jsonapi_axum/` | [axum](https://docs.rs/axum) adapter: JSON:API extractors, responders, and middleware. |
+| `crates/jsonapi_openapi/` | OpenAPI 3.1 schemas for JSON:API resources and documents, on utoipa. |
+| `crates/jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
+| `crates/acceptance/` | Spec-conformance integration tests. |
 | `docs/` | The guide book (mdBook sources; its Rust examples are compiled as doctests by `acceptance`). |
 | `examples/` | A separate workspace: the full-stack showcase and the Laravel Rust app. |
 

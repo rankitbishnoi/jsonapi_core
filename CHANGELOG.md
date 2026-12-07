@@ -30,6 +30,9 @@ version, and older headings refer to that shared version.
 - `jsonapi_core`: the crate has its own README, so its crates.io page covers
   the crate itself. The repository-wide overview, versioning policy and
   repository layout stay in the root README.
+- `jsonapi_core`, `jsonapi_core_derive`, `jsonapi_core_validation`: the sources
+  moved from the repository root to `crates/<crate>/`. No API or behaviour
+  change.
 - `jsonapi_core_derive`: the derive macros are built on `syn` 3. Generated code
   and the attribute set are unchanged.
 
@@ -41,6 +44,8 @@ version, and older headings refer to that shared version.
   `JsonApiValidated<T>` and `from_validation_errors` take validator 0.21 types,
   so code deriving `Validate` with validator 0.20 no longer compiles against
   them. This needs a minor release of the HTTP line.
+- `jsonapi_http`, `jsonapi_axum`: the sources moved from the repository root
+  to `crates/<crate>/`. No API or behaviour change.
 
 ### Upgrading from http 0.5
 
@@ -52,6 +57,8 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
+- `jsonapi_openapi`, `jsonapi_openapi_derive`: the sources moved from the
+  repository root to `crates/<crate>/`. No API or behaviour change.
 - `jsonapi_openapi_derive`: the derive macro is built on `syn` 3. Generated
   schemas are unchanged.
 
