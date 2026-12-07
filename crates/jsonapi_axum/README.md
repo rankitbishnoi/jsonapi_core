@@ -126,8 +126,8 @@ cargo run -p jsonapi_axum --example crud_server        # list / get / create / u
 cargo run -p jsonapi_axum --example compound_document  # ?include= with an IncludeResolver
 ```
 
-Sources: [`crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_axum/examples/crud_server.rs),
-[`compound_document.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_axum/examples/compound_document.rs).
+Sources: [`crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.6.0/crates/jsonapi_axum/examples/crud_server.rs),
+[`compound_document.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.6.0/crates/jsonapi_axum/examples/compound_document.rs).
 
 ## Documentation
 

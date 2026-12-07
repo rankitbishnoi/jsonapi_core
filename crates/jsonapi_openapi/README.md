@@ -152,10 +152,10 @@ code generators send. There is no `utoipa-axum` integration in 0.1.
 
 ## Examples
 
-[`openapi_spec`](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.0/jsonapi_openapi/examples/openapi_spec.rs)
+[`openapi_spec`](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.1/crates/jsonapi_openapi/examples/openapi_spec.rs)
 describes a paginated, sortable and filterable collection, a single resource, a create body
 and error responses, and prints the OpenAPI document. The
-[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.0/examples/backend/src/openapi.rs)
+[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.1/examples/backend/src/openapi.rs)
 serves one from axum. In a clone of the repository:
 
 ```sh

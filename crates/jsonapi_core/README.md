@@ -78,7 +78,7 @@ assert_eq!(author.name, "Dan");
 
 ## Examples
 
-Runnable [examples](https://github.com/rankitbishnoi/jsonapi_core/tree/v1.1.0/jsonapi_core/examples)
+Runnable [examples](https://github.com/rankitbishnoi/jsonapi_core/tree/v1.2.0/crates/jsonapi_core/examples)
 ship with the crate. In a clone of the repository:
 
 ```sh
