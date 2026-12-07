@@ -3,7 +3,7 @@ name = "jsonapi-showcase-resources"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-publish = false
+publish.workspace = true
 
 [dependencies]
 jsonapi_core = { path = "../../crates/jsonapi_core", version = "1.1" }

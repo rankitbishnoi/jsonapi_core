@@ -29,3 +29,13 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "chore(examples)"
+  # The Laravel Rust example is a separate workspace on Rust 1.99.
+  - package-ecosystem: "cargo"
+    directory: "/examples/laravel"
+    schedule:
+      interval: "weekly"
+    groups:
+      laravel:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(examples)"

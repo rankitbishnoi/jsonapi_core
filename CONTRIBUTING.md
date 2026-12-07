@@ -161,6 +161,43 @@ user-visible change, under `[Unreleased]` for the core line,
 OpenAPI line. Name the crate and lead with what a
 user can now do.
 
+## Adding a crate
+
+The CI `layout` job (`python3 .github/scripts/check_layout.py`) enforces the
+starred items. Run it locally before opening the PR.
+
+1. \* **Location and name.** `crates/jsonapi_<thing>/`, with the package name
+   equal to the directory name and underscores. A proc-macro companion is
+   `crates/jsonapi_<thing>_derive/`, re-exported by its parent.
+2. \* **Release line.** Add the crate to exactly one line in `release.yml`'s
+   `case` block, in publish order, and to the release lines in this file, the
+   CHANGELOG preamble and the root README (crates table and "Release lines").
+   A new line also needs its tag pattern, a `## [<line>-Unreleased]` CHANGELOG
+   section, the prefix in the `github-release` job, and a semver-checks step
+   that skips the line's first release.
+3. \* **Manifest.** `edition`, `rust-version`, `license` and `repository` as
+   `.workspace = true`; `[lints] workspace = true`; `description`,
+   `documentation = "https://docs.rs/<name>"` and `readme = "README.md"`. Set
+   `version` explicitly unless the crate is on the core line. Add
+   `[package.metadata.docs.rs]` like the other crates, and
+   `exclude = ["tests/**"]` if it has a `tests/` directory.
+4. \* **Dependencies.** Declare the crate in the root `[workspace.dependencies]`
+   (path and version) and depend on siblings with `workspace = true`, never
+   with a `path` of your own.
+5. \* **Files.** A crate `README.md` with absolute links, compiled as doctests
+   through a `#[cfg(doctest)]` include like `jsonapi_core`'s. `LICENSE-APACHE`
+   and `LICENSE-MIT` symlinks to `../../LICENSE-*`.
+6. **Toolchain.** A crate that needs a newer Rust than the workspace MSRV must
+   not be a workspace member: give it its own workspace, like
+   `examples/laravel`.
+7. **Tests and docs.** Integration tests in `crates/<name>/tests/` (each file
+   starting with `//!`); cross-crate scenarios in `crates/acceptance/tests/`.
+   A guide chapter goes in `docs/`, `docs/SUMMARY.md` and the doctest harness
+   in `crates/acceptance/src/lib.rs`.
+8. **CI.** Add the crate to the per-crate default-features loop in `ci.yml`
+   and in "Before you open a PR" above. `examples.yml` already watches
+   `crates/**`.
+
 ## Releasing
 
 1. In one commit, rename `[Unreleased]` to `[1.1.0] — YYYY-MM-DD`,
