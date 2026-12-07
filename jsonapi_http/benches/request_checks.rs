@@ -2,10 +2,11 @@
 //! `cargo bench -p jsonapi_http --bench request_checks`.
 
 use bytes::Bytes;
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use criterion::{Criterion, criterion_group, criterion_main};
 use http::{Request, Response, StatusCode, Uri};
 use http_body_util::Full;
 use jsonapi_http::{IncludeLimitLayer, check_query_param_names};
+use std::hint::black_box;
 use tower::{Layer, Service};
 
 const ATOMIC: &str = "https://jsonapi.org/ext/atomic";
