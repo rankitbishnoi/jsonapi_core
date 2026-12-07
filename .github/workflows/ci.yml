@@ -29,6 +29,17 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
+  # Every crate lives in crates/<name>/, inherits the workspace package fields
+  # and lints, takes siblings from [workspace.dependencies], and (if published)
+  # ships its README and licences and belongs to one release line.
+  layout:
+    name: layout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+      - run: python3 .github/scripts/check_layout.py
+
   clippy:
     name: clippy
     runs-on: ubuntu-latest
