@@ -48,6 +48,15 @@ version, and older headings refer to that shared version.
   `serde_json` calls already did. Crates that already depend on `serde`
   are unaffected.
 
+### Security
+
+- `jsonapi_core` requires `serde_json` 1.0.157 or later, which fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650)
+  (a stack overflow when parsing a `Value` from untrusted input) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
+  Request bodies are parsed through `serde_json::Value`, so the
+  requirement keeps a downstream lockfile off the vulnerable versions.
+
 ## [http-Unreleased]
 
 ### Changed
@@ -68,6 +77,15 @@ version, and older headings refer to that shared version.
   feature. Types that derive `Validate` from validator 0.20 do not satisfy
   `JsonApiValidated<T>`.
 
+### Security
+
+- `jsonapi_http` and `jsonapi_axum` require `serde_json` 1.0.157 or later, which fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650)
+  (a stack overflow when parsing a `Value` from untrusted input) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
+  Request bodies are parsed through `serde_json::Value`, so the
+  requirement keeps a downstream lockfile off the vulnerable versions.
+
 ## [openapi-Unreleased]
 
 ### Changed
@@ -78,6 +96,13 @@ version, and older headings refer to that shared version.
   need and opens with a short quick start.
 - `jsonapi_openapi_derive`: the derive macro is built on `syn` 3. Generated
   schemas are unchanged.
+
+### Security
+
+- `jsonapi_openapi` requires `serde_json` 1.0.157 or later, like `jsonapi_core`.
+  That version fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
 
 ## [1.1.0] — 2026-12-06
 

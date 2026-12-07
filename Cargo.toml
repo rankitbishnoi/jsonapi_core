@@ -39,7 +39,9 @@ percent-encoding = "2"
 proc-macro2 = "1"
 quote = "1"
 serde = "1"
-serde_json = "1"
+# 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650; request bodies are
+# parsed through serde_json::Value, so older versions are not allowed.
+serde_json = "1.0.157"
 sqlx = { version = "0.9", default-features = false }
 syn = { version = "3", features = ["full"] }
 
