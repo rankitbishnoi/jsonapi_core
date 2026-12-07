@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "axum adapter for jsonapi_core: JSON:API extractors, responders, and tower layers built on jsonapi_http"
 documentation = "https://docs.rs/jsonapi_axum"
 keywords = ["jsonapi", "json-api", "axum", "web", "rest"]

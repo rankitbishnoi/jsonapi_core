@@ -1,37 +1,23 @@
 # jsonapi_openapi_derive
 
-Derive macro for [`jsonapi_openapi`](https://docs.rs/jsonapi_openapi). Do not
-depend on this crate directly; use `jsonapi_openapi::JsonApiSchema`, which
-re-exports it. See the `jsonapi_openapi` documentation for the generated
-component names and schema shapes.
+[![Crates.io](https://img.shields.io/crates/v/jsonapi_openapi_derive.svg)](https://crates.io/crates/jsonapi_openapi_derive)
+[![Documentation](https://docs.rs/jsonapi_openapi_derive/badge.svg)](https://docs.rs/jsonapi_openapi_derive)
+[![License](https://img.shields.io/crates/l/jsonapi_openapi_derive.svg)](#license)
 
-## Usage
+The `#[derive(JsonApiSchema)]` macro behind
+[`jsonapi_openapi`](https://crates.io/crates/jsonapi_openapi). Don't depend on this crate
+directly: use `jsonapi_openapi::JsonApiSchema`, which re-exports it.
 
-Derive `JsonApiSchema` next to `JsonApi`. Every relationship field needs
-`#[jsonapi_schema(to_one)]` or `#[jsonapi_schema(to_many)]`:
+Part of the [jsonapi_core workspace](https://github.com/rankitbishnoi/jsonapi_core), OpenAPI
+release line.
 
-```rust,ignore
-use jsonapi_core::{JsonApi, Relationship};
-use jsonapi_openapi::JsonApiSchema;
-
-#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
-#[jsonapi(type = "articles")]
-#[jsonapi_schema(name = "BlogArticle")]
-struct Article {
-    #[jsonapi(id)]
-    id: String,
-    title: String,
-    #[jsonapi_schema(value_type = String)]
-    published: Option<uuid::Uuid>,
-    #[jsonapi(relationship)]
-    #[jsonapi_schema(to_one)]
-    author: Relationship<Person>,
-}
-```
-
-Attributes: `to_one` and `to_many` on relationship fields, `value_type = T` on
-attribute fields whose type has no `utoipa` schema, and `name = "..."` on the
-struct to override the component name.
+Derive it next to `#[derive(JsonApi)]`. Attributes: `#[jsonapi_schema(to_one)]` or
+`#[jsonapi_schema(to_many)]` on every relationship field, `#[jsonapi_schema(value_type = T)]`
+on an attribute whose type has no `utoipa` schema, and `#[jsonapi_schema(name = "..")]` on the
+struct to rename the component. See the
+[`jsonapi_openapi` README](https://crates.io/crates/jsonapi_openapi) for an example and the
+[OpenAPI chapter](https://rankitbishnoi.github.io/jsonapi_core/openapi.html) of the guide for
+the generated schemas.
 
 ## License
 

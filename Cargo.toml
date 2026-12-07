@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.94.1"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rankitbishnoi/jsonapi_core"
+homepage = "https://rankitbishnoi.github.io/jsonapi_core/"
 
 # One place for the workspace's own crates (path + the requirement each line
 # publishes against) and for external crates used by two or more members.

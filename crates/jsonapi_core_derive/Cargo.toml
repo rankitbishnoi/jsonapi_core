@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Derive macro for jsonapi_core"
 documentation = "https://docs.rs/jsonapi_core_derive"
 readme = "README.md"

@@ -71,3 +71,8 @@ pub use response::{
 
 /// The JSON:API media type: `application/vnd.api+json`.
 pub const JSON_API_MEDIA_TYPE: &str = "application/vnd.api+json";
+
+// Compiles the crate README's Rust blocks.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

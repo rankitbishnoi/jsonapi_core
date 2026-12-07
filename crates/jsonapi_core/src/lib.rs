@@ -503,7 +503,8 @@ struct ReadmeDoctests;
 #[doc(hidden)]
 pub mod __private {
     //! Not public API. Re-exports referenced by `#[derive(JsonApi)]`-generated
-    //! code so a `jsonapi_core` dependency alone suffices — downstream crates
-    //! that only derive `JsonApi` need not also declare `serde_json` themselves.
+    //! code, so a crate that derives `JsonApi` need not declare `serde_json`
+    //! itself. It must still depend on `serde`: the generated impls name
+    //! `::serde` directly.
     pub use serde_json;
 }

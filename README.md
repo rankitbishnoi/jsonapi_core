@@ -1,4 +1,4 @@
-# <h1><img src="https://raw.githubusercontent.com/rankitbishnoi/jsonapi_core/main/assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
+# <img src="https://raw.githubusercontent.com/rankitbishnoi/jsonapi_core/main/assets/logo.png" alt="" width="40" align="absmiddle" /> jsonapi_core
 
 [![CI](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml/badge.svg)](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml)
 [![MSRV](https://img.shields.io/badge/MSRV-1.94.1-blue.svg)](#msrv-policy)
@@ -23,9 +23,10 @@ implementation crates: the derives are re-exported by `jsonapi_core` and
 ## Getting started
 
 ```sh
-cargo add jsonapi_core
+cargo add jsonapi_core serde serde_json
 ```
 
+`#[derive(JsonApi)]` generates `serde` impls, so your crate depends on `serde` directly.
 See the [`jsonapi_core` README](crates/jsonapi_core/README.md) for a quick example and its
 feature flags.
 
@@ -60,7 +61,7 @@ frontend) and a [Laravel Rust](examples/laravel/README.md) app.
 
 ## Documentation
 
-- **[The jsonapi_core Guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md)** — chapter-by-chapter walkthrough
+- **[The jsonapi_core Guide](https://rankitbishnoi.github.io/jsonapi_core/)** — chapter-by-chapter walkthrough
   covering documents, resources, relationships, the registry, the query builder,
   query parsing, sparse fieldsets, cursor pagination, building responses,
   content negotiation, building HTTP servers with `jsonapi_http` and
@@ -80,6 +81,13 @@ mdbook serve docs
 ```
 
 Or browse the markdown directly starting at [`docs/introduction.md`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/introduction.md).
+
+## Contributing
+
+Contributions are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers building, the checks
+a pull request must pass, adding a crate and releasing. Report vulnerabilities privately as
+described in [`SECURITY.md`](SECURITY.md), not in a public issue. Everyone taking part follows
+the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Repository layout
 

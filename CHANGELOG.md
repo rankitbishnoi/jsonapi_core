@@ -33,6 +33,9 @@ version, and older headings refer to that shared version.
 - `jsonapi_core`, `jsonapi_core_derive`, `jsonapi_core_validation`: the sources
   moved from the repository root to `crates/<crate>/`. No API or behaviour
   change.
+- Docs: the crate READMEs list every dependency their examples need. A crate
+  that uses `#[derive(JsonApi)]` must depend on `serde` directly, because the
+  generated impls name `::serde`; this was always true but undocumented.
 - `jsonapi_core_derive`: the derive macros are built on `syn` 3. Generated code
   and the attribute set are unchanged.
 
@@ -46,6 +49,9 @@ version, and older headings refer to that shared version.
   them. This needs a minor release of the HTTP line.
 - `jsonapi_http`, `jsonapi_axum`: the sources moved from the repository root
   to `crates/<crate>/`. No API or behaviour change.
+- Docs: the `jsonapi_http` and `jsonapi_axum` READMEs are shorter, list every
+  dependency their examples need (including `serde` and `tokio`), compile
+  their examples as doctests, and link the guide for the details.
 
 ### Upgrading from http 0.5
 
@@ -59,6 +65,8 @@ version, and older headings refer to that shared version.
 
 - `jsonapi_openapi`, `jsonapi_openapi_derive`: the sources moved from the
   repository root to `crates/<crate>/`. No API or behaviour change.
+- Docs: the `jsonapi_openapi` README lists `serde` in its install section,
+  which `#[derive(JsonApi)]` requires, and opens with a short quick start.
 - `jsonapi_openapi_derive`: the derive macro is built on `syn` 3. Generated
   schemas are unchanged.
 
