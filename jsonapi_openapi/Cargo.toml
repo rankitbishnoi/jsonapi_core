@@ -13,10 +13,10 @@ keywords = ["jsonapi", "json-api", "openapi", "utoipa", "schema"]
 categories = ["encoding", "web-programming"]
 
 [dependencies]
-jsonapi_core = { path = "../jsonapi_core", version = "1.1", default-features = false }
-jsonapi_openapi_derive = { path = "../jsonapi_openapi_derive", version = "=0.1.0" }
+jsonapi_core.workspace = true
+jsonapi_openapi_derive.workspace = true
 utoipa = { version = "6" }
-serde_json = "1"
+serde_json.workspace = true
 
 [features]
 atomic-ops = []
@@ -24,9 +24,9 @@ atomic-ops = []
 [dev-dependencies]
 # atomic-ops: the atomic tests serialize core's own AtomicRequest/AtomicResponse
 # and compare ATOMIC_MEDIA_TYPE with JsonApiMediaType::with_ext(ATOMIC_EXT_URI).
-jsonapi_core = { path = "../jsonapi_core", version = "1.1", features = ["derive", "atomic-ops"] }
-trybuild = { version = "1", features = ["diff"] }
-serde = { version = "1", features = ["derive"] }
+jsonapi_core = { workspace = true, features = ["derive", "atomic-ops"] }
+trybuild.workspace = true
+serde = { workspace = true, features = ["derive"] }
 jsonschema = { version = "0.64", default-features = false }
 
 [lints]

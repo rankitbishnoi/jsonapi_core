@@ -18,6 +18,47 @@ rust-version = "1.94.1"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rankitbishnoi/jsonapi_core"
 
+# One place for the workspace's own crates (path + the requirement each line
+# publishes against) and for external crates used by two or more members.
+# Exact `=` pins are lockstep companions on the same release line: bump them
+# with the line's version.
+#
+# `jsonapi_core` is declared with `default-features = false`. Before Rust 1.99
+# a member cannot switch an inherited crate's default features off, so members
+# that want core's default `derive` ask for it with `features = ["derive"]`.
+# `tower`, `axum` and `validator` are used with default features both on and
+# off, so they stay declared in each member.
+[workspace.dependencies]
+jsonapi_core = { path = "jsonapi_core", version = "1.1", default-features = false }
+jsonapi_core_derive = { path = "jsonapi_core_derive", version = "=1.1.0" }
+jsonapi_core_validation = { path = "jsonapi_core_validation", version = "=1.1.0" }
+jsonapi_http = { path = "jsonapi_http", version = "0.5" }
+jsonapi_axum = { path = "jsonapi_axum", version = "0.5" }
+jsonapi_openapi = { path = "jsonapi_openapi", version = "0.1" }
+jsonapi_openapi_derive = { path = "jsonapi_openapi_derive", version = "=0.1.0" }
+
+anyhow = "1"
+bytes = "1"
+heck = "0.5"
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+percent-encoding = "2"
+proc-macro2 = "1"
+quote = "1"
+serde = "1"
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false }
+syn = { version = "3", features = ["full"] }
+
+# Dev-only.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+pollster = "1.0"
+proptest = "1"
+tokio = "1"
+tower-http = "0.7"
+trybuild = { version = "1", features = ["diff"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
