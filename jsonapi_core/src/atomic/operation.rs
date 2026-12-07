@@ -175,10 +175,7 @@ struct OperationRefDeRepr {
 
 impl Serialize for OperationRef {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (id, lid) = match &self.identity {
-            Identity::Id(id) => (Some(id.as_str()), None),
-            Identity::Lid(lid) => (None, Some(lid.as_str())),
-        };
+        let (id, lid) = self.identity.as_id_lid();
         OperationRefSerRepr {
             type_: &self.r#type,
             id,
@@ -192,16 +189,8 @@ impl Serialize for OperationRef {
 impl<'de> Deserialize<'de> for OperationRef {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let repr = OperationRefDeRepr::deserialize(deserializer)?;
-        let identity = match (repr.id, repr.lid) {
-            (Some(_), Some(_)) => {
-                return Err(de::Error::custom(
-                    "operation ref must not have both `id` and `lid`",
-                ));
-            }
-            (Some(id), None) => Identity::Id(id),
-            (None, Some(lid)) => Identity::Lid(lid),
-            (None, None) => return Err(de::Error::custom("operation ref must have `id` or `lid`")),
-        };
+        let identity =
+            Identity::from_id_lid(repr.id, repr.lid, "operation ref").map_err(de::Error::custom)?;
         Ok(OperationRef {
             r#type: repr.type_,
             identity,
@@ -432,6 +421,26 @@ mod operation_ref_tests {
         let result: std::result::Result<OperationRef, _> =
             serde_json::from_str(r#"{"type":"articles","id":"1","lid":"local-1"}"#);
         assert!(result.is_err());
+    }
+    #[test]
+    fn rejects_both_id_and_lid_message() {
+        let err = serde_json::from_str::<OperationRef>(r#"{"type":"articles","id":"1","lid":"l"}"#)
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("operation ref must not have both `id` and `lid`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn rejects_missing_identity_message() {
+        let err = serde_json::from_str::<OperationRef>(r#"{"type":"articles"}"#).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("operation ref must have `id` or `lid`"),
+            "{err}"
+        );
     }
 }
 

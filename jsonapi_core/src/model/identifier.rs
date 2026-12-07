@@ -32,6 +32,29 @@ impl Identity {
             _ => None,
         }
     }
+    /// The wire `(id, lid)` pair for this identity: exactly one is `Some`.
+    pub(crate) fn as_id_lid(&self) -> (Option<&str>, Option<&str>) {
+        match self {
+            Identity::Id(id) => (Some(id), None),
+            Identity::Lid(lid) => (None, Some(lid)),
+        }
+    }
+
+    /// Build an identity from the wire `id` and `lid` members, enforcing the
+    /// JSON:API 1.1 rule that exactly one is present. `subject` names the
+    /// object in the error message (e.g. `"resource identifier"`).
+    pub(crate) fn from_id_lid(
+        id: Option<String>,
+        lid: Option<String>,
+        subject: &str,
+    ) -> Result<Self, String> {
+        match (id, lid) {
+            (Some(_), Some(_)) => Err(format!("{subject} must not have both `id` and `lid`")),
+            (Some(id), None) => Ok(Identity::Id(id)),
+            (None, Some(lid)) => Ok(Identity::Lid(lid)),
+            (None, None) => Err(format!("{subject} must have `id` or `lid`")),
+        }
+    }
 }
 
 impl Default for Identity {
@@ -169,10 +192,7 @@ struct ResourceIdentifierDeRepr {
 
 impl Serialize for ResourceIdentifier {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (id, lid) = match &self.identity {
-            Identity::Id(id) => (Some(id.as_str()), None),
-            Identity::Lid(lid) => (None, Some(lid.as_str())),
-        };
+        let (id, lid) = self.identity.as_id_lid();
         ResourceIdentifierSerRepr {
             type_: &self.r#type,
             id,
@@ -186,20 +206,8 @@ impl Serialize for ResourceIdentifier {
 impl<'de> Deserialize<'de> for ResourceIdentifier {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let repr = ResourceIdentifierDeRepr::deserialize(deserializer)?;
-        let identity = match (repr.id, repr.lid) {
-            (Some(_), Some(_)) => {
-                return Err(serde::de::Error::custom(
-                    "resource identifier must not have both `id` and `lid`",
-                ));
-            }
-            (Some(id), None) => Identity::Id(id),
-            (None, Some(lid)) => Identity::Lid(lid),
-            (None, None) => {
-                return Err(serde::de::Error::custom(
-                    "resource identifier must have `id` or `lid`",
-                ));
-            }
-        };
+        let identity = Identity::from_id_lid(repr.id, repr.lid, "resource identifier")
+            .map_err(serde::de::Error::custom)?;
         Ok(ResourceIdentifier {
             r#type: repr.type_,
             identity,
@@ -322,6 +330,66 @@ mod tests {
         let json = r#"{"type":"people","id":"1","lid":"local-1"}"#;
         let result: std::result::Result<ResourceIdentifier, _> = serde_json::from_str(json);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_resource_identifier_both_id_and_lid_message() {
+        let err =
+            serde_json::from_str::<ResourceIdentifier>(r#"{"type":"people","id":"1","lid":"l"}"#)
+                .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("resource identifier must not have both `id` and `lid`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_resource_identifier_missing_identity_message() {
+        let err = serde_json::from_str::<ResourceIdentifier>(r#"{"type":"people"}"#).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("resource identifier must have `id` or `lid`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn identity_from_id_lid_builds_id() {
+        assert_eq!(
+            Identity::from_id_lid(Some("1".into()), None, "x"),
+            Ok(Identity::Id("1".into()))
+        );
+    }
+
+    #[test]
+    fn identity_from_id_lid_builds_lid() {
+        assert_eq!(
+            Identity::from_id_lid(None, Some("l".into()), "x"),
+            Ok(Identity::Lid("l".into()))
+        );
+    }
+
+    #[test]
+    fn identity_from_id_lid_rejects_both() {
+        assert_eq!(
+            Identity::from_id_lid(Some("1".into()), Some("l".into()), "x"),
+            Err("x must not have both `id` and `lid`".to_string())
+        );
+    }
+
+    #[test]
+    fn identity_from_id_lid_rejects_neither() {
+        assert_eq!(
+            Identity::from_id_lid(None, None, "x"),
+            Err("x must have `id` or `lid`".to_string())
+        );
+    }
+
+    #[test]
+    fn identity_as_id_lid_splits() {
+        assert_eq!(Identity::Id("1".into()).as_id_lid(), (Some("1"), None));
+        assert_eq!(Identity::Lid("l".into()).as_id_lid(), (None, Some("l")));
     }
 
     #[test]
