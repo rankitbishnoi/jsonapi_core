@@ -15,11 +15,11 @@ categories = ["encoding"]
 proc-macro = true
 
 [dependencies]
-syn = { version = "3", features = ["full"] }
-quote = "1"
-proc-macro2 = "1"
-heck = "0.5"
-jsonapi_core_validation = { path = "../jsonapi_core_validation", version = "=1.1.0" }
+syn.workspace = true
+quote.workspace = true
+proc-macro2.workspace = true
+heck.workspace = true
+jsonapi_core_validation.workspace = true
 
 [lints]
 workspace = true

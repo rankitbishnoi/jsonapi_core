@@ -142,6 +142,14 @@ The workspace has three release lines, each released under its own tag:
   versioned in their own `Cargo.toml` files and tagged `openapi-v<version>`.
   `jsonapi_openapi` pins the derive crate to an exact version.
 
+Members depend on each other, and on external crates that two or more members
+share, through `[workspace.dependencies]` in the root `Cargo.toml`
+(`foo.workspace = true`). That table holds each sibling's path and version
+requirement, including the exact `=` pins on `jsonapi_core_derive`,
+`jsonapi_core_validation` and `jsonapi_openapi_derive`: bump those with their
+line's version. `jsonapi_core` is declared with `default-features = false`, so
+a member that needs the derive asks for `features = ["derive"]`.
+
 The root `README.md` is the repository landing page; each crate's own
 `README.md` is its crates.io page. Use absolute links in crate READMEs, and pin
 links into a crate directory to a release tag.

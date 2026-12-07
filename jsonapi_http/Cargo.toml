@@ -14,27 +14,27 @@ readme = "README.md"
 # NOTE: this crate deliberately depends on no web framework. Adapters
 # (jsonapi_axum, future jsonapi_actix, …) build on top of it.
 [dependencies]
-jsonapi_core = { path = "../jsonapi_core", version = "1.1", default-features = false }
-serde = "1"
-serde_json = "1"
-http = "1"
-bytes = "1"
+jsonapi_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+http.workspace = true
+bytes.workspace = true
 # Tower middleware (layer.rs). default-features = false keeps the lib lean —
 # only the `Service`/`Layer` traits are needed; `util` (service_fn, oneshot) is
 # a test-only concern enabled via dev-dependencies.
 tower = { version = "0.5", default-features = false }
-http-body = "1"
-http-body-util = "0.1"
+http-body.workspace = true
+http-body-util.workspace = true
 # Decoding query parameter names for the unknown-parameter check.
-percent-encoding = "2"
+percent-encoding.workspace = true
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
-pollster = "1.0"
-proptest = "1"
-criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+pollster.workspace = true
+proptest.workspace = true
+criterion.workspace = true
 # `#[derive(JsonApi)]` for test resources (the lib build keeps derive off).
-jsonapi_core = { path = "../jsonapi_core", version = "1.1", features = ["derive"] }
+jsonapi_core = { workspace = true, features = ["derive"] }
 
 [features]
 # Atomic Operations extension helpers (`jsonapi_http::atomic`); forwards to

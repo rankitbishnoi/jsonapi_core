@@ -27,9 +27,9 @@ confidence-threshold = 0.9
 multiple-versions = "warn"
 # Our manifests pin real version requirements — no wildcard (`*`) deps allowed.
 wildcards = "deny"
-# ...except intra-workspace path dependencies (e.g. the `acceptance` test crate
-# depends on the workspace crates by path with no version). Those are local, not
-# registry wildcards, and are always resolved from the workspace.
+# ...except intra-workspace path dependencies declared without a version. Today
+# every one carries a version through `[workspace.dependencies]`; this keeps a
+# path-only dev-dependency allowed, since it is local, not a registry wildcard.
 allow-wildcard-paths = true
 
 [sources]

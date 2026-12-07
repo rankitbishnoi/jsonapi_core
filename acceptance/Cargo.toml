@@ -11,26 +11,26 @@ publish = false
 # downstream consumer's seat. Dev-only, and the crate is publish = false, so axum
 # never ships anywhere.
 [dev-dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 # `testing` pulls in the in-process test utilities (G17) we dogfood below.
-jsonapi_axum = { path = "../jsonapi_axum", features = ["testing", "anyhow", "atomic-ops", "sqlx", "validator"] }
+jsonapi_axum = { workspace = true, features = ["testing", "anyhow", "atomic-ops", "sqlx", "validator"] }
 # `tokio` + `http1` let the guide compile its `axum::serve` example (no_run).
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
 tower = { version = "0.5", features = ["util"] }
-pollster = "1.0"
-anyhow = "1"
-sqlx = { version = "0.9", default-features = false }
+pollster.workspace = true
+anyhow.workspace = true
+sqlx.workspace = true
 validator = { version = "0.21", features = ["derive"] }
 # The book doctest harness (src/lib.rs) compiles the guide's examples, which
 # use these crates directly. The `tests/` use `jsonapi_core` too.
-jsonapi_core = { path = "../jsonapi_core", features = ["derive", "atomic-ops"] }
-jsonapi_http = { path = "../jsonapi_http", features = ["atomic-ops"] }
-jsonapi_openapi = { path = "../jsonapi_openapi", features = ["atomic-ops"] }
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net"] }
+jsonapi_core = { workspace = true, features = ["derive", "atomic-ops"] }
+jsonapi_http = { workspace = true, features = ["atomic-ops"] }
+jsonapi_openapi = { workspace = true, features = ["atomic-ops"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net"] }
 # The guide composes `RequestIdLayer` with tower-http's `SetRequestIdLayer`.
-tower-http = { version = "0.7", features = ["request-id"] }
-http = "1"
+tower-http = { workspace = true, features = ["request-id"] }
+http.workspace = true
 
 [lints]
 workspace = true
