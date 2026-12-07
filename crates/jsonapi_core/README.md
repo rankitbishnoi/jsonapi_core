@@ -14,11 +14,12 @@ release line.
 ## Install
 
 ```sh
-cargo add jsonapi_core serde serde_json
+cargo add jsonapi_core serde_json
 ```
 
-`#[derive(JsonApi)]` generates `serde` impls, so your crate depends on `serde` directly;
-the example below also uses `serde_json`. Requires Rust **1.94.1+** and the **2024 edition**.
+`serde_json` is only for the example below. With `jsonapi_core` 1.1.0 or earlier, also add
+`serde`: those versions' `#[derive(JsonApi)]` names `::serde` directly. Requires Rust
+**1.94.1+** and the **2024 edition**.
 
 ## Quick start
 

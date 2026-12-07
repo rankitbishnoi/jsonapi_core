@@ -23,10 +23,11 @@ implementation crates: the derives are re-exported by `jsonapi_core` and
 ## Getting started
 
 ```sh
-cargo add jsonapi_core serde serde_json
+cargo add jsonapi_core serde_json
 ```
 
-`#[derive(JsonApi)]` generates `serde` impls, so your crate depends on `serde` directly.
+`serde_json` is for parsing and printing documents. With `jsonapi_core` 1.1.0 or earlier,
+also add `serde`: those versions' `#[derive(JsonApi)]` names `::serde` directly.
 See the [`jsonapi_core` README](crates/jsonapi_core/README.md) for a quick example and its
 feature flags.
 

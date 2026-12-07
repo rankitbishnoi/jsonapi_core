@@ -18,8 +18,6 @@ jsonapi_core = { path = "../../crates/jsonapi_core", features = ["derive"] }
 jsonapi_axum = { path = "../../crates/jsonapi_axum" }
 axum = "0.8"
 http = "1"
-# `#[derive(JsonApi)]` expands to `::serde` paths.
-serde = "1"
 
 [dev-dependencies]
 jsonapi_axum = { path = "../../crates/jsonapi_axum", features = ["testing"] }

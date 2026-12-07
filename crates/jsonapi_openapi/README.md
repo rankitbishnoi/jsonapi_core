@@ -19,7 +19,7 @@ release line.
 [dependencies]
 jsonapi_openapi = "0.1"
 jsonapi_core = "1.1" # for #[derive(JsonApi)] and Relationship
-serde = "1"          # #[derive(JsonApi)] expands to ::serde paths
+serde = "1"          # only with jsonapi_core 1.1.0 or earlier, whose derive names ::serde
 serde_json = "1"     # to serialize the OpenAPI document
 ```
 
