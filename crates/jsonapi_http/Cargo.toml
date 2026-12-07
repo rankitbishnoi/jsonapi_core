@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Framework-agnostic HTTP integration layer for jsonapi_core: tower services, request parsing, and response building over the `http` crate types"
 documentation = "https://docs.rs/jsonapi_http"
 keywords = ["jsonapi", "json-api", "http", "tower", "web"]

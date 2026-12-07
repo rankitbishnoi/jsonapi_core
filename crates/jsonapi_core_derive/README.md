@@ -1,14 +1,20 @@
 # jsonapi_core_derive
 
-Procedural derive macro for the [`jsonapi_core`](https://crates.io/crates/jsonapi_core) crate.
+[![Crates.io](https://img.shields.io/crates/v/jsonapi_core_derive.svg)](https://crates.io/crates/jsonapi_core_derive)
+[![Documentation](https://docs.rs/jsonapi_core_derive/badge.svg)](https://docs.rs/jsonapi_core_derive)
+[![License](https://img.shields.io/crates/l/jsonapi_core_derive.svg)](#license)
 
-This crate exposes the `#[derive(JsonApi)]` and `#[derive(SortKey)]` macros. You almost certainly do
-not want to depend on it directly — instead, depend on `jsonapi_core` with the
-default `derive` feature enabled (which re-exports the macro):
+The `#[derive(JsonApi)]` and `#[derive(SortKey)]` macros behind
+[`jsonapi_core`](https://crates.io/crates/jsonapi_core). Don't depend on this crate
+directly: `jsonapi_core` re-exports both macros through its default `derive` feature.
+
+Part of the [jsonapi_core workspace](https://github.com/rankitbishnoi/jsonapi_core), core
+release line.
 
 ```toml
 [dependencies]
 jsonapi_core = "1.1"
+serde = "1" # the derive generates serde impls that name ::serde
 ```
 
 ```rust
@@ -23,10 +29,11 @@ struct Article {
 }
 ```
 
-See the [`jsonapi_core` documentation](https://docs.rs/jsonapi_core) and the
-[derive macro reference](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/derive-macro-reference.md)
-for the full list of attributes and behaviour, including the
-[`#[derive(SortKey)]` section](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/derive-macro-reference.md#derivesortkey).
+Struct attributes: `type`, `case`. Field attributes: `id`, `lid`, `relationship` (with an
+optional target `type`), `meta`, `links`, `rename`, `skip`. `#[derive(SortKey)]` takes
+`#[sort(case)]` on the enum and `#[sort(rename)]` / `#[sort(alias)]` on variants. See the
+[derive macro reference](https://rankitbishnoi.github.io/jsonapi_core/derive-macro-reference.html)
+and the [`jsonapi_core` API docs](https://docs.rs/jsonapi_core).
 
 ## License
 

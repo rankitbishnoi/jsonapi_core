@@ -3,9 +3,10 @@
 //! Tests live in `tests/` and exercise realistic JSON:API payloads as a
 //! downstream consumer would.
 //!
-//! The library target holds only the book doctest harness below: every
-//! chapter of the guide (`docs/*.md`) is included as a doc comment, so
-//! `cargo test -p acceptance --doc` compiles and runs each ` ```rust ` block.
+//! The library target holds only doctest harnesses: every chapter of the guide
+//! (`docs/*.md`), and the README of any crate that cannot compile its own, is
+//! included as a doc comment, so `cargo test -p acceptance --doc` compiles and
+//! runs each ` ```rust ` block.
 
 /// The guide's chapters, compiled as doctests. Each item carries one chapter.
 #[cfg(doctest)]
@@ -64,4 +65,12 @@ mod book {
     pub struct Relationships;
     #[doc = include_str!("../../../docs/sparse-fieldsets.md")]
     pub struct SparseFieldsets;
+}
+
+/// READMEs of crates that cannot compile their own: `jsonapi_core_derive` is a
+/// proc-macro crate, and its example needs `jsonapi_core`.
+#[cfg(doctest)]
+mod readmes {
+    #[doc = include_str!("../../jsonapi_core_derive/README.md")]
+    pub struct JsonapiCoreDerive;
 }

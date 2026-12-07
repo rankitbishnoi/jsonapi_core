@@ -5,11 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Derive macro for jsonapi_openapi"
 documentation = "https://docs.rs/jsonapi_openapi_derive"
 readme = "README.md"
 keywords = ["jsonapi", "json-api", "openapi", "utoipa", "proc-macro"]
-categories = ["encoding", "development-tools::procedural-macro-helpers"]
+categories = ["encoding", "web-programming"]
 
 [lib]
 proc-macro = true

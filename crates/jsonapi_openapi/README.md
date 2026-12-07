@@ -1,38 +1,60 @@
 # jsonapi_openapi
 
-Generate OpenAPI 3.1 schemas for [`jsonapi_core`](https://docs.rs/jsonapi_core)
-resources with [`utoipa`](https://docs.rs/utoipa). Add `#[derive(JsonApiSchema)]`
-next to `#[derive(JsonApi)]`; the derive reads the resource shape from the code
-`JsonApi` already generated. Wire names, the `type` string and relationship
-targets come from that code; `to_one` / `to_many` are declared by hand, and
-`Option` attributes are nullable in the schema although core omits `None` when
-serializing.
+[![Crates.io](https://img.shields.io/crates/v/jsonapi_openapi.svg)](https://crates.io/crates/jsonapi_openapi)
+[![Documentation](https://docs.rs/jsonapi_openapi/badge.svg)](https://docs.rs/jsonapi_openapi)
+[![CI](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml/badge.svg)](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.94.1-blue.svg)](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#msrv-policy)
+[![License](https://img.shields.io/crates/l/jsonapi_openapi.svg)](#license)
+
+OpenAPI 3.1 schemas for [`jsonapi_core`](https://crates.io/crates/jsonapi_core) resources,
+built on [`utoipa`](https://docs.rs/utoipa): add `#[derive(JsonApiSchema)]` next to
+`#[derive(JsonApi)]`.
+
+Part of the [jsonapi_core workspace](https://github.com/rankitbishnoi/jsonapi_core), OpenAPI
+release line.
 
 ## Install
 
 ```toml
 [dependencies]
 jsonapi_openapi = "0.1"
-# For #[derive(JsonApi)] and Relationship (the derive feature is on by default):
-jsonapi_core = "1.1"
-serde_json = "1"
+jsonapi_core = "1.1" # for #[derive(JsonApi)] and Relationship
+serde = "1"          # #[derive(JsonApi)] expands to ::serde paths
+serde_json = "1"     # to serialize the OpenAPI document
 ```
 
-The crate re-exports `utoipa` as `jsonapi_openapi::utoipa`, so building an
-`OpenApi` from resources whose attributes are standard types (strings, numbers,
-`Vec`, `serde_json::Value`, ...) needs no separate `utoipa` dependency. If you
-`#[derive(ToSchema)]` on your own attribute types (a nested struct or enum),
-also add `utoipa = "6"` (the same major): utoipa's derive expands to paths that
-start with `utoipa::`, which the re-export does not provide. You still need
-`jsonapi_core` (with the `derive` feature) for `#[derive(JsonApi)]` and
-`Relationship`, and `serde_json` for the serialization step in the example.
-Enable the `atomic-ops` feature for the Atomic Operations documents and media
-type.
+Requires Rust **1.94.1+**. `utoipa` is re-exported as `jsonapi_openapi::utoipa`; add
+`utoipa = "6"` yourself only if you `#[derive(ToSchema)]` on your own attribute types.
 
-## Example
+## Quick start
+
+```rust
+use jsonapi_core::JsonApi;
+use jsonapi_openapi::utoipa::openapi::{ComponentsBuilder, OpenApiBuilder};
+use jsonapi_openapi::{JsonApiSchema, SingleDocument, register};
+
+#[derive(Debug, Clone, JsonApi, JsonApiSchema)]
+#[jsonapi(type = "people")]
+struct Person {
+    #[jsonapi(id)]
+    id: String,
+    name: String,
+}
+
+// `register` adds the document schema and every schema it references.
+let components = register::<SingleDocument<Person>>(ComponentsBuilder::new()).build();
+let api = OpenApiBuilder::new().components(Some(components)).build();
+
+let json = serde_json::to_value(&api).unwrap();
+assert!(json["components"]["schemas"]["PersonDocument"].is_object());
+assert!(json["components"]["schemas"]["Person"].is_object());
+```
+
+## Describing an endpoint
 
 Every `#[jsonapi(relationship)]` field needs `#[jsonapi_schema(to_one)]` or
-`#[jsonapi_schema(to_many)]`.
+`#[jsonapi_schema(to_many)]`. Query parameters, responses and error documents come from
+helpers:
 
 ```rust
 use jsonapi_core::{JsonApi, Relationship};
@@ -101,114 +123,64 @@ assert!(json["paths"]["/articles"]["get"]["responses"]["200"]["content"]
     .is_object());
 ```
 
-**Use `register`, not `ComponentsBuilder::schema_from`.** In utoipa 6,
-`schema_from` inserts only the schema you pass and does not pull in the schemas
-it references, so the `$ref` targets (`Article`, `JsonApiResource`, ...) would
-be missing from the document. `register::<S>(builder)` inserts `S` plus every
-schema it references. `JsonApiError` comes in via `register::<ErrorDocument>`.
+Use `register`, not utoipa's `ComponentsBuilder::schema_from`: in utoipa 6, `schema_from`
+inserts only the schema you pass, so the `$ref` targets would be missing from the document.
 
-## Attribute types and names
+## What you get
 
-- An attribute type must implement `utoipa::ToSchema`.
-- `Option<T>`, `Field<T>` and `Option<Field<T>>` attributes are unwrapped to
-  `T` and accept `null`, so `Option<serde_json::Value>` works.
-- For a type with no utoipa schema (`Uuid`, chrono types), name a stand-in with
-  `#[jsonapi_schema(value_type = String)]` on the attribute field.
-- `#[jsonapi_schema(name = "AdminUser")]` on the struct sets the component
-  name. Use it when two resources share a Rust ident: `register` overwrites a
-  component of the same name.
-- An unknown `#[jsonapi(...)]` field key and a generic struct are compile
-  errors.
-- The derive needs `#[derive(JsonApi)]` on the same struct. With a
-  hand-written `ResourceObject` impl whose `wire_member` returns `None` for an
-  attribute or relationship field, the generated `schema()` panics.
+- `#[derive(JsonApiSchema)]`: `to_one` / `to_many` on relationships, `value_type = T` for
+  attribute types without a utoipa schema (`Uuid`, chrono types), `name = ".."` to rename the
+  component.
+- Documents: `SingleDocument<T>`, `CollectionDocument<T>`, `NullableDocument<T>`,
+  `ToOneDocument<T>`, `ToManyDocument<T>` and `ErrorDocument`, registered as `<T>Document`,
+  `<T>CollectionDocument`, and so on. Component names are public API.
+- `register`, `schema_ref`, `identifier_schema` and `relationship_schema`.
+- Request and response helpers for `application/vnd.api+json`: `json_api_content`,
+  `json_api_request_body`, `json_api_response`, `error_response`.
+- Query parameters in `params`: `include`, `fields`, `sort`, `filter`, `page_number`,
+  `page_offset`, `page_cursor`.
 
-## What is provided
+Serving the document from an axum app that uses `JsonApiLayer`? Mount `/openapi.json`
+outside the layer: it answers `406` to the `Accept: application/json` that Swagger UI and
+code generators send. There is no `utoipa-axum` integration in 0.1.
 
-- `#[derive(JsonApiSchema)]` with `#[jsonapi_schema(to_one | to_many)]` on
-  relationships, `#[jsonapi_schema(value_type = ..)]` on attributes and
-  `#[jsonapi_schema(name = "..")]` on the struct.
-- Documents: `SingleDocument<T>`, `CollectionDocument<T>`,
-  `NullableDocument<T>` (`data` may be `null`), `ToOneDocument<T>`,
-  `ToManyDocument<T>`, `ErrorDocument`, and with `atomic-ops`
-  `AtomicRequestDocument` and `AtomicResponseDocument`. The resource documents
-  need `T` to implement `ResourceType` (normally via `#[derive(JsonApi)]`).
-- `schema_ref::<S>()` for a `$ref` to a component, and `register::<S>()`.
-- `identifier_schema(target_type)` and `relationship_schema(target_type,
-  cardinality)` for resource identifiers and relationship objects; `None`
-  accepts any `type`.
-- Nullable values are `anyOf: [<schema>, {"type": "null"}]`.
-- Media helpers: `JSON_API_MEDIA_TYPE`, `json_api_content`, `json_api_response`,
-  `json_api_request_body`, `error_response` (also `register::<ErrorDocument>`),
-  and with `atomic-ops` `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response` (the response
-  is keyed by the atomic media type, which is what `AtomicJsonApiResponse`
-  sends).
-- Query parameters in `params`: `include`, `fields`, `sort`, `filter`,
-  `page_number`, `page_offset`, `page_cursor`. Page sizes have a `default` but
-  no `maximum`: the server clamps them to `1..=max` instead of rejecting them,
-  and the parameter description says so.
+## Feature flags
 
-Responses and request bodies are declared as `application/vnd.api+json`.
-
-## Component names
-
-| Schema | Component name |
-|--------|----------------|
-| Resource `Article` | `Article` (the Rust ident, or `#[jsonapi_schema(name = "..")]`) |
-| `SingleDocument<Article>` | `ArticleDocument` |
-| `CollectionDocument<Article>` | `ArticleCollectionDocument` |
-| `NullableDocument<Article>` | `ArticleNullableDocument` |
-| `ToOneDocument<Article>` | `ArticleToOneDocument` |
-| `ToManyDocument<Article>` | `ArticleToManyDocument` |
-| Shared resource schema | `JsonApiResource` |
-| `ErrorDocument` | `JsonApiErrorDocument` (references `JsonApiError`) |
-| `AtomicRequestDocument` (`atomic-ops`) | `JsonApiAtomicRequest` |
-| `AtomicResponseDocument` (`atomic-ops`) | `JsonApiAtomicResponse` |
-
-`JsonApiResource`, `JsonApiError` and `JsonApiErrorDocument` are reserved for
-the built-in components. `register` replaces a component of the same name
-without a warning, so a resource with one of these names collides with the
-built-in and only one of the two is kept; rename it with
-`#[jsonapi_schema(name = "..")]`. A raw ident is used without `r#`
-(`struct r#match` is `match`).
-
-## Decisions
-
-- Attributes are never marked `required`. Sparse fieldsets legally drop any
-  attribute from a response. `type` is always required, and `id` is required
-  when the id field is a `String` (not `Option<String>`).
-- The resource `type` is a single-value enum, `{"type":"string","enum":["articles"]}`,
-  because utoipa 6 has no `const` builder.
-- `additionalProperties` is not set to `false`.
-- `to_one` / `to_many` is mandatory on every relationship field. A missing,
-  duplicated or misplaced `#[jsonapi_schema(...)]` is a compile error.
-- A relationship to the untyped `jsonapi_core::Resource` produces a linkage
-  whose `type` is a plain string with no enum.
-- `jsonapi_openapi` depends on utoipa 6. While this crate is 0.x, a utoipa
-  major bump is a minor bump here (0.1 to 0.2); `jsonapi_core` has no utoipa
-  dependency.
-
-There is no `utoipa-axum` integration in 0.1; you assemble paths yourself.
+| Feature | Default | Adds |
+|---------|---------|------|
+| `atomic-ops` | no | `AtomicRequestDocument`, `AtomicResponseDocument`, `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response`. |
 
 ## Examples
 
-`examples/openapi_spec.rs` describes a small API (a paginated, sortable and
-filterable collection, a single resource, a create request body and error
-responses) and prints the OpenAPI document as JSON. With `atomic-ops` it also
-describes an Atomic Operations endpoint.
+[`openapi_spec`](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.0/jsonapi_openapi/examples/openapi_spec.rs)
+describes a paginated, sortable and filterable collection, a single resource, a create body
+and error responses, and prints the OpenAPI document. The
+[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/blob/openapi-v0.1.0/examples/backend/src/openapi.rs)
+serves one from axum. In a clone of the repository:
 
 ```sh
 cargo run -p jsonapi_openapi --example openapi_spec
 cargo run -p jsonapi_openapi --example openapi_spec --features atomic-ops
 ```
 
-## Serving the document
+## Documentation
 
-If you serve the spec from an axum app that uses `JsonApiLayer`, mount
-`/openapi.json` outside that layer. `JsonApiLayer` answers `406` to
-`Accept: application/json`, which Swagger UI and code generators send. See the
-[showcase backend](https://github.com/rankitbishnoi/jsonapi_core/blob/main/examples/backend/src/openapi.rs)
-for a complete example.
+- [API reference on docs.rs](https://docs.rs/jsonapi_openapi)
+- [OpenAPI generation](https://rankitbishnoi.github.io/jsonapi_core/openapi.html) in the
+  jsonapi_core Guide: every component name, nullable and required rules, and the design
+  decisions
+
+## Related crates
+
+- [`jsonapi_core`](https://crates.io/crates/jsonapi_core): the resources these schemas describe.
+- [`jsonapi_axum`](https://crates.io/crates/jsonapi_axum): serve those resources with axum.
+
+## Versioning
+
+`jsonapi_openapi` is on the OpenAPI release line (0.x, tags `openapi-v<version>`) with
+`jsonapi_openapi_derive`. It exposes utoipa 6, so a utoipa major is a minor bump here. See the
+[versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#versioning-policy)
+and the [changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
 
 ## License
 

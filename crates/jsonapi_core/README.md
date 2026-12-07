@@ -8,32 +8,19 @@
 
 A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for Rust.
 
-## Features
-
-- **Full type model** — `Document`, `Resource`, `Relationship`, `Link`, `ApiError`, and all JSON:API 1.1 types with custom serde implementations
-- **Derive macro** — `#[derive(JsonApi)]` maps Rust structs to JSON:API resource envelopes
-- **Fuzzy deserialization** — accepts camelCase, snake_case, kebab-case, and PascalCase variants of field names
-- **Registry** — typed lookups from `included` arrays via `Relationship<T>` references
-- **Recursive resolver** — kitsu-core-style flattened output with cycle detection
-- **Query builder** — JSON:API-aware query strings with bracket encoding and RFC 3986 percent-encoding
-- **Query parsing** — server-side parsing of `sort`/`include`/`fields`/`page`/`filter` into a typed `Query`
-- **Typed sort keys** — `SortKey`, `SortDir`, `#[derive(SortKey)]`
-- **Cursor pagination** — the JSON:API cursor-pagination profile (`CursorPage`, `CursorLinks`)
-- **Response builder** — fluent `DocumentBuilder` for assembling compound documents, plus error/meta-only constructors
-- **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
-- **Sparse fieldsets** — typed and dynamic filtering paths
-- **Include path validation** — relationship graph walking with static type metadata
-- **Atomic Operations extension** — feature-gated `atomic` module implementing the JSON:API v1.1 Atomic Operations extension (add/update/remove, lid cross-refs)
+Part of the [jsonapi_core workspace](https://github.com/rankitbishnoi/jsonapi_core), core
+release line.
 
 ## Install
 
 ```sh
-cargo add jsonapi_core
+cargo add jsonapi_core serde serde_json
 ```
 
-Requires Rust **1.94.1+** and the **2024 edition**.
+`#[derive(JsonApi)]` generates `serde` impls, so your crate depends on `serde` directly;
+the example below also uses `serde_json`. Requires Rust **1.94.1+** and the **2024 edition**.
 
-## Quick Example
+## Quick start
 
 ```rust
 use jsonapi_core::{Document, JsonApi, Relationship, Resource};
@@ -56,76 +43,73 @@ struct Person {
     name: String,
 }
 
-// Deserialize a JSON:API response
-let json = r#"{
-    "data": {
-        "type": "articles", "id": "1",
-        "attributes": {"title": "Hello JSON:API"},
-        "relationships": {
-            "author": {"data": {"type": "people", "id": "9"}}
-        }
-    },
-    "included": [{
-        "type": "people", "id": "9",
-        "attributes": {"name": "Dan Gebhardt"}
-    }]
-}"#;
-
-// Use Document<Resource> to handle mixed types in `included`
+let json = r#"{"data": {"type": "articles", "id": "1", "attributes": {"title": "Hello"},
+  "relationships": {"author": {"data": {"type": "people", "id": "9"}}}},
+  "included": [{"type": "people", "id": "9", "attributes": {"name": "Dan"}}]}"#;
 let doc: Document<Resource> = serde_json::from_str(json).unwrap();
-let registry = doc.registry().unwrap();
-
-// Typed lookup — deserializes the stored Value into a Person
-let author: Person = registry.get_by_id("people", "9").unwrap();
-assert_eq!(author.name, "Dan Gebhardt");
+let author: Person = doc.registry().unwrap().get_by_id("people", "9").unwrap();
+assert_eq!(author.name, "Dan");
 ```
 
-## Feature Flags
+## What you get
 
-| Feature | Default | Description |
-|---------|---------|-------------|
-| `derive` | yes | Re-exports `#[derive(JsonApi)]` and `#[derive(SortKey)]` from `jsonapi_core_derive` |
-| `atomic-ops` | off | Atomic Operations extension types (`atomic` module) |
+- **Full type model**: `Document`, `Resource`, `Relationship`, `Link`, `ApiError` and every
+  JSON:API 1.1 type, with spec-checking serde implementations.
+- **Derive macros**: `#[derive(JsonApi)]` maps structs to resource objects;
+  `#[derive(SortKey)]` gives typed sort keys. Deserialization accepts camelCase, snake_case,
+  kebab-case and PascalCase member names.
+- **Registry and resolver**: typed lookups into `included`, and a flattened resolver with
+  cycle detection.
+- **Queries**: a builder for JSON:API query strings and a parser for
+  `sort`/`include`/`fields`/`page`/`filter` into a typed `Query`.
+- **Responses**: `DocumentBuilder`, sparse fieldsets, include-path validation, offset,
+  page-number and cursor pagination links.
+- **Content negotiation**: `ext`/`profile` media types, `Content-Type` checks and `Accept`
+  negotiation.
+- **Atomic Operations** extension behind the `atomic-ops` feature.
 
-See the [feature flags chapter](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/feature-flags.md) of the guide for details.
+## Feature flags
+
+| Feature | Default | Adds |
+|---------|---------|------|
+| `derive` | yes | `#[derive(JsonApi)]` and `#[derive(SortKey)]`, re-exported from `jsonapi_core_derive` |
+| `atomic-ops` | no | The Atomic Operations extension types (`atomic` module) |
 
 ## Examples
 
-Runnable examples ship with the crate:
+Runnable [examples](https://github.com/rankitbishnoi/jsonapi_core/tree/v1.1.0/jsonapi_core/examples)
+ship with the crate. In a clone of the repository:
 
 ```sh
-cargo run --example basic_serialize       -p jsonapi_core
-cargo run --example basic_deserialize     -p jsonapi_core
-cargo run --example dynamic_resource      -p jsonapi_core
-cargo run --example query_builder         -p jsonapi_core
-cargo run --example content_negotiation   -p jsonapi_core
-cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
+cargo run -p jsonapi_core --example basic_serialize
+cargo run -p jsonapi_core --example basic_deserialize
+cargo run -p jsonapi_core --example dynamic_resource
+cargo run -p jsonapi_core --example query_builder
+cargo run -p jsonapi_core --example content_negotiation
+cargo run -p jsonapi_core --example atomic_operations --features atomic-ops
 ```
-
-## Related crates
-
-`jsonapi_core` is transport-agnostic. Companion crates build on it:
-
-- **[`jsonapi_axum`](https://docs.rs/jsonapi_axum)** — [axum](https://docs.rs/axum)
-  extractors, responders, and content-negotiation middleware. Start here for an axum service.
-- **[`jsonapi_http`](https://docs.rs/jsonapi_http)** — the framework-agnostic layer the
-  adapters are built on (request parsing, response building, tower layers).
-- **[`jsonapi_openapi`](https://docs.rs/jsonapi_openapi)** — OpenAPI 3.1 schemas for your
-  resources with `utoipa`.
 
 ## Documentation
 
-- **[The jsonapi_core Guide](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/SUMMARY.md)** — chapter-by-chapter walkthrough.
-- **[API docs on docs.rs](https://docs.rs/jsonapi_core)** — type-level reference for every public item.
+- [API reference on docs.rs](https://docs.rs/jsonapi_core)
+- [The jsonapi_core Guide](https://rankitbishnoi.github.io/jsonapi_core/): documents,
+  resources, relationships, queries, pagination, responses, content negotiation and more.
+
+## Related crates
+
+- [`jsonapi_axum`](https://crates.io/crates/jsonapi_axum): axum extractors, responders and
+  middleware. Start here for an axum service.
+- [`jsonapi_http`](https://crates.io/crates/jsonapi_http): the framework-agnostic HTTP layer
+  the adapters are built on.
+- [`jsonapi_openapi`](https://crates.io/crates/jsonapi_openapi): OpenAPI 3.1 schemas for your
+  resources, on `utoipa`.
 
 ## Versioning
 
-`jsonapi_core` follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
-What counts as public API, the MSRV policy, and how the core, HTTP and OpenAPI release
-lines relate are described in the
-[versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#versioning-policy).
-Changes are recorded in the
-[changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
+`jsonapi_core` is on the core release line (1.x, tags `v<version>`) and follows SemVer. What
+counts as public API and the MSRV policy are in the
+[versioning policy](https://github.com/rankitbishnoi/jsonapi_core/blob/main/README.md#versioning-policy);
+changes are in the [changelog](https://github.com/rankitbishnoi/jsonapi_core/blob/main/CHANGELOG.md).
 
 ## License
 

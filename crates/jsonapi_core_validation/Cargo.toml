@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Shared member-name validation for jsonapi_core (implementation detail)"
 documentation = "https://docs.rs/jsonapi_core_validation"
 readme = "README.md"

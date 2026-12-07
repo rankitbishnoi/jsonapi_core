@@ -113,3 +113,8 @@ pub use jsonapi_core::{
 
 /// The full [`jsonapi_core`] crate, for any type not re-exported above.
 pub use jsonapi_core;
+
+// Compiles the crate README's Rust blocks.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
