@@ -25,9 +25,32 @@ version, and older headings refer to that shared version.
 
 ## [Unreleased]
 
+### Changed
+
+- `jsonapi_core_derive`: the derive macros are built on `syn` 3. Generated code
+  and the attribute set are unchanged.
+
 ## [http-Unreleased]
 
+### Changed
+
+- **`jsonapi_axum` feature `validator` now targets validator 0.21.**
+  `JsonApiValidated<T>` and `from_validation_errors` take validator 0.21 types,
+  so code deriving `Validate` with validator 0.20 no longer compiles against
+  them. This needs a minor release of the HTTP line.
+
+### Upgrading from http 0.5
+
+- Bump your `validator` dependency to `0.21` if you use the `validator`
+  feature. Types that derive `Validate` from validator 0.20 do not satisfy
+  `JsonApiValidated<T>`.
+
 ## [openapi-Unreleased]
+
+### Changed
+
+- `jsonapi_openapi_derive`: the derive macro is built on `syn` 3. Generated
+  schemas are unchanged.
 
 ## [1.1.0] — 2026-12-06
 
