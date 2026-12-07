@@ -22,6 +22,22 @@ use jsonapi_http::{
 
 use crate::error::JsonApiError;
 
+/// Buffer the request body, mapping axum's rejection to a JSON:API error.
+///
+/// Mirrors axum's own status for the rejection rather than hardcoding 400: a
+/// `DefaultBodyLimit` length-limit rejection reports 413 (Payload Too Large),
+/// while other read failures stay 400. Reading `.status()` keeps future
+/// rejection variants correctly mapped. Every body extractor goes through
+/// here so they all answer the same way.
+pub(crate) async fn buffer_body<S: Send + Sync>(
+    req: Request,
+    state: &S,
+) -> Result<Bytes, JsonApiError> {
+    Bytes::from_request(req, state).await.map_err(|rejection| {
+        JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
+    })
+}
+
 /// Reject unknown, misused or invalid query parameter names (see
 /// [`check_query_param_names`]), unless an enforcing guard
 /// layer or an earlier extractor already checked this exact query string (a
@@ -187,13 +203,7 @@ where
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
     check_names(req.uri(), req.extensions())?;
 
-    let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
-        // Mirror axum's own status for the rejection rather than hardcoding
-        // 400: a `DefaultBodyLimit` length-limit rejection reports 413
-        // (Payload Too Large), while other read failures stay 400. Reading
-        // `.status()` keeps future rejection variants correctly mapped.
-        JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
-    })?;
+    let bytes = buffer_body(req, state).await?;
 
     let document = deserialize_body::<T>(&bytes).map_err(JsonApiError::from)?;
     Ok((document, bytes))

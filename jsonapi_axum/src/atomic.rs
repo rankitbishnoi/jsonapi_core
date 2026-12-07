@@ -8,7 +8,6 @@
 use axum::body::Body;
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
 use http::{HeaderValue, StatusCode, header};
 
 use jsonapi_core::atomic::AtomicRequest;
@@ -19,7 +18,7 @@ use jsonapi_http::{
 };
 
 use crate::error::JsonApiError;
-use crate::extract::check_names;
+use crate::extract::{buffer_body, check_names};
 
 /// Atomic Operations request-body extractor. Requires the atomic `Content-Type`
 /// (`application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"`, `profile`
@@ -103,9 +102,7 @@ where
         }
         check_names(req.uri(), req.extensions())?;
 
-        let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
-            JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
-        })?;
+        let bytes = buffer_body(req, state).await?;
 
         let request = deserialize_atomic_body_with_limit(&bytes, MAX_OPERATIONS)
             .map_err(JsonApiError::from)?;

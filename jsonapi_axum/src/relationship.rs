@@ -21,7 +21,6 @@
 use axum::body::Body;
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
 use http::{StatusCode, header};
 use serde::Serialize;
 
@@ -33,7 +32,7 @@ use jsonapi_http::{
 };
 
 use crate::error::JsonApiError;
-use crate::extract::check_names;
+use crate::extract::{buffer_body, check_names};
 
 /// Build a `400 Bad Request` JSON:API error for a malformed relationship body,
 /// with `source.pointer` `/data`.
@@ -56,9 +55,7 @@ where
     check_content_type(req.headers()).map_err(|err| JsonApiError::from_core(&err))?;
     check_names(req.uri(), req.extensions())?;
 
-    let bytes = Bytes::from_request(req, state).await.map_err(|rejection| {
-        JsonApiError::from_status(rejection.status(), Some(rejection.body_text()))
-    })?;
+    let bytes = buffer_body(req, state).await?;
 
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|err| bad_linkage(err.to_string()))?;
@@ -293,6 +290,23 @@ mod tests {
             let response = app.oneshot(post_body("/r", body)).await.unwrap();
             let (status, _) = status_and_json(response).await;
             assert_eq!(status, StatusCode::OK);
+        });
+    }
+
+    #[test]
+    fn to_one_maps_body_limit_to_413() {
+        pollster::block_on(async {
+            async fn handler(_: JsonApiToOne) -> StatusCode {
+                StatusCode::OK
+            }
+            let app = Router::new()
+                .route("/r", post(handler))
+                .layer(axum::extract::DefaultBodyLimit::max(8));
+            let body = json!({"data": {"type": "people", "id": "9"}});
+            let response = app.oneshot(post_body("/r", body)).await.unwrap();
+            let (status, json) = status_and_json(response).await;
+            assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+            assert_eq!(json["errors"][0]["status"], "413");
         });
     }
 
