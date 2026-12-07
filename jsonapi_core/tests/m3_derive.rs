@@ -1,3 +1,4 @@
+//! Integration tests for `#[derive(JsonApi)]`: attributes, relationships, case conversion and round trips.
 #![cfg(feature = "derive")]
 // Some fixtures intentionally use camelCase field names to exercise the
 // `#[jsonapi(case = "camelCase")]` conversion path. Allow non-snake-case at

@@ -1,3 +1,4 @@
+//! Integration tests for sparse fieldsets: `FieldsetConfig`, `SparseSerializer` and `sparse_filter`.
 #![cfg(feature = "derive")]
 
 use jsonapi_core::model::{RelationshipData, ResourceIdentifier, ResourceObject};

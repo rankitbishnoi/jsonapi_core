@@ -1,3 +1,4 @@
+//! Integration tests for the Atomic Operations extension (`atomic-ops` feature).
 #![cfg(feature = "atomic-ops")]
 
 use jsonapi_core::{

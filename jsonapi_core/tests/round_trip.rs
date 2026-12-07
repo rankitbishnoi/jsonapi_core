@@ -1,3 +1,4 @@
+//! Round-trip tests over JSON:API spec example documents.
 use jsonapi_core::{
     Document, Identity, PrimaryData, Registry, Relationship, RelationshipData, Resource,
     ResourceIdentifier, ResourceObject,

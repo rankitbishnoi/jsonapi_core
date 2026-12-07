@@ -1,5 +1,5 @@
-#![cfg(feature = "atomic-ops")]
 //! `JsonApiAtomic` extractor and `JsonApiError::at_operation`.
+#![cfg(feature = "atomic-ops")]
 
 use axum::Router;
 use axum::body::{Body, to_bytes};

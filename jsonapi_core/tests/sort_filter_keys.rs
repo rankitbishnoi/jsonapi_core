@@ -1,3 +1,4 @@
+//! Integration tests for typed sort keys and filter keys on a parsed `Query`.
 use jsonapi_core::{Error, Query, SortDir, SortKey};
 
 #[derive(Debug, PartialEq)]

@@ -1,3 +1,4 @@
+//! trybuild compile-fail tests for the `jsonapi_core` derive macros.
 #![cfg(feature = "derive")]
 
 #[test]

@@ -1,5 +1,3 @@
-#![deny(missing_docs)]
-#![deny(rustdoc::broken_intra_doc_links)]
 //! Derive macro implementation for [`jsonapi_core`](https://docs.rs/jsonapi_core).
 //!
 //! This crate exposes the `#[derive(JsonApi)]` and `#[derive(SortKey)]` macros.

@@ -1,3 +1,4 @@
+//! Tests for the OpenAPI query-parameter helpers in `jsonapi_openapi::params`.
 use jsonapi_openapi::params;
 use serde_json::{Value, json};
 

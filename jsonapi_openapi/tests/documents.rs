@@ -1,3 +1,4 @@
+//! Tests for the OpenAPI document wrappers and request/response helpers.
 use jsonapi_core::ApiError;
 use jsonapi_core::{ErrorLinks, ErrorSource, Link};
 use jsonapi_openapi::{
