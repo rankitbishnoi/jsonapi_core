@@ -147,7 +147,7 @@ relationship field.
 
 You're then responsible for producing the correct JSON:API envelope from your
 `Serialize` / `Deserialize` impls. Look at `Resource`'s impl in
-`jsonapi_core/src/model/resource.rs` for a worked example.
+`crates/jsonapi_core/src/model/resource.rs` for a worked example.
 
 ## `#[derive(SortKey)]`
 

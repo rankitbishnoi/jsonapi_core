@@ -1,14 +1,5 @@
 [workspace]
-members = [
-    "jsonapi_core",
-    "jsonapi_core_derive",
-    "jsonapi_core_validation",
-    "jsonapi_http",
-    "jsonapi_axum",
-    "jsonapi_openapi",
-    "jsonapi_openapi_derive",
-    "acceptance",
-]
+members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
@@ -29,13 +20,13 @@ repository = "https://github.com/rankitbishnoi/jsonapi_core"
 # `tower`, `axum` and `validator` are used with default features both on and
 # off, so they stay declared in each member.
 [workspace.dependencies]
-jsonapi_core = { path = "jsonapi_core", version = "1.1", default-features = false }
-jsonapi_core_derive = { path = "jsonapi_core_derive", version = "=1.1.0" }
-jsonapi_core_validation = { path = "jsonapi_core_validation", version = "=1.1.0" }
-jsonapi_http = { path = "jsonapi_http", version = "0.5" }
-jsonapi_axum = { path = "jsonapi_axum", version = "0.5" }
-jsonapi_openapi = { path = "jsonapi_openapi", version = "0.1" }
-jsonapi_openapi_derive = { path = "jsonapi_openapi_derive", version = "=0.1.0" }
+jsonapi_core = { path = "crates/jsonapi_core", version = "1.1", default-features = false }
+jsonapi_core_derive = { path = "crates/jsonapi_core_derive", version = "=1.1.0" }
+jsonapi_core_validation = { path = "crates/jsonapi_core_validation", version = "=1.1.0" }
+jsonapi_http = { path = "crates/jsonapi_http", version = "0.5" }
+jsonapi_axum = { path = "crates/jsonapi_axum", version = "0.5" }
+jsonapi_openapi = { path = "crates/jsonapi_openapi", version = "0.1" }
+jsonapi_openapi_derive = { path = "crates/jsonapi_openapi_derive", version = "=0.1.0" }
 
 anyhow = "1"
 bytes = "1"

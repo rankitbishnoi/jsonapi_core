@@ -10,58 +10,58 @@
 /// The guide's chapters, compiled as doctests. Each item carries one chapter.
 #[cfg(doctest)]
 mod book {
-    #[doc = include_str!("../../docs/atomic-operations.md")]
+    #[doc = include_str!("../../../docs/atomic-operations.md")]
     pub struct AtomicOperations;
-    #[doc = include_str!("../../docs/axum-error-handling.md")]
+    #[doc = include_str!("../../../docs/axum-error-handling.md")]
     pub struct AxumErrorHandling;
-    #[doc = include_str!("../../docs/axum-extractors-responders.md")]
+    #[doc = include_str!("../../../docs/axum-extractors-responders.md")]
     pub struct AxumExtractorsResponders;
-    #[doc = include_str!("../../docs/axum-includes-pagination.md")]
+    #[doc = include_str!("../../../docs/axum-includes-pagination.md")]
     pub struct AxumIncludesPagination;
-    #[doc = include_str!("../../docs/axum-testing.md")]
+    #[doc = include_str!("../../../docs/axum-testing.md")]
     pub struct AxumTesting;
-    #[doc = include_str!("../../docs/building-responses.md")]
+    #[doc = include_str!("../../../docs/building-responses.md")]
     pub struct BuildingResponses;
-    #[doc = include_str!("../../docs/content-negotiation.md")]
+    #[doc = include_str!("../../../docs/content-negotiation.md")]
     pub struct ContentNegotiation;
-    #[doc = include_str!("../../docs/cookbook.md")]
+    #[doc = include_str!("../../../docs/cookbook.md")]
     pub struct Cookbook;
-    #[doc = include_str!("../../docs/defining-resources.md")]
+    #[doc = include_str!("../../../docs/defining-resources.md")]
     pub struct DefiningResources;
-    #[doc = include_str!("../../docs/derive-macro-reference.md")]
+    #[doc = include_str!("../../../docs/derive-macro-reference.md")]
     pub struct DeriveMacroReference;
-    #[doc = include_str!("../../docs/documents-and-resources.md")]
+    #[doc = include_str!("../../../docs/documents-and-resources.md")]
     pub struct DocumentsAndResources;
-    #[doc = include_str!("../../docs/error-handling.md")]
+    #[doc = include_str!("../../../docs/error-handling.md")]
     pub struct ErrorHandling;
-    #[doc = include_str!("../../docs/feature-flags.md")]
+    #[doc = include_str!("../../../docs/feature-flags.md")]
     pub struct FeatureFlags;
-    #[doc = include_str!("../../docs/getting-started.md")]
+    #[doc = include_str!("../../../docs/getting-started.md")]
     pub struct GettingStarted;
-    #[doc = include_str!("../../docs/http-servers.md")]
+    #[doc = include_str!("../../../docs/http-servers.md")]
     pub struct HttpServers;
-    #[doc = include_str!("../../docs/include-validation.md")]
+    #[doc = include_str!("../../../docs/include-validation.md")]
     pub struct IncludeValidation;
-    #[doc = include_str!("../../docs/installation.md")]
+    #[doc = include_str!("../../../docs/installation.md")]
     pub struct Installation;
-    #[doc = include_str!("../../docs/introduction.md")]
+    #[doc = include_str!("../../../docs/introduction.md")]
     pub struct Introduction;
-    #[doc = include_str!("../../docs/laravel-rust.md")]
+    #[doc = include_str!("../../../docs/laravel-rust.md")]
     pub struct LaravelRust;
-    #[doc = include_str!("../../docs/member-name-validation.md")]
+    #[doc = include_str!("../../../docs/member-name-validation.md")]
     pub struct MemberNameValidation;
-    #[doc = include_str!("../../docs/openapi.md")]
+    #[doc = include_str!("../../../docs/openapi.md")]
     pub struct Openapi;
-    #[doc = include_str!("../../docs/pagination.md")]
+    #[doc = include_str!("../../../docs/pagination.md")]
     pub struct Pagination;
-    #[doc = include_str!("../../docs/query-builder.md")]
+    #[doc = include_str!("../../../docs/query-builder.md")]
     pub struct QueryBuilder;
-    #[doc = include_str!("../../docs/query-parsing.md")]
+    #[doc = include_str!("../../../docs/query-parsing.md")]
     pub struct QueryParsing;
-    #[doc = include_str!("../../docs/registry-and-resolver.md")]
+    #[doc = include_str!("../../../docs/registry-and-resolver.md")]
     pub struct RegistryAndResolver;
-    #[doc = include_str!("../../docs/relationships.md")]
+    #[doc = include_str!("../../../docs/relationships.md")]
     pub struct Relationships;
-    #[doc = include_str!("../../docs/sparse-fieldsets.md")]
+    #[doc = include_str!("../../../docs/sparse-fieldsets.md")]
     pub struct SparseFieldsets;
 }
