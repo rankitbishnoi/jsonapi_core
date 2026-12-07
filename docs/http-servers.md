@@ -22,10 +22,10 @@ Rust](./laravel-rust.md) for what that takes.
 
 ```toml
 [dependencies]
-jsonapi_axum = "0.5"
+jsonapi_axum = "0.6"
 # Deriving JsonApi on your resource types needs a direct jsonapi_core dependency:
 # the derive macro expands to `::jsonapi_core` paths.
-jsonapi_core = "1.1"
+jsonapi_core = "1.2"
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 ```

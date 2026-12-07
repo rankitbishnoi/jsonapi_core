@@ -124,10 +124,11 @@ jobs:
       # per-crate `cargo package` would try to resolve those siblings from the
       # registry. `--workspace` packages them together and resolves siblings locally; the
       # ordered `cargo publish` below does the real build-verify at publish time,
-      # once each crate's dependencies are on the index. `acceptance` is
-      # `publish = false` and is skipped automatically.
+      # once each crate's dependencies are on the index. `acceptance` and
+      # `consumer_check` are `publish = false` test crates; `cargo package` does
+      # not skip them, so they are excluded here.
       - name: Verify all crates package cleanly
-        run: cargo package --workspace --no-verify --exclude acceptance
+        run: cargo package --workspace --no-verify --exclude acceptance --exclude consumer_check
 
   msrv:
     name: msrv (1.94.1)

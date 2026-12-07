@@ -20,8 +20,8 @@ built on this crate.
 
 ```toml
 [dependencies]
-jsonapi_http = "0.5"
-jsonapi_core = "1.1"
+jsonapi_http = "0.6"
+jsonapi_core = "1.2"
 http = "1"
 bytes = "1"
 serde = "1"
@@ -87,7 +87,7 @@ any size limit before calling `deserialize_body`.
 
 ## Examples
 
-[`tower_service`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_http/examples/tower_service.rs)
+[`tower_service`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.6.0/crates/jsonapi_http/examples/tower_service.rs)
 serves `/articles` from a plain `tower::Service` wrapped in `JsonApiLayer` and
 `IncludeLimitLayer`, and prints its `200`, `201`, `400`, `406`, `415` and `422` responses.
 In a clone of the repository:

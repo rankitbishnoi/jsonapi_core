@@ -25,6 +25,12 @@ version, and older headings refer to that shared version.
 
 ## [Unreleased]
 
+## [http-Unreleased]
+
+## [openapi-Unreleased]
+
+## [1.2.0] — 2026-12-07
+
 ### Changed
 
 - `jsonapi_core`: the crate has its own README, so its crates.io page covers
@@ -48,14 +54,23 @@ version, and older headings refer to that shared version.
   `serde_json` calls already did. Crates that already depend on `serde`
   are unaffected.
 
-## [http-Unreleased]
+### Security
+
+- `jsonapi_core` requires `serde_json` 1.0.157 or later, which fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650)
+  (a stack overflow when parsing a `Value` from untrusted input) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
+  Request bodies are parsed through `serde_json::Value`, so the
+  requirement keeps a downstream lockfile off the vulnerable versions.
+
+## [http-0.6.0] — 2026-12-07
 
 ### Changed
 
 - **`jsonapi_axum` feature `validator` now targets validator 0.21.**
   `JsonApiValidated<T>` and `from_validation_errors` take validator 0.21 types,
   so code deriving `Validate` with validator 0.20 no longer compiles against
-  them. This needs a minor release of the HTTP line.
+  them, which is why this is a minor release of the HTTP line.
 - `jsonapi_http`, `jsonapi_axum`: the sources moved from the repository root
   to `crates/<crate>/`. No API or behaviour change.
 - Docs: the `jsonapi_http` and `jsonapi_axum` READMEs are shorter, list every
@@ -68,7 +83,16 @@ version, and older headings refer to that shared version.
   feature. Types that derive `Validate` from validator 0.20 do not satisfy
   `JsonApiValidated<T>`.
 
-## [openapi-Unreleased]
+### Security
+
+- `jsonapi_http` and `jsonapi_axum` require `serde_json` 1.0.157 or later, which fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650)
+  (a stack overflow when parsing a `Value` from untrusted input) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
+  Request bodies are parsed through `serde_json::Value`, so the
+  requirement keeps a downstream lockfile off the vulnerable versions.
+
+## [openapi-0.1.1] — 2026-12-07
 
 ### Changed
 
@@ -78,6 +102,13 @@ version, and older headings refer to that shared version.
   need and opens with a short quick start.
 - `jsonapi_openapi_derive`: the derive macro is built on `syn` 3. Generated
   schemas are unchanged.
+
+### Security
+
+- `jsonapi_openapi` requires `serde_json` 1.0.157 or later, like `jsonapi_core`.
+  That version fixes
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) and
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
 
 ## [1.1.0] — 2026-12-06
 
@@ -1207,9 +1238,12 @@ Initial release.
 - `Error` enum with structured variants for registry, member-name, media-type,
   document-structure, and include-path failures.
 
-[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.1.0...HEAD
-[http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.5.0...HEAD
-[openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/openapi-v0.1.0...HEAD
+[Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.2.0...HEAD
+[http-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.6.0...HEAD
+[openapi-Unreleased]: https://github.com/rankitbishnoi/jsonapi_core/compare/openapi-v0.1.1...HEAD
+[1.2.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.1.0...v1.2.0
+[http-0.6.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.5.0...http-v0.6.0
+[openapi-0.1.1]: https://github.com/rankitbishnoi/jsonapi_core/compare/openapi-v0.1.0...openapi-v0.1.1
 [1.1.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/v1.0.0...v1.1.0
 [http-0.5.0]: https://github.com/rankitbishnoi/jsonapi_core/compare/http-v0.4.0...http-v0.5.0
 [openapi-0.1.0]: https://github.com/rankitbishnoi/jsonapi_core/tree/openapi-v0.1.0

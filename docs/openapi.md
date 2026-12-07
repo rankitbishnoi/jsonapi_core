@@ -9,7 +9,7 @@ has no utoipa dependency, and a utoipa major bump only bumps `jsonapi_openapi`
 [dependencies]
 jsonapi_openapi = "0.1"
 # For #[derive(JsonApi)] and Relationship (the derive feature is on by default):
-jsonapi_core = "1.1"
+jsonapi_core = "1.2"
 serde_json = "1"
 ```
 

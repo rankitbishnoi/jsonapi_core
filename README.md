@@ -132,8 +132,8 @@ The workspace publishes three independently versioned release lines:
   `jsonapi_core = "1.1"`, so that version must be on crates.io before the first
   OpenAPI release.
 
-Pin only the crates you depend on directly (e.g. `jsonapi_core = "1.1"` for the
-type model, `jsonapi_axum = "0.5"` for an axum service, `jsonapi_openapi = "0.1"`
+Pin only the crates you depend on directly (e.g. `jsonapi_core = "1.2"` for the
+type model, `jsonapi_axum = "0.6"` for an axum service, `jsonapi_openapi = "0.1"`
 for OpenAPI schemas); `jsonapi_core_derive` is re-exported via the `derive`
 feature, `jsonapi_openapi_derive` is re-exported by `jsonapi_openapi`, and
 `jsonapi_core_validation` is an internal detail.

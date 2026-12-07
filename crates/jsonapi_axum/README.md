@@ -19,8 +19,8 @@ release line. It is a thin binding: the JSON:API logic lives in the framework-ag
 
 ```toml
 [dependencies]
-jsonapi_axum = "0.5"
-jsonapi_core = "1.1" # #[derive(JsonApi)] expands to ::jsonapi_core paths
+jsonapi_axum = "0.6"
+jsonapi_core = "1.2" # #[derive(JsonApi)] expands to ::jsonapi_core paths
 serde = "1"          # only with jsonapi_core 1.1.0 or earlier, whose derive names ::serde
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
@@ -126,8 +126,8 @@ cargo run -p jsonapi_axum --example crud_server        # list / get / create / u
 cargo run -p jsonapi_axum --example compound_document  # ?include= with an IncludeResolver
 ```
 
-Sources: [`crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_axum/examples/crud_server.rs),
-[`compound_document.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_axum/examples/compound_document.rs).
+Sources: [`crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.6.0/crates/jsonapi_axum/examples/crud_server.rs),
+[`compound_document.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.6.0/crates/jsonapi_axum/examples/compound_document.rs).
 
 ## Documentation
 

@@ -97,7 +97,7 @@ the unmaintained `paste`, which only the frontend reaches through leptos) and
 in `examples/laravel`.
 
 The release workflow also runs `cargo package --workspace --no-verify
---exclude acceptance` and `cargo semver-checks` against the last
+--exclude acceptance --exclude consumer_check` and `cargo semver-checks` against the last
 published version of the line being released (skipped for `openapi-v0.1.0`,
 which has no published baseline). Run it when you change public API:
 
