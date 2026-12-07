@@ -137,6 +137,10 @@ The workspace has three release lines, each released under its own tag:
   versioned in their own `Cargo.toml` files and tagged `openapi-v<version>`.
   `jsonapi_openapi` pins the derive crate to an exact version.
 
+The root `README.md` is the repository landing page; each crate's own
+`README.md` is its crates.io page. Use absolute links in crate READMEs, and pin
+links into a crate directory to a release tag.
+
 See the [versioning policy](README.md#versioning-policy) for what counts as
 public API and the MSRV policy. Add a `CHANGELOG.md` entry for any
 user-visible change, under `[Unreleased]` for the core line,

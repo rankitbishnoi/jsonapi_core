@@ -1,85 +1,33 @@
 # <h1><img src="https://raw.githubusercontent.com/rankitbishnoi/jsonapi_core/main/assets/logo.png" alt="Project Logo" width="40" align="absmiddle" /> jsonapi_core </h1>
 
-[![Crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core)
-[![Documentation](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core)
 [![CI](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml/badge.svg)](https://github.com/rankitbishnoi/jsonapi_core/actions/workflows/ci.yml)
-[![MSRV](https://img.shields.io/badge/MSRV-1.94.1-blue.svg)](https://github.com/rankitbishnoi/jsonapi_core)
-[![License](https://img.shields.io/crates/l/jsonapi_core.svg)](#license)
+[![MSRV](https://img.shields.io/badge/MSRV-1.94.1-blue.svg)](#msrv-policy)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-A typed [JSON:API v1.1](https://jsonapi.org/format/) serialization library for Rust.
+Typed [JSON:API v1.1](https://jsonapi.org/format/) for Rust: a serialization library,
+HTTP and axum integration, and OpenAPI generation.
 
-## Features
+## Crates
 
-- **Full type model** — `Document`, `Resource`, `Relationship`, `Link`, `ApiError`, and all JSON:API 1.1 types with custom serde implementations
-- **Derive macro** — `#[derive(JsonApi)]` maps Rust structs to JSON:API resource envelopes
-- **Fuzzy deserialization** — accepts camelCase, snake_case, kebab-case, and PascalCase variants of field names
-- **Registry** — typed lookups from `included` arrays via `Relationship<T>` references
-- **Recursive resolver** — kitsu-core-style flattened output with cycle detection
-- **Query builder** — JSON:API-aware query strings with bracket encoding and RFC 3986 percent-encoding
-- **Query parsing** — server-side parsing of `sort`/`include`/`fields`/`page`/`filter` into a typed `Query`
-- **Typed sort keys** — `SortKey`, `SortDir`, `#[derive(SortKey)]`
-- **Cursor pagination** — the JSON:API cursor-pagination profile (`CursorPage`, `CursorLinks`)
-- **Response builder** — fluent `DocumentBuilder` for assembling compound documents, plus error/meta-only constructors
-- **Content negotiation** — `ext`/`profile` media-type parsing, `Content-Type` validation, `Accept` negotiation
-- **Sparse fieldsets** — typed and dynamic filtering paths
-- **Include path validation** — relationship graph walking with static type metadata
-- **OpenAPI generation** — [`jsonapi_openapi`](https://docs.rs/jsonapi_openapi) derives OpenAPI 3.1 schemas for your resources with `utoipa`
-- **Atomic Operations extension** — feature-gated `atomic` module implementing the JSON:API v1.1 Atomic Operations extension (add/update/remove, lid cross-refs)
+| Crate | Release line | Version | Docs | What it is |
+|-------|--------------|---------|------|------------|
+| [`jsonapi_core`](jsonapi_core/README.md) | core | [![crates.io](https://img.shields.io/crates/v/jsonapi_core.svg)](https://crates.io/crates/jsonapi_core) | [![docs.rs](https://docs.rs/jsonapi_core/badge.svg)](https://docs.rs/jsonapi_core) | The JSON:API type model, derive macro, registry, query builder and parser, content negotiation. Start here. |
+| [`jsonapi_http`](jsonapi_http/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_http.svg)](https://crates.io/crates/jsonapi_http) | [![docs.rs](https://docs.rs/jsonapi_http/badge.svg)](https://docs.rs/jsonapi_http) | Framework-agnostic HTTP layer: request parsing, response building, tower layers. |
+| [`jsonapi_axum`](jsonapi_axum/README.md) | http | [![crates.io](https://img.shields.io/crates/v/jsonapi_axum.svg)](https://crates.io/crates/jsonapi_axum) | [![docs.rs](https://docs.rs/jsonapi_axum/badge.svg)](https://docs.rs/jsonapi_axum) | [axum](https://docs.rs/axum) extractors, responders, and middleware. |
+| [`jsonapi_openapi`](jsonapi_openapi/README.md) | openapi | [![crates.io](https://img.shields.io/crates/v/jsonapi_openapi.svg)](https://crates.io/crates/jsonapi_openapi) | [![docs.rs](https://docs.rs/jsonapi_openapi/badge.svg)](https://docs.rs/jsonapi_openapi) | OpenAPI 3.1 schemas for your resources, on `utoipa`. |
 
-## Install
+`jsonapi_core_derive`, `jsonapi_core_validation` and `jsonapi_openapi_derive` are
+implementation crates: the derives are re-exported by `jsonapi_core` and
+`jsonapi_openapi`, so you never depend on them directly.
+
+## Getting started
 
 ```sh
 cargo add jsonapi_core
 ```
 
-Requires Rust **1.94.1+** and the **2024 edition**.
-
-## Quick Example
-
-```rust
-use jsonapi_core::{Document, JsonApi, Relationship, Resource};
-
-#[derive(Debug, Clone, PartialEq, JsonApi)]
-#[jsonapi(type = "articles")]
-struct Article {
-    #[jsonapi(id)]
-    id: String,
-    title: String,
-    #[jsonapi(relationship, type = "people")]
-    author: Relationship<Person>,
-}
-
-#[derive(Debug, Clone, PartialEq, JsonApi)]
-#[jsonapi(type = "people")]
-struct Person {
-    #[jsonapi(id)]
-    id: String,
-    name: String,
-}
-
-// Deserialize a JSON:API response
-let json = r#"{
-    "data": {
-        "type": "articles", "id": "1",
-        "attributes": {"title": "Hello JSON:API"},
-        "relationships": {
-            "author": {"data": {"type": "people", "id": "9"}}
-        }
-    },
-    "included": [{
-        "type": "people", "id": "9",
-        "attributes": {"name": "Dan Gebhardt"}
-    }]
-}"#;
-
-// Use Document<Resource> to handle mixed types in `included`
-let doc: Document<Resource> = serde_json::from_str(json).unwrap();
-let registry = doc.registry().unwrap();
-
-// Typed lookup — deserializes the stored Value into a Person
-let author: Person = registry.get_by_id("people", "9").unwrap();
-assert_eq!(author.name, "Dan Gebhardt");
-```
+See the [`jsonapi_core` README](jsonapi_core/README.md) for a quick example and its
+feature flags.
 
 ## Building an HTTP server
 
@@ -95,34 +43,20 @@ assert_eq!(author.name, "Dan Gebhardt");
 To use `jsonapi_axum` inside an axum-based framework, see the
 [Laravel Rust chapter](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/laravel-rust.md).
 
-## Feature Flags
-
-| Feature | Default | Description |
-|---------|---------|-------------|
-| `derive` | yes | Re-exports `#[derive(JsonApi)]` and `#[derive(SortKey)]` from `jsonapi_core_derive` |
-| `atomic-ops` | off | Atomic Operations extension types (`atomic` module) |
-
-See [`docs/feature-flags.md`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/docs/feature-flags.md) for details.
-
 ## Examples
 
-Runnable examples ship with the crate:
+Each crate ships runnable examples:
 
 ```sh
 cargo run --example basic_serialize       -p jsonapi_core
-cargo run --example basic_deserialize     -p jsonapi_core
-cargo run --example dynamic_resource      -p jsonapi_core
-cargo run --example query_builder         -p jsonapi_core
-cargo run --example content_negotiation   -p jsonapi_core
 cargo run --example atomic_operations     -p jsonapi_core --features atomic-ops
-```
-
-The companion crates have their own:
-
-```sh
 cargo run --example tower_service         -p jsonapi_http      # JSON:API over a plain tower::Service
+cargo run --example crud_server           -p jsonapi_axum      # an in-memory CRUD server
 cargo run --example openapi_spec          -p jsonapi_openapi   # print an OpenAPI 3.1 document
 ```
+
+[`examples/`](examples/README.md) holds a full-stack showcase (axum backend, Leptos
+frontend) and a [Laravel Rust](examples/laravel/README.md) app.
 
 ## Documentation
 
@@ -132,8 +66,10 @@ cargo run --example openapi_spec          -p jsonapi_openapi   # print an OpenAP
   content negotiation, building HTTP servers with `jsonapi_http` and
   `jsonapi_axum`, the Laravel Rust integration, atomic operations, OpenAPI
   generation, and a cookbook of common recipes.
-- **[API docs on docs.rs](https://docs.rs/jsonapi_core)** — type-level reference
-  for every public item.
+- **API docs on docs.rs** — [`jsonapi_core`](https://docs.rs/jsonapi_core),
+  [`jsonapi_http`](https://docs.rs/jsonapi_http),
+  [`jsonapi_axum`](https://docs.rs/jsonapi_axum),
+  [`jsonapi_openapi`](https://docs.rs/jsonapi_openapi).
 
 The guide is laid out as an [mdbook](https://rust-lang.github.io/mdBook/) under
 `docs/`. To build it locally:
@@ -149,7 +85,7 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 
 | Path | Contents |
 |------|----------|
-| `jsonapi_core/` | The library crate. |
+| `jsonapi_core/` | The library crate (its own `README.md` is the crates.io page). |
 | `jsonapi_core_derive/` | The proc-macro crate (re-exported via the `derive` feature). |
 | `jsonapi_core_validation/` | Shared member-name validation used by both the runtime and derive crates (internal implementation detail). |
 | `jsonapi_http/` | Framework-agnostic HTTP integration (request parsing, response building, tower layers). |
@@ -158,6 +94,7 @@ Or browse the markdown directly starting at [`docs/introduction.md`](https://git
 | `jsonapi_openapi_derive/` | The proc-macro crate behind `jsonapi_openapi` (re-exported by it). |
 | `acceptance/` | Spec-conformance integration tests. |
 | `docs/` | The guide book (mdBook sources; its Rust examples are compiled as doctests by `acceptance`). |
+| `examples/` | A separate workspace: the full-stack showcase and the Laravel Rust app. |
 
 ## Versioning policy
 

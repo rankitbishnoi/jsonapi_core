@@ -27,6 +27,9 @@ version, and older headings refer to that shared version.
 
 ### Changed
 
+- `jsonapi_core`: the crate has its own README, so its crates.io page covers
+  the crate itself. The repository-wide overview, versioning policy and
+  repository layout stay in the root README.
 - `jsonapi_core_derive`: the derive macros are built on `syn` 3. Generated code
   and the attribute set are unchanged.
 

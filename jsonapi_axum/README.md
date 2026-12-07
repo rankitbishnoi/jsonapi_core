@@ -77,7 +77,7 @@ async fn main() {
 ```
 
 A complete, runnable CRUD server (list / get / create / update / delete with an in-memory
-store) lives in [`examples/crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/main/jsonapi_axum/examples/crud_server.rs):
+store) lives in [`examples/crud_server.rs`](https://github.com/rankitbishnoi/jsonapi_core/blob/http-v0.5.0/jsonapi_axum/examples/crud_server.rs):
 
 ```sh
 cargo run -p jsonapi_axum --example crud_server
