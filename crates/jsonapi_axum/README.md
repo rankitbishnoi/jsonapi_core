@@ -19,8 +19,8 @@ release line. It is a thin binding: the JSON:API logic lives in the framework-ag
 
 ```toml
 [dependencies]
-jsonapi_axum = "0.5"
-jsonapi_core = "1.1" # #[derive(JsonApi)] expands to ::jsonapi_core paths
+jsonapi_axum = "0.6"
+jsonapi_core = "1.2" # #[derive(JsonApi)] expands to ::jsonapi_core paths
 serde = "1"          # only with jsonapi_core 1.1.0 or earlier, whose derive names ::serde
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

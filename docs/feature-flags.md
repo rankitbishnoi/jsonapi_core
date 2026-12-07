@@ -11,14 +11,14 @@ unavailable and you must implement [`ResourceObject`] (and `SortKey`) by hand.
 
 ```toml
 [dependencies]
-jsonapi_core = "1.1"   # derive is on
+jsonapi_core = "1.2"   # derive is on
 ```
 
 To opt out:
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1.1", default-features = false }
+jsonapi_core = { version = "1.2", default-features = false }
 ```
 
 When opting out, you keep all the runtime types — `Document`, `Resource`,
@@ -35,7 +35,7 @@ Enables the `jsonapi_core::atomic` module — types for the
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1.1", features = ["atomic-ops"] }
+jsonapi_core = { version = "1.2", features = ["atomic-ops"] }
 ```
 
 This is off by default because most JSON:API consumers don't need batching.
@@ -69,10 +69,10 @@ This is off by default because most JSON:API consumers don't need batching.
 
 ```toml
 [dependencies]
-jsonapi_axum = { version = "0.5", features = ["validator", "sqlx"] }
+jsonapi_axum = { version = "0.6", features = ["validator", "sqlx"] }
 
 [dev-dependencies]
-jsonapi_axum = { version = "0.5", features = ["testing"] }
+jsonapi_axum = { version = "0.6", features = ["testing"] }
 ```
 
 ## `jsonapi_openapi`

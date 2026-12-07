@@ -131,7 +131,7 @@ found and still becomes a `500`: the outer error type decides.
 | `debug-errors` | Include the raw `detail` in an `internal` `500`, and let `NormalizeErrorsLayer` put a 5xx body in `detail` (local debugging only). |
 
 ```toml
-jsonapi_axum = { version = "0.5", features = ["validator", "anyhow", "sqlx"] }
+jsonapi_axum = { version = "0.6", features = ["validator", "anyhow", "sqlx"] }
 ```
 
 The `sqlx` constraint mappings use generic details; constraint and column names

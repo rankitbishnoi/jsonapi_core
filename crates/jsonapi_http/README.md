@@ -20,8 +20,8 @@ built on this crate.
 
 ```toml
 [dependencies]
-jsonapi_http = "0.5"
-jsonapi_core = "1.1"
+jsonapi_http = "0.6"
+jsonapi_core = "1.2"
 http = "1"
 bytes = "1"
 serde = "1"

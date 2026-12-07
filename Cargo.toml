@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.94.1"
 license = "MIT OR Apache-2.0"
@@ -22,12 +22,12 @@ homepage = "https://rankitbishnoi.github.io/jsonapi_core/"
 # off, so they stay declared in each member.
 [workspace.dependencies]
 jsonapi_core = { path = "crates/jsonapi_core", version = "1.1", default-features = false }
-jsonapi_core_derive = { path = "crates/jsonapi_core_derive", version = "=1.1.0" }
-jsonapi_core_validation = { path = "crates/jsonapi_core_validation", version = "=1.1.0" }
-jsonapi_http = { path = "crates/jsonapi_http", version = "0.5" }
-jsonapi_axum = { path = "crates/jsonapi_axum", version = "0.5" }
+jsonapi_core_derive = { path = "crates/jsonapi_core_derive", version = "=1.2.0" }
+jsonapi_core_validation = { path = "crates/jsonapi_core_validation", version = "=1.2.0" }
+jsonapi_http = { path = "crates/jsonapi_http", version = "0.6" }
+jsonapi_axum = { path = "crates/jsonapi_axum", version = "0.6" }
 jsonapi_openapi = { path = "crates/jsonapi_openapi", version = "0.1" }
-jsonapi_openapi_derive = { path = "crates/jsonapi_openapi_derive", version = "=0.1.0" }
+jsonapi_openapi_derive = { path = "crates/jsonapi_openapi_derive", version = "=0.1.1" }
 
 anyhow = "1"
 bytes = "1"

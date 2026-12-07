@@ -10,7 +10,7 @@ Or edit `Cargo.toml` directly:
 
 ```toml
 [dependencies]
-jsonapi_core = "1.1"
+jsonapi_core = "1.2"
 serde_json = "1"
 ```
 
@@ -33,14 +33,14 @@ To opt out of the derive macro (e.g. when implementing `ResourceObject` by hand)
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1.1", default-features = false }
+jsonapi_core = { version = "1.2", default-features = false }
 ```
 
 To turn on Atomic Operations:
 
 ```toml
 [dependencies]
-jsonapi_core = { version = "1.1", features = ["atomic-ops"] }
+jsonapi_core = { version = "1.2", features = ["atomic-ops"] }
 ```
 
 See the [Feature Flags](./feature-flags.md) reference chapter for details on what

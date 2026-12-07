@@ -6,7 +6,7 @@ tests. Enable it in your `[dev-dependencies]`:
 
 ```toml
 [dev-dependencies]
-jsonapi_axum = { version = "0.5", features = ["testing"] }
+jsonapi_axum = { version = "0.6", features = ["testing"] }
 ```
 
 It keeps the default build lean and pulls in `tower`'s `util` (for `oneshot`)

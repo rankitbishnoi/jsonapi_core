@@ -13,7 +13,7 @@ release line.
 
 ```toml
 [dependencies]
-jsonapi_core = "1.1"
+jsonapi_core = "1.2"
 # With jsonapi_core 1.1.0 or earlier, also add serde = "1": those versions'
 # derive names ::serde directly.
 ```
