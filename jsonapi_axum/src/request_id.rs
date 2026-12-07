@@ -63,22 +63,16 @@ use bytes::Bytes;
 use http::request::Parts;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, header};
 use http_body::Body;
-use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
+use http_body_util::BodyExt;
 use tower::{Layer, Service};
 
 use jsonapi_http::stamp_error_ids_in_bytes;
 
+use crate::body::{BoxError, ResponseBody, box_bytes, box_inner};
 use crate::normalize::is_json_api;
 
 /// The default request/response header carrying the correlation id.
 const DEFAULT_HEADER: HeaderName = HeaderName::from_static("x-request-id");
-
-/// Boxed error type shared by every response body the layer produces (mirrors
-/// `jsonapi_http::layer` and [`NormalizeErrorsLayer`](crate::NormalizeErrorsLayer)).
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
-
-/// The unified response body type produced by a [`RequestIdService`].
-type ResponseBody = UnsyncBoxBody<Bytes, BoxError>;
 
 /// The resolved correlation id.
 ///
@@ -371,23 +365,6 @@ impl Body for Replay {
             && self.error.is_none()
             && self.rest.as_ref().is_none_or(Body::is_end_stream)
     }
-}
-
-/// Box a `Bytes` payload into the unified response body. `Full`'s error is
-/// [`Infallible`](std::convert::Infallible), so the map closure is unreachable.
-fn box_bytes(bytes: Bytes) -> ResponseBody {
-    Full::new(bytes)
-        .map_err(|never| match never {})
-        .boxed_unsync()
-}
-
-/// Box an inner service's response body into the unified response body.
-fn box_inner<B>(body: B) -> ResponseBody
-where
-    B: Body<Data = Bytes> + Send + 'static,
-    B::Error: Into<BoxError>,
-{
-    body.map_err(Into::into).boxed_unsync()
 }
 
 #[cfg(test)]

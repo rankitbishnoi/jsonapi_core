@@ -36,6 +36,7 @@
 #[cfg(feature = "atomic-ops")]
 #[cfg_attr(docsrs, doc(cfg(feature = "atomic-ops")))]
 pub mod atomic;
+mod body;
 pub mod error;
 pub mod extract;
 pub mod normalize;
