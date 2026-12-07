@@ -497,6 +497,11 @@ pub use atomic::{
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 pub use jsonapi_core_derive::{JsonApi, SortKey};
 
+// Compiles the crate README's Rust blocks (its Quick Example needs `derive`).
+#[cfg(all(doctest, feature = "derive"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[doc(hidden)]
 pub mod __private {
     //! Not public API. Re-exports referenced by `#[derive(JsonApi)]`-generated
