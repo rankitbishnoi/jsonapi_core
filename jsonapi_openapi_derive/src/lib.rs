@@ -1,5 +1,4 @@
 //! Derive macro for `jsonapi_openapi`. Use `jsonapi_openapi::JsonApiSchema`.
-#![deny(missing_docs)]
 
 mod codegen;
 mod parse;

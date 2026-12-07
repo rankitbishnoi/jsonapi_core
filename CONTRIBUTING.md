@@ -112,8 +112,13 @@ no rustdoc JSON for `cargo semver-checks` to compare, so they are not listed.
 Skip the OpenAPI line until openapi 0.1.0 is published: it has no baseline
 yet. Use the last published tag of the line as `--baseline-rev`.
 
-New behaviour needs test coverage, and public items need rustdoc — the crate
-builds with `#![deny(missing_docs)]`.
+New behaviour needs test coverage, and public items need rustdoc. The root
+`Cargo.toml` sets `[workspace.lints]` that every crate inherits with
+`[lints] workspace = true`: `missing_docs` and `rustdoc::broken_intra_doc_links`
+are denied, so an undocumented public item or a broken doc link fails the
+build. The lint also applies to integration tests, examples and benches: start
+each file with a `//!` line, and put it above any `#![cfg(...)]`, or the doc is
+dropped when that cfg is off.
 
 ## Commit and branch conventions
 

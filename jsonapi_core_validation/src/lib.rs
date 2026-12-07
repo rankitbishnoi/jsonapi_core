@@ -1,4 +1,3 @@
-#![deny(missing_docs)]
 //! Shared JSON:API member-name validation for `jsonapi_core`.
 //!
 //! **Implementation detail.** This crate exists so that `jsonapi_core` (at

@@ -1,3 +1,4 @@
+//! Tests for attributes whose wire name is a reserved member name (`type`, `id`).
 #![cfg(feature = "derive")]
 // An `r#type` / `r#id` attribute without `rename` lands on the wire as the
 // reserved member name `type` / `id`. The derive warns (through a

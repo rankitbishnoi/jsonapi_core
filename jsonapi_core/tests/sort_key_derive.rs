@@ -1,3 +1,4 @@
+//! Integration tests for `#[derive(SortKey)]`.
 #![cfg(feature = "derive")]
 
 use jsonapi_core::SortKey;

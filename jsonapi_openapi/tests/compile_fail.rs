@@ -1,3 +1,4 @@
+//! trybuild compile-fail tests for `#[derive(JsonApiSchema)]`.
 #[test]
 fn compile_fail_tests() {
     // Snapshots are pinned to current stable rustc diagnostics; CI sets this on MSRV.

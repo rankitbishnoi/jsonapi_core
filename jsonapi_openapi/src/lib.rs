@@ -119,7 +119,6 @@
 //!
 //! `atomic-ops` adds `AtomicRequestDocument`, `AtomicResponseDocument`,
 //! `ATOMIC_MEDIA_TYPE`, `atomic_request_body` and `atomic_response`.
-#![deny(missing_docs)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
