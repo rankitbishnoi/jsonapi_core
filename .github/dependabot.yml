@@ -18,3 +18,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "chore"
+  # The showcase is its own workspace; track it too so its dependencies stay in
+  # step with the crates it builds against (e.g. `validator`).
+  - package-ecosystem: "cargo"
+    directory: "/examples"
+    schedule:
+      interval: "weekly"
+    groups:
+      examples:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(examples)"
