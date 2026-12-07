@@ -407,12 +407,12 @@ fn gen_serialize(
         .unwrap_or_default();
 
     quote! {
-        impl ::serde::Serialize for #name {
-            fn serialize<__S: ::serde::Serializer>(
+        impl ::jsonapi_core::__private::serde::Serialize for #name {
+            fn serialize<__S: ::jsonapi_core::__private::serde::Serializer>(
                 &self,
                 serializer: __S,
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                use ::serde::ser::SerializeMap;
+                use ::jsonapi_core::__private::serde::ser::SerializeMap;
 
                 let mut __map = serializer.serialize_map(::core::option::Option::None)?;
 
@@ -455,7 +455,7 @@ fn gen_deserialize(
             let #id_ident: String = __obj
                 .get("id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| ::serde::de::Error::custom("resource must have an `id` string"))?
+                .ok_or_else(|| ::jsonapi_core::__private::serde::de::Error::custom("resource must have an `id` string"))?
                 .to_string();
         }
     };
@@ -497,7 +497,7 @@ fn gen_deserialize(
             quote! {
                 let #ident = __obj
                     .get("links")
-                    .map(|v| ::jsonapi_core::__private::serde_json::from_value(v.clone()).map_err(::serde::de::Error::custom))
+                    .map(|v| ::jsonapi_core::__private::serde_json::from_value(v.clone()).map_err(::jsonapi_core::__private::serde::de::Error::custom))
                     .transpose()?;
             }
         });
@@ -511,7 +511,7 @@ fn gen_deserialize(
             quote! {
                 let #ident = __obj
                     .get("meta")
-                    .map(|v| ::jsonapi_core::__private::serde_json::from_value(v.clone()).map_err(::serde::de::Error::custom))
+                    .map(|v| ::jsonapi_core::__private::serde_json::from_value(v.clone()).map_err(::jsonapi_core::__private::serde::de::Error::custom))
                     .transpose()?;
             }
         });
@@ -530,22 +530,22 @@ fn gen_deserialize(
     let field_idents: Vec<&syn::Ident> = fields.iter().map(|f| &f.ident).collect();
 
     quote! {
-        impl<'de> ::serde::Deserialize<'de> for #name {
-            fn deserialize<__D: ::serde::Deserializer<'de>>(
+        impl<'de> ::jsonapi_core::__private::serde::Deserialize<'de> for #name {
+            fn deserialize<__D: ::jsonapi_core::__private::serde::Deserializer<'de>>(
                 deserializer: __D,
             ) -> ::core::result::Result<Self, __D::Error> {
-                let __value = <::jsonapi_core::__private::serde_json::Value as ::serde::Deserialize>::deserialize(deserializer)?;
+                let __value = <::jsonapi_core::__private::serde_json::Value as ::jsonapi_core::__private::serde::Deserialize>::deserialize(deserializer)?;
                 let __obj = __value
                     .as_object()
-                    .ok_or_else(|| ::serde::de::Error::custom("resource must be a JSON object"))?;
+                    .ok_or_else(|| ::jsonapi_core::__private::serde::de::Error::custom("resource must be a JSON object"))?;
 
                 // Validate type
                 let __type_str = __obj
                     .get("type")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| ::serde::de::Error::custom("resource must have a `type` string"))?;
+                    .ok_or_else(|| ::jsonapi_core::__private::serde::de::Error::custom("resource must have a `type` string"))?;
                 if __type_str != #type_name {
-                    return ::core::result::Result::Err(::serde::de::Error::custom(
+                    return ::core::result::Result::Err(::jsonapi_core::__private::serde::de::Error::custom(
                         ::std::format!("expected type \"{}\", got \"{}\"", #type_name, __type_str),
                     ));
                 }
@@ -594,7 +594,7 @@ fn gen_field_serialize(field: &ParsedField, target_var: &str) -> TokenStream {
                 ::jsonapi_core::Field::Set(__val) => {
                     #target.insert(
                         #wire.to_string(),
-                        ::jsonapi_core::__private::serde_json::to_value(__val).map_err(::serde::ser::Error::custom)?,
+                        ::jsonapi_core::__private::serde_json::to_value(__val).map_err(::jsonapi_core::__private::serde::ser::Error::custom)?,
                     );
                 }
             }
@@ -604,7 +604,7 @@ fn gen_field_serialize(field: &ParsedField, target_var: &str) -> TokenStream {
             if let ::core::option::Option::Some(ref __val) = self.#ident {
                 #target.insert(
                     #wire.to_string(),
-                    ::jsonapi_core::__private::serde_json::to_value(__val).map_err(::serde::ser::Error::custom)?,
+                    ::jsonapi_core::__private::serde_json::to_value(__val).map_err(::jsonapi_core::__private::serde::ser::Error::custom)?,
                 );
             }
         }
@@ -612,7 +612,7 @@ fn gen_field_serialize(field: &ParsedField, target_var: &str) -> TokenStream {
         quote! {
             #target.insert(
                 #wire.to_string(),
-                ::jsonapi_core::__private::serde_json::to_value(&self.#ident).map_err(::serde::ser::Error::custom)?,
+                ::jsonapi_core::__private::serde_json::to_value(&self.#ident).map_err(::jsonapi_core::__private::serde::ser::Error::custom)?,
             );
         }
     }
@@ -658,7 +658,7 @@ fn gen_field_extract(field: &ParsedField, source_var: &str) -> TokenStream {
                 ::core::option::Option::Some(__v) if __v.is_null() => ::jsonapi_core::Field::Null,
                 ::core::option::Option::Some(__v) => ::jsonapi_core::Field::Set(
                     ::jsonapi_core::__private::serde_json::from_value(__v.clone()).map_err(|__err| {
-                        <__D::Error as ::serde::de::Error>::custom(
+                        <__D::Error as ::jsonapi_core::__private::serde::de::Error>::custom(
                             ::std::format!("field `{}`: {}", #wire, __err),
                         )
                     })?,
@@ -685,7 +685,7 @@ fn gen_field_extract(field: &ParsedField, source_var: &str) -> TokenStream {
                                 ::core::option::Option::None
                             } else {
                                 return ::core::result::Result::Err(
-                                    <__D::Error as ::serde::de::Error>::custom(
+                                    <__D::Error as ::jsonapi_core::__private::serde::de::Error>::custom(
                                         ::std::format!("field `{}`: {}", #wire, __err),
                                     ),
                                 );
@@ -701,7 +701,7 @@ fn gen_field_extract(field: &ParsedField, source_var: &str) -> TokenStream {
             let #ident: #ty = match #lookup {
                 ::core::option::Option::Some(v) => {
                     ::jsonapi_core::__private::serde_json::from_value(v.clone()).map_err(|__err| {
-                        <__D::Error as ::serde::de::Error>::custom(
+                        <__D::Error as ::jsonapi_core::__private::serde::de::Error>::custom(
                             ::std::format!("field `{}`: {}", #wire, __err),
                         )
                     })?
@@ -712,10 +712,10 @@ fn gen_field_extract(field: &ParsedField, source_var: &str) -> TokenStream {
     } else {
         quote! {
             let __raw = #lookup
-                .ok_or_else(|| <__D::Error as ::serde::de::Error>::missing_field(#wire))?
+                .ok_or_else(|| <__D::Error as ::jsonapi_core::__private::serde::de::Error>::missing_field(#wire))?
                 .clone();
             let #ident: #ty = ::jsonapi_core::__private::serde_json::from_value(__raw).map_err(|__err| {
-                <__D::Error as ::serde::de::Error>::custom(
+                <__D::Error as ::jsonapi_core::__private::serde::de::Error>::custom(
                     ::std::format!("field `{}`: {}", #wire, __err),
                 )
             })?;

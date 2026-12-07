@@ -503,8 +503,9 @@ struct ReadmeDoctests;
 #[doc(hidden)]
 pub mod __private {
     //! Not public API. Re-exports referenced by `#[derive(JsonApi)]`-generated
-    //! code, so a crate that derives `JsonApi` need not declare `serde_json`
-    //! itself. It must still depend on `serde`: the generated impls name
-    //! `::serde` directly.
+    //! code. Generated code names only `::jsonapi_core`, so a crate that
+    //! derives `JsonApi` needs no `serde` or `serde_json` dependency of its own
+    //! (`crates/consumer_check` builds exactly that case).
+    pub use serde;
     pub use serde_json;
 }

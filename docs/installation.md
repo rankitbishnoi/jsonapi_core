@@ -3,7 +3,7 @@
 Add `jsonapi_core` to your `Cargo.toml` with `cargo add`:
 
 ```sh
-cargo add jsonapi_core
+cargo add jsonapi_core serde_json
 ```
 
 Or edit `Cargo.toml` directly:
@@ -11,9 +11,12 @@ Or edit `Cargo.toml` directly:
 ```toml
 [dependencies]
 jsonapi_core = "1.1"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ```
+
+`serde_json` parses and prints documents. `#[derive(JsonApi)]` needs no `serde`
+dependency of your own, except with `jsonapi_core` 1.1.0 or earlier, whose derive
+names `::serde` directly: there, also add `serde = "1"`.
 
 ## Minimum Supported Rust Version
 

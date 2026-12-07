@@ -1,0 +1,18 @@
+[package]
+name = "consumer_check"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Compiles derive output the way a downstream crate does. Generated code may
+# only name crates the user declared, and a user of the derive declares only
+# `jsonapi_core`. Do not add dependencies here: any extra one (`serde`,
+# `serde_json`, ...) would hide a derive that names it.
+[dependencies]
+jsonapi_core = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true
