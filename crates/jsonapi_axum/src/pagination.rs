@@ -556,6 +556,45 @@ mod tests {
     }
 
     #[test]
+    fn base_with_port_keeps_port() {
+        let next = next_with_base(
+            "http://localhost:8080",
+            "/articles?page[number]=1&page[size]=1",
+        );
+        assert!(
+            next.starts_with("http://localhost:8080/articles?"),
+            "{next}"
+        );
+        let next = next_with_base(
+            "http://localhost:8080/api",
+            "/api/articles?page[number]=1&page[size]=1",
+        );
+        assert!(
+            next.starts_with("http://localhost:8080/api/articles?"),
+            "{next}"
+        );
+        assert!(!next.contains("/api/api"), "{next}");
+    }
+
+    #[test]
+    fn base_with_several_segments() {
+        let next = next_with_base(
+            "https://h/a/b/api",
+            "/a/b/api/articles?page[number]=1&page[size]=1",
+        );
+        assert!(next.starts_with("https://h/a/b/api/articles?"), "{next}");
+        let next = next_with_base("https://h/a/b/api", "/articles?page[number]=1&page[size]=1");
+        assert!(next.starts_with("https://h/a/b/api/articles?"), "{next}");
+    }
+
+    #[test]
+    fn path_only_base_is_not_doubled() {
+        let next = next_with_base("/api", "/api/articles?page[number]=1&page[size]=1");
+        assert!(next.starts_with("/api/articles?"), "{next}");
+        assert!(!next.contains("/api/api"), "{next}");
+    }
+
+    #[test]
     fn base_equal_to_path() {
         let next = next_with_base("https://h/api", "/api?page[number]=1&page[size]=1");
         assert!(next.starts_with("https://h/api?"), "{next}");

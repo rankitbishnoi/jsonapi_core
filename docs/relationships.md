@@ -203,9 +203,9 @@ Serializing `None` leaves the member out of `relationships` entirely
 (`none_is_omitted_on_serialize`). It does not write `"data": null`, so a `None`
 never clears a relationship by accident.
 
-A required relationship that is missing fails the parse with
-`Error::Json`, carrying serde's `missing field` message, for example
-``in primary data: missing field `author` `` (`required_relationship_missing_is_an_error`).
+A required relationship that is missing fails the parse with an
+`Error::Json` data error (`required_relationship_missing_is_an_error`). The
+message today reads ``in primary data: missing field `author` ``.
 Use `Option` only where a missing relationship is valid; otherwise keep
 `Relationship<T>` and let the parse reject the body.
 

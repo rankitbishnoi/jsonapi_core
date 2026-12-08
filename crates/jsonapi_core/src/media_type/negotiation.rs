@@ -815,6 +815,37 @@ mod tests {
         assert_eq!(mt.ext, vec!["https://e1"]);
     }
 
+    #[test]
+    fn negotiate_q_zero_unsupported_ext_does_not_block_acceptable_entry() {
+        // An entry that is both refused (q=0) and asks for an extension the server does not
+        // support is disqualified; the acceptable entry next to it still wins, in either order.
+        for header in [
+            "application/vnd.api+json; ext=\"https://e3\"; q=0, application/vnd.api+json",
+            "application/vnd.api+json, application/vnd.api+json; ext=\"https://e3\"; q=0",
+        ] {
+            let mt = negotiate_accept(header, &["https://e1"], &[]).unwrap();
+            assert!(mt.ext.is_empty(), "{header}");
+        }
+        let mt = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e3\"; q=0, \
+             application/vnd.api+json; ext=\"https://e1\"; q=0.5",
+            &["https://e1"],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(mt.ext, vec!["https://e1"]);
+
+        // On its own, the same entry is reported as an unsupported extension (it is checked
+        // before q), not as a plain refusal; both answer 406 over HTTP.
+        let err = negotiate_accept(
+            "application/vnd.api+json; ext=\"https://e3\"; q=0",
+            &["https://e1"],
+            &[],
+        )
+        .unwrap_err();
+        assert!(matches!(err, crate::Error::AllMediaTypesUnsupportedParams));
+    }
+
     // --- round-trip ---
 
     #[test]
