@@ -147,6 +147,29 @@ mod tests {
     }
 
     #[test]
+    fn base_with_port_or_several_segments_is_kept_verbatim() {
+        assert_eq!(
+            resource_self("http://localhost:8080", "articles", "1"),
+            "http://localhost:8080/articles/1"
+        );
+        assert_eq!(
+            resource_self("https://h/a/b/api", "articles", "1"),
+            "https://h/a/b/api/articles/1"
+        );
+        assert_eq!(
+            relationship_related("https://h/a/b/api", "articles", "1", "author"),
+            "https://h/a/b/api/articles/1/author"
+        );
+    }
+
+    #[test]
+    fn path_only_base_builds_relative_links() {
+        assert_eq!(resource_self("/api", "articles", "1"), "/api/articles/1");
+        assert_eq!(resource_self("", "articles", "1"), "/articles/1");
+        assert_eq!(collection_self("/api/", "articles"), "/api/articles");
+    }
+
+    #[test]
     fn relationship_self_and_related_links() {
         assert_eq!(
             relationship_self("https://api.test", "articles", "1", "author"),

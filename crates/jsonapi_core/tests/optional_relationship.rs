@@ -107,8 +107,21 @@ fn required_relationship_missing_is_an_error() {
     let err = Document::<RequiredAuthorArticle>::from_slice(body.to_string().as_bytes())
         .and_then(Document::into_single)
         .expect_err("missing required relationship");
+    // A missing required relationship has no typed variant yet, so it surfaces as a data
+    // error from deserialization. Match the kind, not serde's message text.
     assert!(
-        matches!(&err, jsonapi_core::Error::Json(e) if e.to_string().contains("missing field `author`")),
+        matches!(&err, jsonapi_core::Error::Json(e) if e.is_data()),
         "unexpected error: {err:?}"
     );
+
+    // The same body with the relationship present parses, so the error above is about
+    // `author` being absent and not about anything else in the body.
+    let body = json!({"data": {
+        "type": "articles", "id": "1", "attributes": {"title": "T"},
+        "relationships": {"author": {"data": {"type": "people", "id": "9"}}}
+    }});
+    let article = Document::<RequiredAuthorArticle>::from_slice(body.to_string().as_bytes())
+        .and_then(Document::into_single)
+        .expect("required relationship present");
+    assert_eq!(article.title, "T");
 }
