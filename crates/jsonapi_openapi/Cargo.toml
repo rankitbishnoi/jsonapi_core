@@ -28,7 +28,7 @@ atomic-ops = []
 jsonapi_core = { workspace = true, features = ["derive", "atomic-ops"] }
 trybuild.workspace = true
 serde = { workspace = true, features = ["derive"] }
-jsonschema = { version = "0.64", default-features = false }
+jsonschema = { version = "0.65", default-features = false }
 
 [lints]
 workspace = true
